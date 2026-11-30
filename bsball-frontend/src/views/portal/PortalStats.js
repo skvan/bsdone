@@ -19,9 +19,9 @@ import { te as un } from '../../composables/useStatsTableMeta';
 import { markPortalGuideSeen as cn } from '../../utils/portalGuide';
 import { exportSfc as dn } from '../../utils/exportSfc';
 import { statsApi as ke } from '../../api/business';
-import { eventApi as vn } from '../../api/business';
-import { gameApi as gn } from '../../api/business';
 import { teamApi as ga } from '../../api/business';
+import { fetchAllPages } from '../../api/request';
+import { toStatsEventOptions } from '../../utils/statsEventOptions';
 import { useTenantRouter as pn } from '../../composables/useTenantRouter';
 import { DEFAULT_AVATAR_SVG_PATH as fn } from '../../utils/placeholderAssets';
 import { parseYearList as mn } from '../../utils/portalYearQuery';
@@ -920,11 +920,8 @@ var En={
       catch{
         K.value=!0,j.value=!1
       }
-      const[e,t,l]=await Promise.all([vn.list(),gn.list(),ga.selectOptions().catch(()=>null)]),b=e.list??[],f=t.list??[];
-      ct.value=b.map(c=>({
-        id:c.id,name:c.name,season:c.season,startDate:c.startDate,endDate:c.endDate
-      }
-      )),It.value=t.list??[];
+      const[e,t,l]=await Promise.all([fetchAllPages('/api/event/list'),fetchAllPages('/api/game/list'),ga.selectOptions().catch(()=>null)]),b=e.list??[],f=t.list??[];
+      ct.value=toStatsEventOptions(b),It.value=f;
       const w=new Set;
       b.forEach(c=>{
         c.startDate&&w.add(parseInt(c.startDate.slice(0,4),10)),c.endDate&&w.add(parseInt(c.endDate.slice(0,4),10))
