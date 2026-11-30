@@ -33,6 +33,7 @@ import { groupLinesIntoBlocks as La } from '../../utils/liveGameFieldLayout';
 import { normalizeLineList as Fa } from '../../utils/liveGameFieldLayout';
 import { getFinalCount as Aa } from '../../utils/liveGameFieldLayout';
 import { resolveAtBatGroupBases } from '../../utils/liveGameGroupBases';
+import { buildLiveWatchBattingOrder } from '../../utils/liveGameWatchBattingOrder';
 import { derivePitcherStatsFromSummary as LgDerivePitcherStats, mergePitcherStatsWithSummary as LgMergePitcherStats } from '../../utils/liveGameWatchPitcherStats';
 import '../../styles/legacy/live-game-watch.css';
 var Ta={
@@ -378,7 +379,7 @@ var Ta={
       }
       ),watchMessage.success(wText("liveGame.watch.saveSuccess"))
     }
-    const E=f([]),D=f([]),he=f([]),de=f([]),ae=f(null),se=f(null),be=f([]),me=f([]),_=Ge({
+    const E=f([]),D=f([]),he=f([]),de=f([]),ae=f(null),se=f(null),be=f([]),me=f([]),awayLineupStarterIds=f([]),homeLineupStarterIds=f([]),awaySlotSubHistory=f([]),homeSlotSubHistory=f([]),_=Ge({
       inning:1,isTop:!0,outs:0,balls:0,strikes:0,batterIndex:{
         away:0,home:0
       }
@@ -610,17 +611,6 @@ var Ta={
       
     }
     );
-    function jt(e,t,a){
-      const l=[],r=new Set;
-      for(const d of e){
-        if(d.half!==t)continue;
-        const m=Number(d.batterOrder);
-        if(!Number.isFinite(m)||m!==a)continue;
-        const b=Number(d.batterPlayerId);
-        !Number.isFinite(b)||b<=0||r.has(b)||(r.add(b),l.push(b))
-      }
-      return l
-    }
     function zt(e,t){
       const a=[],l=new Set;
       for(const r of e){
@@ -689,18 +679,19 @@ var Ta={
       }
       ,b=(s,o)=>{
         if(!o)return;
-        const p=s==="away"?"top":"bottom",v=s==="away"?D.value:E.value,B=l.length>0;
-        for(let g=0;
-        g<v.length;
-        g++){
-          const k=g+1,y=v[g];
-          if(A(y))continue;
-          const V=Number(y.id),C=(B?jt(l,p,k):[]).filter(Me=>Me!==V),re=k*1e4;
-          m(y,o,k,re);
-          let gt=1;
-          for(const Me of C){
-            const Pe=bt(s,Me,o);
-            !Pe||A(Pe)||Number(Pe.id)!==V&&(m(Pe,o,void 0,re+gt),gt+=1)
+        const p=s==="away"?"top":"bottom",v=s==="away"?D.value:E.value
+        ,starters=s==="away"?awayLineupStarterIds.value:homeLineupStarterIds.value
+        ,history=s==="away"?awaySlotSubHistory.value:homeSlotSubHistory.value
+        ,slots=buildLiveWatchBattingOrder({
+          lineup:v,starterIds:starters,slotSubHistory:history,atBatSummaries:l,half:p
+        });
+        for(const slot of slots){
+          const re=slot.order*1e4;
+          let rowIndex=0;
+          for(const id of slot.ids){
+            const player=bt(s,id,o);
+            if(!player||A(player))continue;
+            m(player,o,rowIndex===0?slot.order:void 0,re+rowIndex),rowIndex+=1
           }
           
         }
@@ -887,6 +878,9 @@ var Ta={
         B!==p.position&&(p.position=B)
       };
       l.forEach(m),r.forEach(m),E.value=l,D.value=r;
+      // 只做数组兜底；棒次 id 的归一化（正数校验/去空）由 buildLiveWatchBattingOrder 统一负责
+      const asArray=a=>Array.isArray(a)?a:[];
+      homeLineupStarterIds.value=asArray(e.homeLineupStarterIds),awayLineupStarterIds.value=asArray(e.awayLineupStarterIds),homeSlotSubHistory.value=asArray(e.homeSlotSubHistory),awaySlotSubHistory.value=asArray(e.awaySlotSubHistory);
       const b=je(e.homeBench??[]),w=je(e.awayBench??[]);
       he.value=b,de.value=w,N.home.roster=l,N.away.roster=r,N.home.bench=b,N.away.bench=w,se.value=ft(e.awayFieldingPitcherId),ae.value=ft(e.homeFieldingPitcherId);
       const n=e.gameState;
