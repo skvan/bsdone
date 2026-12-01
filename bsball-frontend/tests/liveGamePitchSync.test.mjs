@@ -65,7 +65,8 @@ test('行模型去重不变量（防 #94 双行复发）：投手表一人一行
   assert.match(watch, /return o\.includes\(v\)\?o:\[\.\.\.o,v\]/, 'fpId 追加须 includes 去重');
   assert.match(watch, /m\(V,o,void 0,g\+B\*100,\{\s*pitcherOrder:B,isPitcher:1\s*\}\s*\)/, '投手行构造保留（battingOrder 空 + isPitcher 1）');
   assert.match(watch, /C=B\?\.isPitcher\?\?0/, '打者行 isPitcher 恒 0（A 方案）');
-  assert.match(watch, /m\(y,o,k,re\);/, '打者行调用不带 isPitcher 标记');
+  assert.match(watch, /m\(player,o,rowIndex===0\?slot\.order:void 0,re\+rowIndex\)/, '打者行调用不带 isPitcher 标记');
+  assert.ok(watch.includes('buildLiveWatchBattingOrder({'), '打者行应走先发/替补排序');
   const gd = fs.readFileSync(new URL('../src/components/admin/GameDetailContent.js', import.meta.url), 'utf8');
   assert.match(gd, /!ke\(e\)\|\|e\.battingOrder!=null/, '打者表筛选保留互补条件');
   assert.match(gd, /ta\(c\.stats\.filter\(e=>e\.teamId===c\.game\.awayTeamId&&ke\(e\)\)\)/, '投手表筛选保留 isPitcher 口径');
