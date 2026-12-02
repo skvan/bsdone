@@ -49,3 +49,16 @@ export function resolveErrorSacrificeType(bipCode) {
   if (FLY_BIP_PREFIXES.has(prefix)) return "SF";
   return GROUND_BIP_PREFIXES.has(prefix) ? "SH" : null;
 }
+
+// 9.08(b)：牺牲短打中守备方无失误地选择杀前位跑者但未成功（野手选择、无跑者出局），
+// 打者因野手选择安全上垒仍记 SH（不计 AB）；若打者本可安全上垒（普通击球）应选安打，不走此分支。
+const SAFE_SAC_BUNT_BIP = new Set(["bip:b:sac:fc"]);
+
+/**
+ * 判断「牺牲短打（安全）→ 因野手选择安全上垒」击出代码。
+ * @param {string} bipCode 击出代码
+ * @returns {boolean}
+ */
+export function isSafeSacrificeBunt(bipCode) {
+  return SAFE_SAC_BUNT_BIP.has(String(bipCode ?? "").trim().toLowerCase());
+}

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { resolveSacrificeCredit, resolveErrorSacrificeType } from '../src/utils/liveGameSacrifice.js';
+import { resolveSacrificeCredit, resolveErrorSacrificeType, isSafeSacrificeBunt } from '../src/utils/liveGameSacrifice.js';
 
 const src = fs.readFileSync(new URL('../src/views/admin/LiveGame.js', import.meta.url), 'utf8');
 const pick = (startMark, endMark) => {
@@ -133,4 +133,34 @@ test('击球员已选 SF/SH：跑者选“上一棒内推进（牺牲打）”�
   const rbi = pick('function creditLastBatterRbi(){', 'function Sf(){');
   assert.match(rbi, /Array\.isArray\(f\.playEvents\)\?f\.playEvents\.find\(x=>x\.id===e\.id\)/, 'RBI 补记需定位 playEvent');
   assert.match(rbi, /event&&\(event\.rbi=e\.rbi\)/, 'RBI 补记同步 playEvent');
+});
+
+test('9.08(b)：牺牲短打因野手选择安全上垒（bip:b:sac:fc）仍记 SH、不计 AB', () => {
+  assert.equal(isSafeSacrificeBunt('bip:b:sac:fc'), true);
+  for (const code of ['bip:b:sac:e', 'bip:b:fc', 'bip:b:sh', '', null, undefined]) {
+    assert.equal(isSafeSacrificeBunt(code), false, String(code));
+  }
+  assert.match(src, /case"bip:b:sac:fc":Yt\(e,"FC"\)/, '分发保留击出代码');
+  const fcSafe = pick('if(fc_choice==="safe"){', 'const fc_base=Number(fc_choice)');
+  assert.match(fcSafe, /const safeSac=!!LgSafeSacBunt\(a\?\.bipCode\)/, '识别牺牲短打安全上垒');
+  assert.match(fcSafe, /const credit=safeSac&&allHomeSafe&&l\.outs<2/, '2 出局或被迫跑者出局时不记 SH（9.08(b)/(c)）');
+  assert.match(fcSafe, /credit\?\(r\.stats\.batting\.sh=\(r\.stats\.batting\.sh\?\?0\)\+1/, '记打者 SH');
+  assert.match(fcSafe, /pitchSh=\(Se\.value\.stats\.pitching\.pitchSh\?\?0\)\+1/, '记投手 pitchSh');
+  assert.match(fcSafe, /:r\.stats\.batting\.ab=\(r\.stats\.batting\.ab\?\?0\)\+1/, '仅非牺牲分支才计 AB');
+  assert.match(fcSafe, /finish\(outcomes\.every\(o=>\(o\?\?"safe"\)==="safe"\)\)/, '被迫跑者出局时不记 SH（9.08(c)）');
+  assert.match(fcSafe, /Je\(credit\?"SH":"FC",fc_safe_m\)/, '结果码与文案按是否记牺牲切换');
+});
+
+test('9.08(c)/(d)：跑者本垒出局时回撤上一打席牺牲打', () => {
+  const body = pick('function revokeSacrificeOnRunnerOutAtHome(runner){', 'function Sf(){');
+  assert.match(body, /if\(!runner\|\|l\.hasPitchThisAB\)return!1/, '仅限同一 play 且未开始新投球');
+  assert.match(body, /runnerId!==thirdId/, '只处理上一打席留在三垒的同名跑者');
+  assert.match(body, /resultCode==="SF"\|\|resultCode==="SH"\?resultCode:precredited==="SF"\|\|precredited==="SH"\?precredited:null/, '识别普通牺牲与失误+牺牲打标记');
+  assert.match(body, /sacType==="SF"\?batting\.sf=Math\.max\(0,\(batting\.sf\?\?0\)-1\):batting\.sh=Math\.max\(0,\(batting\.sh\?\?0\)-1\),batting\.ab=\(batting\.ab\?\?0\)\+1/, '回撤 SF/SH 并计 AB');
+  assert.match(body, /pitcher\.stats\.pitching\[key\]=Math\.max\(0,/, '回撤投手 pitchSf/pitchSh');
+  assert.match(body, /event\.options\.sacrificeCredit=null/, '清除已记牺牲标记');
+  assert.match(body, /resultCode==="SF"\?"F":batterOn\?"FC":"G"/, '结果码回退（打者出局/安全上垒区分）');
+  assert.match(body, /LgSacrificeRevokeNote\(\)/, '日志补注回撤');
+  assert.match(src, /r===4&&!isCs&&!e\.stealFail&&revokeSacrificeOnRunnerOutAtHome\(a\)/, '拖拽本垒出局接入回撤（排除盗垒/CS）');
+  assert.match(src, /\(a\.outAtBase\?\?Q2\)===4&&revokeSacrificeOnRunnerOutAtHome\(Q1\)/, '接杀回传本垒出局接入回撤');
 });

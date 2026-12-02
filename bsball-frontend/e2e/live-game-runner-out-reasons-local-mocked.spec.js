@@ -1096,3 +1096,58 @@ test('#735：满垒失误+牺牲打但被迫跑者本垒出局，按规则 9.08(
   expect(log).toContain('一失上垒');
   expect(log).not.toContain('失误 + 牺牲打');
 });
+
+test('#735：失误+牺牲打后跑者本垒出局，按规则 9.08(c)/(d) 回撤牺牲打并计 AB', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await walkRunnerToThird(page);
+
+  await openBipType(page, '飞球');
+  await clickBipItem(page, '失误 + 牺牲打');
+  await clickFielder(page, 'RF');
+  await page.getByRole('button', { name: '下一步' }).click();
+  await page.waitForTimeout(300);
+  await clickFielder(page, 'RF');
+  await page.getByRole('button', { name: /完成记录/ }).click();
+  await page.waitForTimeout(400);
+
+  // 三垒跑者回本垒被触杀：同一 play 有跑者出局 → 回撤牺牲打
+  const homeMenu = await dragRunner(page, 3, 4, 'out');
+  await expect(homeMenu.getByText('触杀出局')).toBeVisible();
+  await pickMenuItem(page, '触杀出局');
+  await clickFielder(page, 'RF');
+  await clickFielder(page, 'C');
+  await page.getByRole('button', { name: /完成记录/ }).click();
+  await page.waitForTimeout(400);
+
+  const snap = await saveGame(page, bucket);
+  expect(snap.gameState.outs).toBe(1);
+  expect(snap.playerStatsById['202'].batting).toMatchObject({ sf: 0, sh: 0, ab: 1 });
+  expect(snap.playerStatsById['101'].pitching.pitchSf ?? 0).toBe(0);
+  expect(snap.playerStatsById['109'].fielding.e).toBe(1);
+  expect(snap.playerStatsById['201'].batting.r ?? 0).toBe(0);
+  const log = JSON.stringify(snap.eventLog);
+  expect(log).toContain('牺牲打已回撤');
+});
+
+test('#735：牺牲短打（安全）因野手选择上垒，按规则 9.08(b) 记 SH 且不计 AB', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await throwBalls(page, 4);
+
+  await openBipType(page, '短打');
+  await clickBipItem(page, '牺牲短打（安全）');
+  await clickBipItem(page, '因野手选择安全上垒');
+  await clickFielder(page, '3B');
+  await clickFielder(page, '1B');
+  await page.getByRole('button', { name: /完成记录/ }).click();
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: /^无跑者出局$/ }).click();
+  await page.waitForTimeout(500);
+
+  const snap = await saveGame(page, bucket);
+  expect(snap.playerStatsById['202'].batting).toMatchObject({ sh: 1, sf: 0, ab: 0 });
+  expect(snap.playerStatsById['101'].pitching.pitchSh).toBe(1);
+  const log = JSON.stringify(snap.eventLog);
+  expect(log).toContain('牺牲短打安全上垒');
+});

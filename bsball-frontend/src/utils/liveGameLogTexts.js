@@ -161,6 +161,11 @@ export function sacrificeBackfillNote(resultCode) {
   return "";
 }
 
+/** 跑者在本垒出局后回撤牺牲打的日志注记（官方规则 9.08(c)/(d)） */
+export function sacrificeRevokeNote() {
+  return isEn() ? "Runner out at home; sacrifice removed" : "跑者本垒出局，牺牲打已回撤";
+}
+
 /** C1/C2 安全进垒单行：{原因}：{jv垒}跑者 {名} (#N) {进X — 安全|回本垒得分|回到X|留在X}（rbiNote 可选：#224 打点注记「{打者}：{N}打点」，仅得分分支追加）*/
 export function advanceText({ reasonCn, runner, from, to, rbiNote }) {
   const label = runnerLabel(from, runner);
