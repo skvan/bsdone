@@ -145,7 +145,11 @@ async function openBipType(page, typeText) {
 
 async function clickBipItem(page, text) {
   const bip = page.locator('.lgpm__col--bip');
-  const item = bip.locator('.lgpm__cn, .lgpm__result').filter({ hasText: new RegExp(`^${text}`) });
+  // 「失误」需精确匹配：滚地球菜单同时可见「失误」与「失误 + 牺牲打」（<2 出局且有人上垒）时不能有歧义（#735）；
+  // 其余沿用前缀匹配（如「出局」按钮带 › 后缀）；文本中的正则元字符（如 +）需转义。
+  const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = text === '失误' ? /^失误$/ : new RegExp(`^${escaped}`);
+  const item = bip.locator('.lgpm__cn, .lgpm__result').filter({ hasText: pattern });
   await expect(item).toBeVisible({ timeout: 10000 });
   await item.click();
   await page.waitForTimeout(300);
@@ -998,4 +1002,62 @@ test('#654：击球员选 SH，跑者用上一棒内推进（牺牲打）得分�
   const log = JSON.stringify(snap.eventLog);
   expect(log).toContain('牺牲触击');
   expect(log).toContain('上一棒内推进（牺牲打）');
+});
+
+test('#735：飞球「失误 + 牺牲打」记 SF/RBI/pitchSf，飞球菜单不再提供界外球+失误', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await walkRunnerToThird(page);
+
+  await openBipType(page, '飞球');
+  const bip = page.locator('.lgpm__col--bip');
+  await expect(bip.locator('.lgpm__cn, .lgpm__result').filter({ hasText: /^界外球 \+ 失误$/ })).toHaveCount(0);
+  await clickBipItem(page, '失误 + 牺牲打');
+  await clickFielder(page, 'RF'); // 失误责任守备员
+  await page.getByRole('button', { name: '下一步' }).click();
+  await page.waitForTimeout(300);
+  await clickFielder(page, 'RF'); // 落点（落点守备员自动作为首传）
+  await page.getByRole('button', { name: /完成记录/ }).click();
+  await page.waitForTimeout(400);
+
+  // 打者因失误安全上一垒；三垒跑者回本垒选「上一棒内推进（牺牲打）」只补 RBI
+  const homeMenu = await dragRunner(page, 3, 4, 'safe');
+  await expect(homeMenu.getByText('上一棒内推进（牺牲打）')).toBeVisible();
+  await pickMenuItem(page, '上一棒内推进（牺牲打）');
+
+  const snap = await saveGame(page, bucket);
+  expect(snap.gameState.outs).toBe(0);
+  expect(snap.playerStatsById['202'].batting).toMatchObject({ sf: 1, rbi: 1, ab: 0 });
+  expect(snap.playerStatsById['101'].pitching.pitchSf).toBe(1);
+  expect(snap.playerStatsById['109'].fielding.e).toBe(1); // RF 失误
+  expect(snap.playerStatsById['201'].batting.r).toBe(1);
+  const log = JSON.stringify(snap.eventLog);
+  expect(log).toContain('失误 + 牺牲打');
+  expect(log).toContain('上一棒内推进（牺牲打）');
+});
+
+test('#734：滚地球菜单提供「牺牲触击（SH）」，记 SH/pitchSh 且不计 AB', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await walkRunnerToThird(page);
+
+  await openBipType(page, '滚地球');
+  await expect(page.locator('.lgpm__col--bip').getByText('牺牲触击（SH）')).toBeVisible();
+  await clickBipItem(page, '牺牲触击（SH）');
+  await clickFielder(page, '3B');
+  await clickFielder(page, '1B');
+  await page.getByRole('button', { name: /完成记录/ }).click();
+  await page.waitForTimeout(400);
+
+  const homeMenu = await dragRunner(page, 3, 4, 'safe');
+  await expect(homeMenu.getByText('上一棒内推进（牺牲打）')).toBeVisible();
+  await pickMenuItem(page, '上一棒内推进（牺牲打）');
+
+  const snap = await saveGame(page, bucket);
+  expect(snap.gameState.outs).toBe(1);
+  expect(snap.playerStatsById['202'].batting).toMatchObject({ sh: 1, sf: 0, rbi: 1, ab: 0 });
+  expect(snap.playerStatsById['101'].pitching.pitchSh).toBe(1);
+  expect(snap.playerStatsById['201'].batting.r).toBe(1);
+  const log = JSON.stringify(snap.eventLog);
+  expect(log).toContain('牺牲触击');
 });
