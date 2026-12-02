@@ -1061,3 +1061,38 @@ test('#734：滚地球菜单提供「牺牲触击（SH）」，记 SH/pitchSh �
   const log = JSON.stringify(snap.eventLog);
   expect(log).toContain('牺牲触击');
 });
+
+test('#735：满垒失误+牺牲打但被迫跑者本垒出局，按规则 9.08(c) 不记牺牲、计 AB', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 1);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 2);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 3);
+
+  await openBipType(page, '滚地球');
+  await clickBipItem(page, '失误 + 牺牲打');
+  await clickFielder(page, '1B');
+  await page.getByRole('button', { name: '下一步' }).click();
+  await page.waitForTimeout(300);
+  await clickFielder(page, '2B');
+  await page.getByRole('button', { name: '完成记录' }).click();
+  await expect(page.locator('.hsc-inline__btn--out')).toBeVisible();
+  await page.locator('.hsc-inline__btn--out').click();
+  await pickMenuItem(page, '封杀出局'); // 三垒被迫跑者本垒出局
+  await page.waitForTimeout(500);
+
+  const snap = await saveGame(page, bucket);
+  // 本 play 有跑者出局 → 不记 SF/SH，按普通失误记 AB（规则 9.08(c)/(d)）
+  expect(snap.gameState.outs).toBe(1);
+  expect(snap.playerStatsById['204'].batting).toMatchObject({ sf: 0, sh: 0, ab: 1 });
+  expect(snap.playerStatsById['101'].pitching.pitchSf ?? 0).toBe(0);
+  expect(snap.playerStatsById['101'].pitching.pitchSh ?? 0).toBe(0);
+  expect(snap.playerStatsById['103'].fielding.e).toBe(1);
+  expect(snap.playerStatsById['201'].batting.r ?? 0).toBe(0);
+  const log = JSON.stringify(snap.eventLog);
+  expect(log).toContain('一失上垒');
+  expect(log).not.toContain('失误 + 牺牲打');
+});

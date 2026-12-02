@@ -5999,7 +5999,10 @@ var sg={
       );
       let m="OTHER",y="";
       // 「失误 + 牺牲打」：按击球类型补记 SF/SH 与投手 pitchSf/pitchSh，且不计 AB（#735）
-      const sacType=e.playType==="E"&&!dpException&&outsBeforePlay<2?LgErrorSacType(e.opts?.bipCode):null;
+      // 官方规则 9.08(c)/(d)：被迫跑者本垒出局（或任一跑者因触击出局）时不记牺牲，改记打数；
+      // 牺牲高飞要求跑者得分。这里按被迫回本垒的结果统一判定（本 play 有跑者出局 → 不记）。
+      const homeRunnersSafe=!plan.homeRunners?.length||plan.homeRunners.every((home,index)=>(t[index]??"safe")==="safe");
+      const sacType=e.playType==="E"&&!dpException&&outsBeforePlay<2&&homeRunnersSafe?LgErrorSacType(e.opts?.bipCode):null;
       if(e.playType==="H1")a.stats.batting.h=(a.stats.batting.h??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchH=(s.stats.pitching.pitchH??0)+1),m="H1",y=g(`${a.name}: ${hn("H1")}`),D(y,p??void 0),p&&(y=`${y}，${p}`);
       else if(e.playType==="H2")a.stats.batting.h=(a.stats.batting.h??0)+1,a.stats.batting.doubles=(a.stats.batting.doubles??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchH=(s.stats.pitching.pitchH??0)+1,s.stats.pitching.pitchDoubles=(s.stats.pitching.pitchDoubles??0)+1),m="H2",y=g(`${a.name}: ${hn("H2")}`),D(y,p??void 0),p&&(y=`${y}，${p}`);
       else if(e.playType==="H3")a.stats.batting.h=(a.stats.batting.h??0)+1,a.stats.batting.triples=(a.stats.batting.triples??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchH=(s.stats.pitching.pitchH??0)+1,s.stats.pitching.pitchTriples=(s.stats.pitching.pitchTriples??0)+1),m="H3",y=g(`${a.name}: ${hn("H3")}`),D(y,p??void 0),p&&(y=`${y}，${p}`);

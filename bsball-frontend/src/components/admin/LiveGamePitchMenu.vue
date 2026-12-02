@@ -480,7 +480,7 @@ const BIP_RESULTS = {
       { cmd: 'bip:b:oh', cn: '本垒前出局', en: 'Out at Home' },
     ],
     items: [
-      { kind: 'sub', sub: 'bip_bunt_sac', cn: '牺牲短打（安全）', en: 'Sac Bunt (Safe)', cond: 'runner' },
+      { kind: 'sub', sub: 'bip_bunt_sac', cn: '牺牲短打（安全）', en: 'Sac Bunt (Safe)', cond: 'sh' },
       { cmd: 'bip:b:sh', cn: '牺牲触击（SH）', en: 'Sacrifice Bunt', cond: 'sh' },
       { cmd: 'bip:b:1b', cn: '一垒安打', en: 'Single' },
       { cmd: 'bip:b:2b', cn: '二垒安打', en: 'Double' },

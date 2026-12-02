@@ -28,6 +28,7 @@ test('fly-ball result menu offers SF only with a runner on third and routes to t
 test('bunt result menu offers SH when runners are aboard and routes to the SH play flow', () => {
   const bunt = bipTypeBlock('bip_bunt');
   assert.match(bunt, /cmd: 'bip:b:sh'[^\n]*cond: 'sh'/, 'SH 门控：出局数<2 且有人上垒');
+  assert.match(bunt, /sub: 'bip_bunt_sac'[^\n]*cond: 'sh'/, '牺牲短打（安全）子菜单同样要求两出局前（规则 9.08(a)/(b)）');
   assert.match(menuSource, /const shAllowed = computed\(\(\) => Number\(props\.currentOuts \?\? 0\) < 2 && runnerOnBase\.value\)/,
     'sh 条件必须同时判定出局数与垒上人数');
   assert.match(bunt, /牺牲触击（SH）/);

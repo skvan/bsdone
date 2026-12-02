@@ -87,8 +87,10 @@ test('「失误 + 牺牲打」击球结果记 SF/SH 与投手 pitchSf/pitchSh，
   assert.match(nextBody, /\.\.\.\(e\.bipCode\?\{\s*bipCode:e\.bipCode/, '落点步骤继续携带击出代码，避免 :sac:e 丢失');
 
   const dpHead = pick('let m="OTHER",y="";', 'if(e.playType==="H1")');
-  assert.match(dpHead, /const sacType=e\.playType==="E"&&!dpException&&outsBeforePlay<2\?LgErrorSacType\(e\.opts\?\.bipCode\):null/,
-    'dp（被迫回本垒链路）按击出代码判定牺牲类型，且 2 出局时不记');
+  assert.match(dpHead, /const homeRunnersSafe=!plan\.homeRunners\?\.length\|\|plan\.homeRunners\.every\(\(home,index\)=>\(t\[index\]\?\?"safe"\)==="safe"\)/,
+    '被迫跑者本垒出局（或任一跑者因触击出局）时不得记牺牲（规则 9.08(c)/(d)）');
+  assert.match(dpHead, /const sacType=e\.playType==="E"&&!dpException&&outsBeforePlay<2&&homeRunnersSafe\?LgErrorSacType\(e\.opts\?\.bipCode\):null/,
+    'dp（被迫回本垒链路）按击出代码判定牺牲类型，且 2 出局/跑者出局时不记');
   const dpE = pick('else if(e.playType==="E"){', 'l.balls=0,l.strikes=0,Je(m,y,');
   assert.match(dpE, /sacType\?sacType==="SF"\?\(a\.stats\.batting\.sf=\(a\.stats\.batting\.sf\?\?0\)\+1/, 'dp SF 记打者');
   assert.match(dpE, /a\.stats\.batting\.sh=\(a\.stats\.batting\.sh\?\?0\)\+1/, 'dp SH 记打者');
