@@ -98,7 +98,7 @@
 3. `provinceAdcode` 非法（非 6 位数字、不在 31 省目录内、含港澳台）→ 业务码 400，同时映射 HTTP 400（`region.province.invalid`）。
 4. 两者同时给出时取交集；省份不属于所给 `region` → 业务码 400，同时映射 HTTP 400（`region.province.conflict`）。
 5. 过滤只收窄可见数据集，tenant / 软删 / 数据可见域（`AccountScopeService`、`ScopeQuerySupport`）约束不变。
-6. `GET /player/list?deleted=true`（回收站）**不支持** `region` / `provinceAdcode`：二者任一非空返回业务码 400 且映射 HTTP 400（`region.player.deleted.unsupported`）；不传时回收站行为不变。
+6. `GET /player/list?deleted=true`（回收站）**不支持实际区划过滤**：仅当与实际过滤条件同时出现时返回业务码 400 且映射 HTTP 400（`region.player.deleted.unsupported`）——`region` 为七大区之一（非 `ALL`/空串/纯空格），或 `provinceAdcode` 非空；`region=ALL`/不传时保持既有回收站分页行为。
 
 **各接口命中口径**
 
