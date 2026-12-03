@@ -211,13 +211,14 @@ class PlayerTeam {
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| region | String | 大区 code，大小写不敏感：`NORTH` 华北、`NORTHEAST` 东北、`EAST` 华东、`CENTRAL` 华中、`SOUTH` 华南、`SOUTHWEST` 西南、`NORTHWEST` 西北；**缺省/空串/`ALL` = 全區不过滤**（与改动前逐条一致） |
+| region | String | 大区 code，大小写不敏感：`NORTH` 华北、`NORTHEAST` 东北、`EAST` 华东、`CENTRAL` 华中、`SOUTH` 华南、`SOUTHWEST` 西南、`NORTHWEST` 西北；**缺省/空串/`ALL` = 全区不过滤**（与改动前逐条一致） |
 | provinceAdcode | String | 6 位省份 adcode，必须是七大区目录内 31 个省份之一（如 `310000`）；与 `region` 同时给出时为交集，省份不属于所给大区返回 400 |
 
 - 省份→大区静态映射：`NORTH`=11~15；`NORTHEAST`=21~23；`EAST`=31~37；`CENTRAL`=41~43；`SOUTH`=44~46；`SOUTHWEST`=50~54；`NORTHWEST`=61~65；合计 31 省，港澳台（71/81/82）本期不纳入。目录可由 `GET /region/china/groups` 获取（静态、不查库）。
-- `/team/list`：按球队 `provinceAdcode` 归属；`provinceAdcode` 为空但 `cityAdcode` 有值时用 `cityAdcode` 前两位推导省份（防御性回退）；两者皆空或不匹配的球队不归任何大区，只在全区（region 缺省/ALL）出现。
-- `/player/list`：球员存在当前所属球队（`bs_player_team.is_current = true`）在该区即命中；与既有 `teamId` 组合时取交集（同一当前经历段同时满足）；`teamId=0`（自由球员）叠加 `region` 时返回空页；未传 `region` 时既有行为逐条不变。
-- 非法值统一返回 400，`msg` 按请求语言解析，文案键：`region.group.unknown`（未知大区）、`region.province.invalid`（非法省份）、`region.province.conflict`（省份不属于所给大区）；词典为 `messages.properties` / `messages_zh_TW.properties` / `messages_en.properties`。
+- `/team/list`：统一按「前两位」判定——`substring(coalesce(provinceAdcode, cityAdcode), 1, 2)` 命中目标大区的前缀集合（与 `TeamRegionPredicate`、`TeamRepository.findIdsByRegion` 同一规则）。因此省份列误填市码（如 `440300`）仍能按前两位命中华南，不会从所有分区静默消失；两者皆空或不匹配的球队不归任何大区，只在全区（region 缺省/ALL）出现。
+- `/player/list`：球员存在当前所属球队（`bs_player_team.is_current = true`）在该区即命中（球队侧同样按前两位口径）；与既有 `teamId` 组合时取交集（同一当前经历段同时满足）；`ids` 参数分支同样按当前球队做内存交集过滤，无当前球队（自由球员）不归任何大区，过滤后 `total` 与内容一致；`teamId=0`（自由球员）叠加 `region` 时返回空页；未传 `region` 时既有行为逐条不变。
+- `/player/list?deleted=true`（回收站）：**不支持** `region` / `provinceAdcode`，二者任一非空直接返回 400（文案键 `region.player.deleted.unsupported`）；不传时回收站分页行为不变。
+- 非法值统一返回业务码 400（同时映射 HTTP 400），`msg` 按请求语言解析，文案键：`region.group.unknown`（未知大区）、`region.province.invalid`（非法省份）、`region.province.conflict`（省份不属于所给大区）、`region.player.deleted.unsupported`（回收站列表带区过滤）；词典为 `messages.properties` / `messages_zh_TW.properties` / `messages_en.properties`。
 - 权限与范围不变：仍受租户、软删与数据可见域（`AccountScopeService` / `ScopeQuerySupport`）约束。
 - 联赛本期不接 region：`GET /league/list` 签名与行为完全不变，联盟按区过滤另行处理。
 

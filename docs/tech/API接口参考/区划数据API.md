@@ -88,22 +88,24 @@
 
 | 参数 | 类型 | 说明 |
 |---|---|---|
-| region | String | 大区 code；缺省 / 空串 / `ALL`（大小写不敏感）= **全區不过滤，行为与改动前完全一致** |
+| region | String | 大区 code；缺省 / 空串 / `ALL`（大小写不敏感）= **全区不过滤，行为与改动前完全一致** |
 | provinceAdcode | String | 6 位省份 adcode；必须是上表 31 个之一，用于在区内收窄到单省 |
 
 **语义与校验**
 
 1. `region` 缺省 / 空串 / `ALL` → 与改动前逐 id、`total` 完全一致。
-2. `region` 为未知值 → 400（`region.group.unknown`）。
-3. `provinceAdcode` 非法（非 6 位数字、不在 31 省目录内、含港澳台）→ 400（`region.province.invalid`）。
-4. 两者同时给出时取交集；省份不属于所给 `region` → 400（`region.province.conflict`）。
+2. `region` 为未知值 → 业务码 400，同时映射 HTTP 400（`region.group.unknown`）。
+3. `provinceAdcode` 非法（非 6 位数字、不在 31 省目录内、含港澳台）→ 业务码 400，同时映射 HTTP 400（`region.province.invalid`）。
+4. 两者同时给出时取交集；省份不属于所给 `region` → 业务码 400，同时映射 HTTP 400（`region.province.conflict`）。
 5. 过滤只收窄可见数据集，tenant / 软删 / 数据可见域（`AccountScopeService`、`ScopeQuerySupport`）约束不变。
+6. `GET /player/list?deleted=true`（回收站）**不支持** `region` / `provinceAdcode`：二者任一非空返回业务码 400 且映射 HTTP 400（`region.player.deleted.unsupported`）；不传时回收站行为不变。
 
 **各接口命中口径**
 
-- `GET /team/list`：按 `bs_team.province_adcode` 归属；`province_adcode` 为空但 `city_adcode` 有值时，用其前两位推导省份（防御性回退）。两者皆空或推导不匹配的球队不归任何大区，仅在全区（不传 `region`）时出现。
+- `GET /team/list`：统一按「前两位」判定——取 `substring(coalesce(province_adcode, city_adcode), 1, 2)` 命中目标大区的前缀集合（与 `TeamRegionPredicate`、`TeamRepository.findIdsByRegion` 同一规则，不比对 6 位省份全码）。因此省份列误填市码（如 `440300`）仍能按前两位命中，不会从所有分区静默消失；两者皆空或不匹配的球队不归任何大区，仅在全区（不传 `region`）时出现。
 - `GET /game/list`：主队 `homeTeamId` 或客队 `awayTeamId` 属于该区即命中（与既有 `teamId` 的 or 口径一致），同一场比赛只返回一次，`total` 与分页一致。
-- `GET /player/list`：按「当前球队经历」（`bs_player_team.is_current = true`）命中，即球员当前所属球队在该区即返回；与 `teamId` 组合时取交集；`teamId=0`（自由球员）叠加 `region` 返回空页；不传 `region` 时既有行为逐条不变。
+- `GET /player/list`：按「当前球队经历」（`bs_player_team.is_current = true`）命中，即球员当前所属球队在该区即返回（球队侧同样按上述前两位口径）；与 `teamId` 组合时取交集；`ids` 参数分支同样按当前球队做内存交集过滤，无当前球队（自由球员）不归任何大区，过滤后 `total` 与内容一致；`teamId=0`（自由球员）叠加 `region` 返回空页；不传 `region` 时既有行为逐条不变。
+- `GET /player/list?deleted=true`（回收站）：与 `region` / `provinceAdcode` 互斥，同时传入返回 400（`region.player.deleted.unsupported`）；不传时保持既有回收站分页行为。
 
 **错误文案（i18n）**
 
@@ -111,9 +113,10 @@
 |---|---|---|---|
 | `region.group.unknown` | 未知的大区代码：{0}；可用值：…/ALL | 未知的大區代碼：{0}；… | Unknown China region code: {0}. … |
 | `region.province.invalid` | 无效的省份行政区划代码：{0}；须为七大区目录内的 6 位省份 adcode | 無效的省份行政區劃代碼：{0}；… | Invalid province adcode: {0}. … |
-| `region.province.conflict` | 省份 {0} 不属于大区 {1} | 省份 {0} 不屬於大區 {1} | Province {0} does not belong to region {1}. |
+| `region.province.conflict` | 省份 {0} 不属于大区 {1}（{1} 为大区简体中文名，如「华北」） | 省份 {0} 不屬於大區 {1} | Province {0} does not belong to region {1}. |
+| `region.player.deleted.unsupported` | 已删除球员列表不支持按区过滤：{0}；请先清除 region/provinceAdcode | 已刪除球員列表不支援按區過濾：{0}；請先清除 region/provinceAdcode | Filtering deleted players by region is not supported: {0}. Clear region/provinceAdcode and retry. |
 
-HTTP 状态按 `BusinessException(400, …)` 走统一异常处理；`msg` 按 `X-UI-Locale` / `Accept-Language` 解析。
+四条 `region.*` 均为参数校验错误：业务码 400，同时由 `GlobalExceptionHandler` 映射为 HTTP 400；`msg` 按 `X-UI-Locale` / `Accept-Language` 解析。
 
 ## 五、权限
 

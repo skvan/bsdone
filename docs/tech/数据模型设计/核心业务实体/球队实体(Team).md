@@ -173,10 +173,10 @@ Team --|> BaseEntity : "继承"
   - 语义：**球队为地区唯一真值，球员地区继承所属球队**（球员表不重复存储地区字段）。
 - 写入
   - 管理端经 `GET /region/china/children` 省/市级联录入，创建/更新请求体可直接携带；空串按 null 归一。
-  - 启动期 `TeamRegionBackfillRunner`（@Order 21）按既有 `city` 文本保守回填：仅当两列皆空时，先按市级区划精确/去行政后缀匹配，再按省级匹配；匹配不到留空归入「全區」，由管理端手动补录；区划表 `sys_china_region` 为空时跳过。
+  - 启动期 `TeamRegionBackfillRunner`（@Order 21）按既有 `city` 文本保守回填：仅当两列皆空时，先按市级区划精确/去行政后缀匹配，再按省级匹配；匹配不到留空归入「全区」，由管理端手动补录；区划表 `sys_china_region` 为空时跳过。
 - 读取（按区过滤）
   - 省份归属按 adcode 前两位判定（七大区静态目录 `ChinaRegionGroups`，共 31 省）：NORTH 华北=11~15；NORTHEAST 东北=21~23；EAST 华东=31~37；CENTRAL 华中=41~43；SOUTH 华南=44~46；SOUTHWEST 西南=50~54；NORTHWEST 西北=61~65。港澳台（71/81/82）本期不纳入。
-  - `GET /team/list` 按 provinceAdcode 归属；provinceAdcode 为空但 cityAdcode 有值时用 cityAdcode 前两位推导省份（防御性回退）；两者皆空或不匹配的球队不归任何大区，只在全区（region 缺省/ALL）出现。
+  - `GET /team/list` 按 `substring(coalesce(provinceAdcode, cityAdcode), 1, 2)` 归属（与 `TeamRegionPredicate`、`TeamRepository.findIdsByRegion` 同一口径）：省份非空取其前两位，为空回退城市前两位；误填市码（如 `440300`）仍按前两位命中，不会从所有分区静默消失；两者皆空或不匹配的球队不归任何大区，只在全区（region 缺省/ALL）出现。
 
 ### 生命周期与状态
 - 创建：自动填充 createdAt、updatedAt 与 createdBy（由框架监听器处理）。
