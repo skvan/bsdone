@@ -42,8 +42,10 @@ import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamManagerRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
+import com.bsball.utils.ChinaRegionGroups;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import lombok.Generated;
@@ -72,26 +74,76 @@ public class TeamService {
     private final PlayerRepository playerRepository;
     private final PlayerTeamService playerTeamService;
 
+    /**
+     * @deprecated 不带区划过滤的旧重载，仅为兼容存量调用方而保留；
+     *             请改用 {@link #list(Integer, Integer, String, String, String, String)} 并显式传
+     *             {@code region}/{@code provinceAdcode}（缺省即全区，行为与本方法一致）。
+     */
+    @Deprecated
     public PageResult<Team> list(Integer page, Integer pageSize, String sortProp, String sortOrder) {
-        Page result;
-        if (this.tenantQueryPolicyService.isGlobalQueryMode()) {
-            Pageable gp = this.buildPageable(page, pageSize, sortProp, sortOrder);
-            Page globalResult = this.teamRepository.findByDeletedAtIsNull(gp);
-            return PageResult.of((List)globalResult.getContent(), (long)globalResult.getTotalElements());
-        }
-        long tid = this.tenantQueryPolicyService.requiredTenantId();
-        Pageable p = this.buildPageable(page, pageSize, sortProp, sortOrder);
-        EffectiveScope scope = this.accountScopeService.resolveCurrent();
-        List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid);
-        if (visibleTeamIds != null && visibleTeamIds.isEmpty()) {
+        return this.list(page, pageSize, sortProp, sortOrder, null, null);
+    }
+
+    /**
+     * Issue #751 P1：球队列表按大区/省份过滤。
+     *
+     * <p>{@code region} 缺省/空串/{@code ALL} 时与改动前行为完全一致；{@code provinceAdcode} 与
+     * {@code region} 同时给出时取交集（省份不属该区已由解析层报 400）。球队地区命中口径见
+     * {@link com.bsball.service.query.TeamRegionPredicate}（省份空值时可回退 city 前两位）。</p>
+     *
+     * @param region         大区 code，如 {@code NORTH}；缺省/空/ALL 表示不过滤
+     * @param provinceAdcode 6 位省份 adcode；缺省表示不按省收窄
+     * @return 分页结果
+     */
+    public PageResult<Team> list(Integer page, Integer pageSize, String sortProp, String sortOrder,
+            String region, String provinceAdcode) {
+        ChinaRegionGroups.Selection regionSelection = ChinaRegionGroups.resolve(region, provinceAdcode);
+        boolean global = this.tenantQueryPolicyService.isGlobalQueryMode();
+        Long tid = global ? null : Long.valueOf(this.tenantQueryPolicyService.requiredTenantId());
+        List<Long> regionTeamIds = this.regionTeamIds(tid, regionSelection);
+        if (regionTeamIds != null && regionTeamIds.isEmpty()) {
             return PageResult.of((List)List.of(), (long)0L);
         }
-        if (visibleTeamIds != null) {
-            result = this.teamRepository.findByTenantIdAndIdInAndDeletedAtIsNull(Long.valueOf(tid), visibleTeamIds, p);
+        Pageable p = this.buildPageable(page, pageSize, sortProp, sortOrder);
+        Page result;
+        if (global) {
+            result = regionTeamIds == null
+                    ? this.teamRepository.findByDeletedAtIsNull(p)
+                    : this.teamRepository.findByIdInAndDeletedAtIsNull((Collection)regionTeamIds, p);
         } else {
-            result = this.teamRepository.findByTenantIdAndDeletedAtIsNull(Long.valueOf(tid), p);
+            EffectiveScope scope = this.accountScopeService.resolveCurrent();
+            List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid.longValue());
+            List<Long> effectiveIds = TeamService.intersectIds(visibleTeamIds, regionTeamIds);
+            if (effectiveIds != null && effectiveIds.isEmpty()) {
+                return PageResult.of((List)List.of(), (long)0L);
+            }
+            result = effectiveIds == null
+                    ? this.teamRepository.findByTenantIdAndDeletedAtIsNull(tid, p)
+                    : this.teamRepository.findByTenantIdAndIdInAndDeletedAtIsNull(tid, (Collection)effectiveIds, p);
         }
         return PageResult.of((List)result.getContent(), (long)result.getTotalElements());
+    }
+
+    private List<Long> regionTeamIds(Long tid, ChinaRegionGroups.Selection selection) {
+        if (selection == null) {
+            return null;
+        }
+        return this.teamRepository.findIdsByRegion(tid, (Collection)selection.cityPrefixes());
+    }
+
+    /**
+     * 可见球队集合与区域球队集合取交集；{@code visibleTeamIds} 为 {@code null} 表示不受限（直接采用区域集合）。
+     */
+    static List<Long> intersectIds(List<Long> visibleTeamIds, List<Long> regionTeamIds) {
+        if (visibleTeamIds == null) {
+            return regionTeamIds;
+        }
+        if (regionTeamIds == null) {
+            return visibleTeamIds;
+        }
+        List<Long> intersection = new ArrayList<>(visibleTeamIds);
+        intersection.retainAll(regionTeamIds);
+        return intersection;
     }
 
     public List<TeamOptionDto> listForSelect() {

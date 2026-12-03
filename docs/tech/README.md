@@ -24,6 +24,7 @@
 - [比赛管理 API](API接口参考/比赛管理API.md)
 - [赛事积分榜与对阵 API](API接口参考/赛事积分榜与对阵API.md)
 - [球队球员 API](API接口参考/球队球员API.md)
+- [区划数据 API](API接口参考/区划数据API.md)
 - [媒体内容 API](API接口参考/媒体内容API.md)
 - [系统管理 API](API接口参考/系统管理API.md)
 - [门户系统 API](API接口参考/门户系统API.md)
