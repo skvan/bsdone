@@ -103,7 +103,8 @@ A-->>C : Result包装的响应
 ### 比赛管理模块
 - 端点清单
   - GET /game/list
-    - 查询参数：page, pageSize, sortProp, sortOrder, eventId, eventIds, years, teamId
+    - 查询参数：page, pageSize, sortProp, sortOrder, eventId, eventIds, years, teamId, region, provinceAdcode
+    - region/provinceAdcode（Issue #751 P1）：大区/省份过滤，主队或客队命中；缺省=全区不过滤；详见 `区划数据API.md`
     - 响应：Result<PageResult<GameResponseDTO>>
   - GET /game/{id}
     - 路径参数：id
@@ -155,7 +156,8 @@ A-->>C : Result包装的响应
   - GET /team/select-options
     - 响应：Result<List<TeamOptionDto>>
   - GET /team/list
-    - 查询参数：page, pageSize, sortProp, sortOrder
+    - 查询参数：page, pageSize, sortProp, sortOrder, region, provinceAdcode
+    - region/provinceAdcode（Issue #751 P1）：按球队省份归属过滤；缺省=全区不过滤；详见 `区划数据API.md`
     - 响应：Result<PageResult<Team>>
   - GET /team/{id}
     - 路径参数：id
@@ -178,7 +180,8 @@ A-->>C : Result包装的响应
   - GET /player/select-options
     - 响应：Result<List<PlayerOptionDto>>
   - GET /player/list
-    - 查询参数：page, pageSize, sortProp, sortOrder, teamId, ids, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo
+    - 查询参数：page, pageSize, sortProp, sortOrder, teamId, ids, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, region, provinceAdcode
+    - region/provinceAdcode（Issue #751 P1）：按当前所属球队省份归属过滤；与 teamId 取交集；teamId=0 叠加 region 返回空页；缺省=全区不过滤
     - 响应：Result<PageResult<Player>>
   - GET /player/check-full-name
     - 查询参数：name, excludeId(可选)
@@ -224,6 +227,21 @@ A-->>C : Result包装的响应
 - 示例
   - 批量删除请求体示例：{"ids":[1,2,3]}
   - 详情响应示例：{"code":200,"data":{"id":1,"name":"...","number":"10"}}
+
+### 区划数据模块
+- 端点清单
+  - GET /region/china/children
+    - 查询参数：parentAdcode(可选，缺省返回全国省级列表)
+    - 响应：Result<List<ChinaRegionItemDto>>，来自 sys_china_region
+  - GET /region/china/groups
+    - 查询参数：无
+    - 响应：Result<List<ChinaRegionGroupDto>>，固定 7 组（不含 ALL），纯静态不查库
+- 说明
+  - 七大区：NORTH 华北 / NORTHEAST 东北 / EAST 华东 / CENTRAL 华中 / SOUTH 华南 / SOUTHWEST 西南 / NORTHWEST 西北，覆盖 31 个省份 adcode；港澳台本期不纳入
+  - team/game/player 列表的 region/provinceAdcode 过滤语义与错误码详见 `区划数据API.md`
+  - league/list 本期不支持 region（签名与行为不变）
+- 示例
+  - 响应示例：{"code":200,"data":[{"code":"NORTH","name":"华北","provinceAdcodes":["110000",...]},...]}
 
 ### 统计分析模块
 - 端点清单
@@ -450,7 +468,7 @@ RateLimitFilter --> CaffeineCache
 - 统一响应Result
   - code：整数状态码（200/1000/401/403/404/429/500）
   - msg：人类可读消息
-    - 业务异常若带 `messageKey`（当前共六处：比赛快照守门五条 `snapshot.guard.*` ＋局部重建一条 `reconstruct.guard.partialDenominator`），`msg` 由服务端按请求语言从词典解析：`messages.properties`（简体中文，兼兜底）、`messages_zh_TW`、`messages_en`。请求语言优先 `X-UI-Locale`（前端随请求带上自己 localStorage 里的界面语言），其次 `Accept-Language`，两者都没有时用简体中文（不随部署机器的 JVM 语言变）。解不出键时退回异常自带的原文，不会返回空串或键名；不带 `messageKey` 的 `BusinessException` 原文照发，其数量远多于带键的。HTTP 状态仍为 200，业务码在 `code`。
+    - 业务异常若带 `messageKey`（当前共九处：比赛快照守门五条 `snapshot.guard.*`、局部重建一条 `reconstruct.guard.partialDenominator`、按区过滤三条 `region.group.unknown` / `region.province.invalid` / `region.province.conflict`），`msg` 由服务端按请求语言从词典解析：`messages.properties`（简体中文，兼兜底）、`messages_zh_TW`、`messages_en`。请求语言优先 `X-UI-Locale`（前端随请求带上自己 localStorage 里的界面语言），其次 `Accept-Language`，两者都没有时用简体中文（不随部署机器的 JVM 语言变）。解不出键时退回异常自带的原文，不会返回空串或键名；不带 `messageKey` 的 `BusinessException` 原文照发，其数量远多于带键的。HTTP 状态仍为 200，业务码在 `code`。
   - detail：可选详细信息
   - data：业务数据
   - timestamp：服务器时间戳
