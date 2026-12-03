@@ -160,6 +160,12 @@ public class PlayerService {
         return PositionsJsonUtil.parseList((String)raw);
     }
 
+    /**
+     * @deprecated 不带区划过滤的旧重载，仅为兼容存量调用方而保留；
+     *             请改用 {@link #list(Integer, Integer, String, String, Long, List, String, String, String, String, String, String, String, String, String, String)}
+     *             并显式传 {@code region}/{@code provinceAdcode}（缺省即全区，行为与本方法一致）。
+     */
+    @Deprecated
     public PageResult<Player> list(Integer page, Integer pageSize, String sortProp, String sortOrder, Long teamId, List<Long> ids, String keyword, String number, String position, String throwHand, String batHand, String status, String joinDateFrom, String joinDateTo) {
         return this.list(page, pageSize, sortProp, sortOrder, teamId, ids, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, null, null);
     }
@@ -213,16 +219,55 @@ public class PlayerService {
                             .toList();
                 }
             }
+            list = this.filterIdsBranchByRegion(list, regionSelection);
             this.playerTeamService.attachEntries(list);
             return PageResult.of((List)list, (long)list.size());
         }
-        boolean hasFilter = keyword != null && !keyword.isBlank() || number != null && !number.isBlank() || position != null && !position.isBlank() || throwHand != null && !throwHand.isBlank() || batHand != null && !batHand.isBlank() || status != null && !status.isBlank() || joinDateFrom != null && !joinDateFrom.isBlank() || joinDateTo != null && !joinDateTo.isBlank() || teamId != null;
+        boolean hasFilter = keyword != null && !keyword.isBlank() || number != null && !number.isBlank() || position != null && !position.isBlank() || throwHand != null && !throwHand.isBlank() || batHand != null && !batHand.isBlank() || status != null && !status.isBlank() || joinDateFrom != null && !joinDateFrom.isBlank() || joinDateTo != null && !joinDateTo.isBlank() || teamId != null || regionSelection != null;
         Pageable p2 = this.buildPageable(page, pageSize, sortProp, sortOrder);
         Specification spec = this.buildListSpec(teamId, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, tid, visibleTeamIds, selfPlayerIds, hasFilter, global, regionSelection);
         Page result = this.playerRepository.findAll(spec, p2);
         List<Player> content = result.getContent();
         this.playerTeamService.attachEntries(content);
         return PageResult.of((List)content, (long)result.getTotalElements());
+    }
+
+    /**
+     * M1（Issue #751 P1 评审）：{@code ids} 分支的内存区域判定。
+     *
+     * <p>与分页路径的 SQL 子查询同口径：取球员当前球队（{@code is_current = true}）的
+     * {@code provinceAdcode}（为空时回退 {@code cityAdcode}）前两位，命中目标前缀集合即归该区；
+     * 无当前球队（自由球员）不归任何大区，区域过滤下即被剔除。过滤后 total 等于过滤后条数。</p>
+     *
+     * @param players   已按租户/可见域过滤的球员
+     * @param selection 区域条件；{@code null} 表示不过滤
+     * @return 过滤后的球员（区域不命中或自由球员均被剔除）
+     */
+    private List<Player> filterIdsBranchByRegion(List<Player> players, ChinaRegionGroups.Selection selection) {
+        if (selection == null || players.isEmpty()) {
+            return players;
+        }
+        Map<Long, Set<Long>> currentTeams = this.playerTeamService
+                .currentTeamIdsByPlayerIds(players.stream().map(Player::getId).toList());
+        Set<Long> candidateTeamIds = currentTeams.values().stream()
+                .flatMap(Set::stream)
+                .collect(Collectors.toSet());
+        if (candidateTeamIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> regionTeamIds = this.teamRepository.findByIdInIncludingDissolved(candidateTeamIds).stream()
+                .filter(team -> selection.matches(team.getProvinceAdcode(), team.getCityAdcode()))
+                .map(Team::getId)
+                .collect(Collectors.toSet());
+        if (regionTeamIds.isEmpty()) {
+            return List.of();
+        }
+        return players.stream()
+                .filter(player -> {
+                    Set<Long> teamIds = currentTeams.get(player.getId());
+                    return teamIds != null && teamIds.stream().anyMatch(regionTeamIds::contains);
+                })
+                .toList();
     }
 
     private Specification<Player> buildListSpec(Long teamId, String keyword, String number, String position, String throwHand, String batHand, String status, String joinDateFrom, String joinDateTo, long tid, List<Long> visibleTeamIds, List<Long> selfPlayerIds, boolean applyExtraFilters, boolean global, ChinaRegionGroups.Selection regionSelection) {
@@ -1111,7 +1156,20 @@ public class PlayerService {
     /**
      * 已删除球员分页（2026-10-09）：仅超管/租户管理员。超管全局模式跨租户，租管限本租户。
      * 支持 keyword（姓名/英文名/简称/昵称模糊）；固定按 deletedAt 倒序。
+     *
+     * <p>Issue #751 P1 评审 M2：已删除列表与区划过滤显式互斥——先按常规语义校验
+     * {@code region}/{@code provinceAdcode}（未知大区/非法省份仍抛既有 400），携实际过滤条件时
+     * 抛 {@code region.player.deleted.unsupported}（400），避免静默返回全量。</p>
+     *
+     * @param region         大区 code；必须为空/ALL
+     * @param provinceAdcode 6 位省份 adcode；必须为空
+     * @throws BusinessException 400：参数非法，或携带了实际过滤条件
      */
+    public PageResult<Player> listDeleted(Integer page, Integer pageSize, String keyword, String region, String provinceAdcode) {
+        ChinaRegionGroups.rejectFilterForDeletedList(region, provinceAdcode);
+        return this.listDeleted(page, pageSize, keyword);
+    }
+
     public PageResult<Player> listDeleted(Integer page, Integer pageSize, String keyword) {
         if (!this.resourceGuard.isCurrentUserSuperAdmin() && !this.resourceGuard.isCurrentUserTenantAdmin()) {
             throw new BusinessException(403, "仅租户管理员/超级管理员可查看已删除球员");

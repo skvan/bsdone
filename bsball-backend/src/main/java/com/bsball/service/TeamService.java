@@ -74,6 +74,12 @@ public class TeamService {
     private final PlayerRepository playerRepository;
     private final PlayerTeamService playerTeamService;
 
+    /**
+     * @deprecated 不带区划过滤的旧重载，仅为兼容存量调用方而保留；
+     *             请改用 {@link #list(Integer, Integer, String, String, String, String)} 并显式传
+     *             {@code region}/{@code provinceAdcode}（缺省即全区，行为与本方法一致）。
+     */
+    @Deprecated
     public PageResult<Team> list(Integer page, Integer pageSize, String sortProp, String sortOrder) {
         return this.list(page, pageSize, sortProp, sortOrder, null, null);
     }
@@ -122,8 +128,7 @@ public class TeamService {
         if (selection == null) {
             return null;
         }
-        return this.teamRepository.findIdsByRegion(tid, (Collection)selection.provinceAdcodes(),
-                (Collection)selection.cityPrefixes());
+        return this.teamRepository.findIdsByRegion(tid, (Collection)selection.cityPrefixes());
     }
 
     /**

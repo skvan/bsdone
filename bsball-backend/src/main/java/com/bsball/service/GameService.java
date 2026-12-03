@@ -125,6 +125,12 @@ public class GameService {
     private final GameSnapshotRepository gameSnapshotRepository;
     private final EventRegistrationService eventRegistrationService;
 
+    /**
+     * @deprecated 不带区划过滤的旧重载，仅为兼容存量调用方而保留；
+     *             请改用 {@link #list(Integer, Integer, String, String, Long, List, List, Long, String, String)} 并显式传
+     *             {@code region}/{@code provinceAdcode}（缺省即全区，行为与本方法一致）。
+     */
+    @Deprecated
     public PageResult<Game> list(Integer page, Integer pageSize, String sortProp, String sortOrder, Long eventId, List<Long> eventIds, List<Integer> years, Long teamId) {
         return this.list(page, pageSize, sortProp, sortOrder, eventId, eventIds, years, teamId, null, null);
     }

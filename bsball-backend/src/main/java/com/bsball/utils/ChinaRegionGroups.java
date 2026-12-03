@@ -4,6 +4,7 @@ import com.bsball.exception.BusinessException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -13,9 +14,14 @@ import java.util.stream.Collectors;
  * <p>纯静态数据，不查数据库、无 Spring 依赖，空库环境同样可用；省份归属按国标 adcode 前两位判定
  * （省份 adcode 均为 {@code XX0000}）。港澳台（71/81/82）本期不纳入。</p>
  *
+ * <p>球队/球员命中口径统一为「前两位」：取 {@code provinceAdcode}，为空时回退 {@code cityAdcode}，
+ * 比对其前两位是否落在目标区域内（与 {@code TeamRegionPredicate}、
+ * {@code TeamRepository.findIdsByRegion} 的 SQL 完全一致）。因此实体只校验 {@code \d{6,12}} 时
+ * 误填市码（如 {@code 440300}）不会从分区静默消失。</p>
+ *
  * <p>{@code region} 参数解析：缺省/空串/{@code ALL}（大小写不敏感）= 不过滤；未知值抛 400。
  * {@code provinceAdcode} 必须是本目录内合法的 6 位省份 adcode；与 {@code region} 同时给出时取交集，
- * 省份不属于该大区则抛 400。</p>
+ * 省份不属于该大区则抛 400（提示里的区域名用简体中文名）。</p>
  */
 public final class ChinaRegionGroups {
 
@@ -30,6 +36,9 @@ public final class ChinaRegionGroups {
 
     /** 文案键：省份不属于指定大区。 */
     public static final String MESSAGE_KEY_PROVINCE_CONFLICT = "region.province.conflict";
+
+    /** 文案键：已删除球员列表不支持按区过滤。 */
+    public static final String MESSAGE_KEY_DELETED_LIST_UNSUPPORTED = "region.player.deleted.unsupported";
 
     private static final List<Group> GROUPS = List.of(
             new Group("NORTH", "华北", List.of("110000", "120000", "130000", "140000", "150000")),
@@ -158,10 +167,30 @@ public final class ChinaRegionGroups {
         }
         if (group != null && !group.code().equals(provinceGroup.code())) {
             throw new BusinessException(400,
-                    "省份 " + province + " 不属于大区 " + group.code(),
-                    MESSAGE_KEY_PROVINCE_CONFLICT, province, group.code());
+                    "省份 " + province + " 不属于大区 " + group.name(),
+                    MESSAGE_KEY_PROVINCE_CONFLICT, province, group.name());
         }
         return new Selection(List.of(province));
+    }
+
+    /**
+     * {@code deleted=true}（回收站）列表不支持区划过滤：先按常规语义校验参数（未知大区 / 非法省份
+     * 仍抛既有的 400 文案），再拒绝任何实际过滤意图。
+     *
+     * @param region         大区 code
+     * @param provinceAdcode 6 位省份 adcode
+     * @throws BusinessException 400：参数非法，或携带了实际过滤条件（已删除列表不支持）
+     */
+    public static void rejectFilterForDeletedList(String region, String provinceAdcode) {
+        Selection selection = resolve(region, provinceAdcode);
+        if (selection == null) {
+            return;
+        }
+        String provided = provinceAdcode != null && !provinceAdcode.isBlank()
+                ? provinceAdcode.trim() : region.trim();
+        throw new BusinessException(400,
+                "已删除球员列表不支持按区过滤：" + provided + "；请先清除 region/provinceAdcode",
+                MESSAGE_KEY_DELETED_LIST_UNSUPPORTED, provided);
     }
 
     private static BusinessException invalidProvince(String province) {
@@ -189,21 +218,79 @@ public final class ChinaRegionGroups {
     }
 
     /**
-     * 列表过滤条件：省份 adcode 集合 + 对应的两位省份前缀（供 cityAdcode 防御性回退匹配）。
+     * 列表过滤条件：目录内省份 adcode 集合 + 对应的两位前缀集合。
      *
-     * @param provinceAdcodes 生效的 6 位省份 adcode
-     * @param cityPrefixes    省份 adcode 前两位，顺序与 {@code provinceAdcodes} 一致且去重
+     * <p>仅提供单参构造：前缀由省份 adcode 统一推导，避免调用方传入与省份不一致的前缀集合；
+     * 短于 2 位的值会被跳过而不是抛 {@link StringIndexOutOfBoundsException}。</p>
      */
-    public record Selection(List<String> provinceAdcodes, List<String> cityPrefixes) {
+    public static final class Selection {
 
-        public Selection {
-            provinceAdcodes = List.copyOf(provinceAdcodes);
-            cityPrefixes = provinceAdcodes.stream().map(adcode -> adcode.substring(0, 2)).distinct().toList();
+        private final List<String> provinceAdcodes;
+        private final List<String> cityPrefixes;
+
+        /**
+         * @param provinceAdcodes 生效的 6 位省份 adcode 列表
+         */
+        public Selection(List<String> provinceAdcodes) {
+            this.provinceAdcodes = List.copyOf(provinceAdcodes);
+            this.cityPrefixes = prefixesOf(provinceAdcodes);
         }
 
-        /** 区域收窄到单个省份时的便捷构造。 */
-        public Selection(List<String> provinceAdcodes) {
-            this(provinceAdcodes, List.of());
+        /** 省份 adcode 列表（不可变）。 */
+        public List<String> provinceAdcodes() {
+            return this.provinceAdcodes;
+        }
+
+        /** 省份 adcode 前两位（去重、不可变）。 */
+        public List<String> cityPrefixes() {
+            return this.cityPrefixes;
+        }
+
+        /**
+         * 判断单支球队是否命中：{@code provinceAdcode} 非空取其前两位，否则回退 {@code cityAdcode}。
+         *
+         * @param provinceAdcode 球队省份 adcode（可空）
+         * @param cityAdcode     球队市 adcode（可空）
+         * @return 命中返回 {@code true}
+         */
+        public boolean matches(String provinceAdcode, String cityAdcode) {
+            String effective = provinceAdcode != null ? provinceAdcode : cityAdcode;
+            if (effective == null || effective.length() < 2) {
+                return false;
+            }
+            return this.cityPrefixes.contains(effective.substring(0, 2));
+        }
+
+        private static List<String> prefixesOf(List<String> adcodes) {
+            return adcodes.stream()
+                    .filter(Objects::nonNull)
+                    .filter(adcode -> adcode.length() >= 2)
+                    .map(adcode -> adcode.substring(0, 2))
+                    .distinct()
+                    .toList();
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof Selection other)) {
+                return false;
+            }
+            return this.provinceAdcodes.equals(other.provinceAdcodes)
+                    && this.cityPrefixes.equals(other.cityPrefixes);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(this.provinceAdcodes, this.cityPrefixes);
+        }
+
+        @Override
+        public String toString() {
+            return "Selection(provinceAdcodes=" + this.provinceAdcodes
+                    + ", cityPrefixes=" + this.cityPrefixes + ")";
         }
     }
 }
