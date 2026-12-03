@@ -57,6 +57,8 @@ import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
+import com.bsball.service.query.TeamRegionPredicate;
+import com.bsball.utils.ChinaRegionGroups;
 import com.bsball.service.PersonnelHistoryRecorder;
 import com.bsball.service.StatsService;
 import com.bsball.service.TenantQueryPolicyService;
@@ -159,6 +161,25 @@ public class PlayerService {
     }
 
     public PageResult<Player> list(Integer page, Integer pageSize, String sortProp, String sortOrder, Long teamId, List<Long> ids, String keyword, String number, String position, String throwHand, String batHand, String status, String joinDateFrom, String joinDateTo) {
+        return this.list(page, pageSize, sortProp, sortOrder, teamId, ids, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, null, null);
+    }
+
+    /**
+     * Issue #751 P1：球员列表按大区/省份过滤。
+     *
+     * <p>口径：球员存在「当前球队」（{@code bs_player_team.is_current = true}）属于该区即命中；
+     * 与既有 {@code teamId} 组合时取交集（同一当前经历段同时满足）。{@code teamId=0}（自由球员）
+     * 叠加 region 时返回空页。{@code region} 缺省/空串/{@code ALL} 时与改动前行为完全一致。</p>
+     *
+     * @param region         大区 code，如 {@code NORTH}；缺省/空/ALL 表示不过滤
+     * @param provinceAdcode 6 位省份 adcode；缺省表示不按省收窄
+     * @return 分页结果
+     */
+    public PageResult<Player> list(Integer page, Integer pageSize, String sortProp, String sortOrder, Long teamId, List<Long> ids, String keyword, String number, String position, String throwHand, String batHand, String status, String joinDateFrom, String joinDateTo, String region, String provinceAdcode) {
+        ChinaRegionGroups.Selection regionSelection = ChinaRegionGroups.resolve(region, provinceAdcode);
+        if (teamId != null && teamId == 0L && regionSelection != null) {
+            return PageResult.of((List)List.of(), (long)0L);
+        }
         boolean global = this.tenantQueryPolicyService.isGlobalQueryMode();
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
@@ -197,71 +218,89 @@ public class PlayerService {
         }
         boolean hasFilter = keyword != null && !keyword.isBlank() || number != null && !number.isBlank() || position != null && !position.isBlank() || throwHand != null && !throwHand.isBlank() || batHand != null && !batHand.isBlank() || status != null && !status.isBlank() || joinDateFrom != null && !joinDateFrom.isBlank() || joinDateTo != null && !joinDateTo.isBlank() || teamId != null;
         Pageable p2 = this.buildPageable(page, pageSize, sortProp, sortOrder);
-        Specification spec = this.buildListSpec(teamId, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, tid, visibleTeamIds, selfPlayerIds, hasFilter, global);
+        Specification spec = this.buildListSpec(teamId, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, tid, visibleTeamIds, selfPlayerIds, hasFilter, global, regionSelection);
         Page result = this.playerRepository.findAll(spec, p2);
         List<Player> content = result.getContent();
         this.playerTeamService.attachEntries(content);
         return PageResult.of((List)content, (long)result.getTotalElements());
     }
 
-    private Specification<Player> buildListSpec(Long teamId, String keyword, String number, String position, String throwHand, String batHand, String status, String joinDateFrom, String joinDateTo, long tid, List<Long> visibleTeamIds, List<Long> selfPlayerIds, boolean applyExtraFilters, boolean global) {
+    private Specification<Player> buildListSpec(Long teamId, String keyword, String number, String position, String throwHand, String batHand, String status, String joinDateFrom, String joinDateTo, long tid, List<Long> visibleTeamIds, List<Long> selfPlayerIds, boolean applyExtraFilters, boolean global, ChinaRegionGroups.Selection regionSelection) {
         return (root, q, cb) -> {
             ArrayList<Predicate> preds = new ArrayList<Predicate>();
             preds.add(cb.isNull((Expression)root.get("deletedAt")));
             if (!global) {
                 preds.add(cb.equal((Expression)root.get("tenantId"), (Object)tid));
             }
-            boolean freeAgentOnly = teamId != null && teamId == 0L;
-            if (!(global || visibleTeamIds == null || freeAgentOnly)) {
-                Predicate teamScoped = cb.exists(this.currentTeamSubquery(cb, q, root, visibleTeamIds, null));
-                preds.add(selfPlayerIds.isEmpty() ? teamScoped : cb.or(teamScoped, root.get("id").in(selfPlayerIds)));
-            }
-            if (teamId != null && teamId != 0L) {
-                // 显式球队筛选保持严格：认领白名单只在无球队筛选时并入，避免筛选 A 队出现 B 队球员
-                preds.add(cb.exists(this.currentTeamSubquery(cb, q, root, null, teamId)));
-            } else if (freeAgentOnly) {
-                preds.add(cb.not(cb.exists(this.currentTeamSubquery(cb, q, root, null, null))));
-            }
+            this.applyTeamScope(preds, cb, q, root, teamId, visibleTeamIds, selfPlayerIds, global, regionSelection);
             if (applyExtraFilters) {
-                if (keyword != null && !keyword.isBlank()) {
-                    String k = "%" + keyword.toLowerCase() + "%";
-                    preds.add(cb.or(new Predicate[]{cb.like(cb.lower((Expression)root.get("name")), k), cb.like(cb.lower((Expression)root.get("nickname")), k), cb.like(cb.lower((Expression)root.get("shortName")), k)}));
-                }
-                if (number != null && !number.isBlank()) {
-                    preds.add(this.entryFieldExists(cb, q, root, "number", "%" + number + "%"));
-                }
-                if (position != null && !position.isBlank()) {
-                    preds.add(this.entryFieldExists(cb, q, root, "positions", "%\"" + position + "\"%"));
-                }
-                if (throwHand != null && !throwHand.isBlank()) {
-                    preds.add(cb.equal((Expression)root.get("throwHand"), (Object)throwHand));
-                }
-                if (batHand != null && !batHand.isBlank()) {
-                    preds.add(cb.equal((Expression)root.get("batHand"), (Object)batHand));
-                }
-                if (status != null && !status.isBlank()) {
-                    preds.add(cb.equal((Expression)root.get("status"), (Object)status));
-                }
-                if (joinDateFrom != null && !joinDateFrom.isBlank() || joinDateTo != null && !joinDateTo.isBlank()) {
-                    Subquery sq = q.subquery(Long.class);
-                    Root pcRoot = sq.from(HistoryRecord.class);
-                    sq.select((Expression)pcRoot.get("id"));
-                    ArrayList<Predicate> sqPreds = new ArrayList<Predicate>();
-                    if (joinDateFrom != null && !joinDateFrom.isBlank()) {
-                        sqPreds.add(cb.greaterThanOrEqualTo((Expression)pcRoot.get("changeDate"), (Comparable)((Object)joinDateFrom)));
-                    }
-                    if (joinDateTo != null && !joinDateTo.isBlank()) {
-                        sqPreds.add(cb.lessThanOrEqualTo((Expression)pcRoot.get("changeDate"), (Comparable)((Object)joinDateTo)));
-                    }
-                    sq.where((Expression)cb.and(sqPreds.toArray(new Predicate[0])));
-                    preds.add(root.get("currentJoinRecordId").in(new Expression[]{sq}));
-                }
+                this.applyAttributeFilters(preds, cb, q, root, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo);
             }
             return cb.and(preds.toArray(new Predicate[0]));
         };
     }
 
+    private void applyTeamScope(ArrayList<Predicate> preds, CriteriaBuilder cb, CriteriaQuery<?> q, Root<Player> root,
+            Long teamId, List<Long> visibleTeamIds, List<Long> selfPlayerIds, boolean global,
+            ChinaRegionGroups.Selection regionSelection) {
+        boolean freeAgentOnly = teamId != null && teamId == 0L;
+        if (!(global || visibleTeamIds == null || freeAgentOnly)) {
+            Predicate teamScoped = cb.exists(this.currentTeamSubquery(cb, q, root, visibleTeamIds, null));
+            preds.add(selfPlayerIds.isEmpty() ? teamScoped : cb.or(teamScoped, root.get("id").in(selfPlayerIds)));
+        }
+        if (teamId != null && teamId != 0L) {
+            // 显式球队筛选保持严格；与 region 同时给出时要求同一当前经历段同时命中
+            preds.add(cb.exists(this.currentTeamSubquery(cb, q, root, null, teamId, regionSelection)));
+        } else if (freeAgentOnly) {
+            preds.add(cb.not(cb.exists(this.currentTeamSubquery(cb, q, root, null, null))));
+        } else if (regionSelection != null) {
+            preds.add(cb.exists(this.currentTeamSubquery(cb, q, root, null, null, regionSelection)));
+        }
+    }
+
+    private void applyAttributeFilters(ArrayList<Predicate> preds, CriteriaBuilder cb, CriteriaQuery<?> q, Root<Player> root,
+            String keyword, String number, String position, String throwHand, String batHand, String status,
+            String joinDateFrom, String joinDateTo) {
+        if (keyword != null && !keyword.isBlank()) {
+            String k = "%" + keyword.toLowerCase() + "%";
+            preds.add(cb.or(new Predicate[]{cb.like(cb.lower((Expression)root.get("name")), k), cb.like(cb.lower((Expression)root.get("nickname")), k), cb.like(cb.lower((Expression)root.get("shortName")), k)}));
+        }
+        if (number != null && !number.isBlank()) {
+            preds.add(this.entryFieldExists(cb, q, root, "number", "%" + number + "%"));
+        }
+        if (position != null && !position.isBlank()) {
+            preds.add(this.entryFieldExists(cb, q, root, "positions", "%\"" + position + "\"%"));
+        }
+        if (throwHand != null && !throwHand.isBlank()) {
+            preds.add(cb.equal((Expression)root.get("throwHand"), (Object)throwHand));
+        }
+        if (batHand != null && !batHand.isBlank()) {
+            preds.add(cb.equal((Expression)root.get("batHand"), (Object)batHand));
+        }
+        if (status != null && !status.isBlank()) {
+            preds.add(cb.equal((Expression)root.get("status"), (Object)status));
+        }
+        if (joinDateFrom != null && !joinDateFrom.isBlank() || joinDateTo != null && !joinDateTo.isBlank()) {
+            Subquery sq = q.subquery(Long.class);
+            Root pcRoot = sq.from(HistoryRecord.class);
+            sq.select((Expression)pcRoot.get("id"));
+            ArrayList<Predicate> sqPreds = new ArrayList<Predicate>();
+            if (joinDateFrom != null && !joinDateFrom.isBlank()) {
+                sqPreds.add(cb.greaterThanOrEqualTo((Expression)pcRoot.get("changeDate"), (Comparable)((Object)joinDateFrom)));
+            }
+            if (joinDateTo != null && !joinDateTo.isBlank()) {
+                sqPreds.add(cb.lessThanOrEqualTo((Expression)pcRoot.get("changeDate"), (Comparable)((Object)joinDateTo)));
+            }
+            sq.where((Expression)cb.and(sqPreds.toArray(new Predicate[0])));
+            preds.add(root.get("currentJoinRecordId").in(new Expression[]{sq}));
+        }
+    }
+
     private Subquery<Long> currentTeamSubquery(CriteriaBuilder cb, CriteriaQuery<?> q, Root<Player> root, Collection<Long> teamIds, Long teamId) {
+        return this.currentTeamSubquery(cb, q, root, teamIds, teamId, null);
+    }
+
+    private Subquery<Long> currentTeamSubquery(CriteriaBuilder cb, CriteriaQuery<?> q, Root<Player> root, Collection<Long> teamIds, Long teamId, ChinaRegionGroups.Selection regionSelection) {
         Subquery<Long> sq = q.subquery(Long.class);
         Root<PlayerTeam> entry = sq.from(PlayerTeam.class);
         sq.select((Expression)entry.get("id"));
@@ -278,6 +317,11 @@ public class PlayerService {
             } else {
                 conditions.add(entry.get("teamId").in((Collection)teamIds));
             }
+        }
+        if (regionSelection != null) {
+            Root<Team> team = sq.from(Team.class);
+            conditions.add(cb.equal(entry.get("teamId"), team.get("id")));
+            conditions.add(TeamRegionPredicate.matches(cb, team, regionSelection));
         }
         sq.where((Expression)cb.and(conditions.toArray(new Predicate[0])));
         return sq;
