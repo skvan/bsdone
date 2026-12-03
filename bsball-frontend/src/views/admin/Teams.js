@@ -1,7 +1,7 @@
 // Teams —— 行为保真移植自编译产物 Teams-8xHO_KQ2（recon-gen-b3.mjs 生成，勿手改）
 // 别名身份经 recon-probe2.mjs 运行时探针实证；body 为编译产物正文原样
 import { nextTick as se, withModifiers as $e, createElementBlock as N, defineComponent as Re, createTextVNode as i, computed as R, toDisplayString as h, createElementVNode as m, unref as n, normalizeClass as Ge, mergeProps as He, createBlock as v, ref as g, createVNode as a, withDirectives as Je, openBlock as r, withCtx as t, Fragment as la, withKeys as oa, onMounted as ra, renderList as da, reactive as W, createCommentVNode as E, watch as Bt } from 'vue';
-import { ElDialog as Oe, ElCol as We, ElDivider as je, ElRow as Ke, ElTableColumn as Qe, ElInput as Ye, ElFormItem as Xe, ElMessage as c, ElUpload as Ze, ElTable as ea, ElAvatar as aa, ElOption as ta, ElButton as sa, ElCard as na, ElSelect as ia, ElMessageBox as ne, vLoading as ua, ElSwitch as ma, ElForm as ca } from 'element-plus';
+import { ElDialog as Oe, ElCol as We, ElDivider as je, ElRow as Ke, ElTableColumn as Qe, ElInput as Ye, ElFormItem as Xe, ElMessage as c, ElUpload as Ze, ElTable as ea, ElAvatar as aa, ElOption as ta, ElButton as sa, ElCard as na, ElSelect as ia, ElMessageBox as ne, vLoading as ua, ElSwitch as ma, ElForm as ca, ElCascader as Cc } from 'element-plus';
 import { useRouter as fa } from 'vue-router';
 import { useMediaQuery as pa } from '../../composables/useMediaQuery';
 import { resolveAssetUrl as S } from '../../api/request';
@@ -12,7 +12,7 @@ import { uploadResource as G } from '../../api/system';
 import { playerApi as _a } from '../../api/business';
 import InvitePlayerDialog from '../../components/admin/InvitePlayerDialog.vue';
 import { fetchPlayersByTeam as ba } from '../../api/business';
-import { teamApi as T } from '../../api/business';
+import { teamApi as T, regionApi as rgApi } from '../../api/business';
 import { teamManagerApi as qn } from '../../api/business';
 import { userApi as un } from '../../api/system';
 import { onTeamLogoError as re } from '../../utils/placeholderAssets';
@@ -111,7 +111,7 @@ var Ta={
       )
     }
     const Pe=wa,K=g([]),M=g(!1),P=g(!1),I=g(!1),U=g(!1),z=g(null),x=g([]),w=g([]),J=g(null),A=g(null),returnMode=g(!1),l=W({
-      name:"",shortName:"",wordmark:"",city:"",stadium:"",description:"",contactPerson:"",contactPhone:"",contactEmail:"",logo:"",bgImage:"",showInPortal:!0,verified:!1
+      name:"",shortName:"",wordmark:"",city:"",stadium:"",description:"",contactPerson:"",contactPhone:"",contactEmail:"",logo:"",bgImage:"",showInPortal:!0,verified:!1,provinceAdcode:null,cityAdcode:null,regionPath:[]
     }
     ),B=W({
       keyword:""
@@ -120,6 +120,8 @@ var Ta={
       page:1,pageSize:10,total:0
     }
     ),Y=g("id"),X=g("asc");Bt(I,o=>{o||(returnMode.value=!1)});
+    const regionCascaderProps={lazy:!0,lazyLoad:async(o,e)=>{try{const s=0===o.level?void 0:String(o.value),r=await rgApi.chinaChildren(s);e(r.map(c=>({value:c.adcode,label:c.name,leaf:c.level>=2})))}catch{e([])}}};
+    function onRegionChange(o){const e=Array.isArray(o)?o:[];l.regionPath=e,l.provinceAdcode=e[0]??null,l.cityAdcode=e[1]??null;}
     function Ie({
       prop:o,order:e
     }
@@ -166,14 +168,14 @@ var Ta={
       
     }
     function Z(o){
-      A.value=o?.id??null,l.name=o?.name??"",l.shortName=o?.shortName??"",l.wordmark=o?.wordmark??"",l.city=o?.city??"",l.stadium=o?.stadium??"",l.description=o?.description??"",l.contactPerson=o?.contactPerson??"",l.contactPhone=o?.contactPhone??"",l.contactEmail=o?.contactEmail??"",l.logo=o?.logo??"",l.bgImage=o?.bgImage??"",l.showInPortal=o?.showInPortal!==0,l.verified=!!o?.verified,P.value=!0,se(()=>L.value?.clearValidate())
+      A.value=o?.id??null,l.name=o?.name??"",l.shortName=o?.shortName??"",l.wordmark=o?.wordmark??"",l.city=o?.city??"",l.provinceAdcode=o?.provinceAdcode??null,l.cityAdcode=o?.cityAdcode??null,l.regionPath=o?.provinceAdcode&&o?.cityAdcode?[o.provinceAdcode,o.cityAdcode]:[],l.stadium=o?.stadium??"",l.description=o?.description??"",l.contactPerson=o?.contactPerson??"",l.contactPhone=o?.contactPhone??"",l.contactEmail=o?.contactEmail??"",l.logo=o?.logo??"",l.bgImage=o?.bgImage??"",l.showInPortal=o?.showInPortal!==0,l.verified=!!o?.verified,P.value=!0,se(()=>L.value?.clearValidate())
     }
     async function Te(){
       await ue(async()=>{
         if(L.value)try{
           await L.value.validate();
           const o={
-            name:l.name?.trim(),shortName:l.shortName?.trim()||void 0,wordmark:l.wordmark?.trim()||void 0,city:l.city?.trim()||void 0,stadium:l.stadium?.trim()||void 0,description:l.description?.trim()||void 0,contactPerson:l.contactPerson?.trim()||void 0,contactPhone:l.contactPhone?.trim()||void 0,contactEmail:l.contactEmail?.trim()||void 0,logo:l.logo?.trim()||void 0,bgImage:l.bgImage?.trim()||void 0,showInPortal:l.showInPortal?1:0,verified:l.verified?1:0
+            name:l.name?.trim(),shortName:l.shortName?.trim()||void 0,wordmark:l.wordmark?.trim()||void 0,city:l.city?.trim()||void 0,provinceAdcode:l.provinceAdcode||void 0,cityAdcode:l.cityAdcode||void 0,stadium:l.stadium?.trim()||void 0,description:l.description?.trim()||void 0,contactPerson:l.contactPerson?.trim()||void 0,contactPhone:l.contactPhone?.trim()||void 0,contactEmail:l.contactEmail?.trim()||void 0,logo:l.logo?.trim()||void 0,bgImage:l.bgImage?.trim()||void 0,showInPortal:l.showInPortal?1:0,verified:l.verified?1:0
           };
           A.value?(await T.update(A.value,o),c.success("修改成功")):(await T.create(o),c.success("新增成功")),P.value=!1,k()
         }
@@ -754,6 +756,21 @@ var Ta={
               ,{
                 default:t(()=>[a(y,{
                   modelValue:l.city,"onUpdate:modelValue":e[8]||(e[8]=s=>l.city=s)
+                }
+                ,null,8,["modelValue"])]),_:1
+              }
+              )]),_:1
+            }
+            ),a(D,{
+              xs:24,sm:12
+            }
+            ,{
+              default:t(()=>[a(u,{
+                label:"所在地区"
+              }
+              ,{
+                default:t(()=>[a(Cc,{
+                  modelValue:l.regionPath,"onUpdate:modelValue":onRegionChange,props:regionCascaderProps,clearable:"",placeholder:"请选择省、市"
                 }
                 ,null,8,["modelValue"])]),_:1
               }
