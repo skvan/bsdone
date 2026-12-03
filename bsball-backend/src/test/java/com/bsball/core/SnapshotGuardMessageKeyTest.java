@@ -337,6 +337,17 @@ class SnapshotGuardMessageKeyTest {
                 .orElse(null);
     }
 
+    @Test
+    @DisplayName("KEY_OWNERS 前缀互斥：任一 key 最多命中一个 owner，不靠 Map 迭代顺序默默兜底")
+    void keyOwnerPrefixesAreMutuallyExclusive() throws Exception {
+        // ownerSourceOf 用 findFirst：若两个 owner 前缀重叠（如新增 region.xxx 又叠上 "re"），
+        // 归属会取决于 Map 遍历顺序，孤儿检查就成了掷骰。这条把「最多一个 owner」显式钉死。
+        for (String key : keysOf("messages")) {
+            long hits = KEY_OWNERS.keySet().stream().filter(key::startsWith).count();
+            assertTrue(hits <= 1, "词典键 " + key + " 命中了 " + hits + " 个 owner 前缀：" + KEY_OWNERS.keySet());
+        }
+    }
+
     /** 从模块根往上找源码：IDE 跑测试时的 cwd 不一定是模块根。 */
     private static String readSource(String suffix) throws Exception {
         java.nio.file.Path rel = java.nio.file.Path.of("src/main/java").resolve(suffix);

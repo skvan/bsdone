@@ -106,15 +106,15 @@ class TeamServiceRegionFilterTest {
 
         assertEquals(2, result.getList().size());
         assertEquals(2L, result.getTotal());
-        verify(teamRepository, never()).findIdsByRegion(any(), anyCollection(), anyCollection());
+        verify(teamRepository, never()).findIdsByRegion(any(), anyCollection());
         verify(teamRepository).findByDeletedAtIsNull(any(Pageable.class));
     }
 
     @Test
-    @DisplayName("region 给出（全局上下文）：按区域省份集合查球队 id 后按 id 分页")
-    void listByRegionQueriesRegionTeamIdsThenPages() {
+    @DisplayName("超管全局模式 + region：tenantId=null 走 findIdsByRegion 前缀集合，再按 id 集合分页")
+    void superAdminGlobalRegionQueriesWithNullTenantThenPagesByIds() {
         when(tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(true);
-        when(teamRepository.findIdsByRegion(isNull(), anyCollection(), anyCollection()))
+        when(teamRepository.findIdsByRegion(isNull(), anyCollection()))
                 .thenReturn(List.of(1L, 2L));
         when(teamRepository.findByIdInAndDeletedAtIsNull(anyCollection(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(team(1L), team(2L))));
@@ -123,31 +123,29 @@ class TeamServiceRegionFilterTest {
 
         assertEquals(2, result.getList().size());
         assertEquals(2L, result.getTotal());
-        ArgumentCaptor<Collection<String>> provinceCaptor = ArgumentCaptor.forClass(Collection.class);
         ArgumentCaptor<Collection<String>> prefixCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(teamRepository).findIdsByRegion(isNull(), provinceCaptor.capture(), prefixCaptor.capture());
-        assertEquals(List.of("310000", "320000", "330000", "340000", "350000", "360000", "370000"),
-                List.copyOf(provinceCaptor.getValue()));
+        // Review m3：口径统一为两位前缀，不再传 6 位省份集合
+        verify(teamRepository).findIdsByRegion(isNull(), prefixCaptor.capture());
         assertEquals(List.of("31", "32", "33", "34", "35", "36", "37"), List.copyOf(prefixCaptor.getValue()));
         verify(teamRepository).findByIdInAndDeletedAtIsNull(eq(List.of(1L, 2L)), any(Pageable.class));
         verify(teamRepository, never()).findByDeletedAtIsNull(any(Pageable.class));
+        // 全局模式不解析账号可见域，也不限定租户
+        verify(teamRepository, never()).findByTenantIdAndDeletedAtIsNull(any(), any());
     }
 
     @Test
-    @DisplayName("省份 adcode 单独给出：区域集合收窄到单省")
+    @DisplayName("省份 adcode 单独给出：区域集合收窄到单省（2 位前缀）")
     void listByProvinceNarrowsToSingleProvince() {
         when(tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(true);
-        when(teamRepository.findIdsByRegion(isNull(), anyCollection(), anyCollection()))
+        when(teamRepository.findIdsByRegion(isNull(), anyCollection()))
                 .thenReturn(List.of(3L));
         when(teamRepository.findByIdInAndDeletedAtIsNull(anyCollection(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(team(3L))));
 
         service.list(1, 10, null, null, null, "310000");
 
-        ArgumentCaptor<Collection<String>> provinceCaptor = ArgumentCaptor.forClass(Collection.class);
         ArgumentCaptor<Collection<String>> prefixCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(teamRepository).findIdsByRegion(isNull(), provinceCaptor.capture(), prefixCaptor.capture());
-        assertEquals(List.of("310000"), List.copyOf(provinceCaptor.getValue()));
+        verify(teamRepository).findIdsByRegion(isNull(), prefixCaptor.capture());
         assertEquals(List.of("31"), List.copyOf(prefixCaptor.getValue()));
     }
 
@@ -157,7 +155,7 @@ class TeamServiceRegionFilterTest {
         EffectiveScope scope = EffectiveScope.restricted(false, Set.of(), Set.of(2L, 3L));
         when(tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(false);
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
-        when(teamRepository.findIdsByRegion(eq(TENANT_ID), anyCollection(), anyCollection()))
+        when(teamRepository.findIdsByRegion(eq(TENANT_ID), anyCollection()))
                 .thenReturn(List.of(1L, 2L));
         when(accountScopeService.resolveCurrent()).thenReturn(scope);
         when(scopeQuerySupport.visibleTeamIds(scope, TENANT_ID)).thenReturn(List.of(2L, 3L));
@@ -175,7 +173,7 @@ class TeamServiceRegionFilterTest {
     @DisplayName("区域命中集合为空：直接空页，不发起分页查询")
     void listByRegionEmptyTeamIdsReturnsEmptyPage() {
         when(tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(true);
-        when(teamRepository.findIdsByRegion(isNull(), anyCollection(), anyCollection()))
+        when(teamRepository.findIdsByRegion(isNull(), anyCollection()))
                 .thenReturn(List.of());
 
         PageResult<Team> result = service.list(1, 10, null, null, "SOUTH", null);

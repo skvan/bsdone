@@ -38,6 +38,7 @@ import com.bsball.repository.StadiumRepository;
 import com.bsball.service.query.ScopeQuerySupport;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
@@ -118,6 +119,25 @@ class GameServiceRegionFilterTest {
         return captor.getValue();
     }
 
+    /**
+     * Review m3：球队地区谓词已统一为 {@code substring(coalesce(provinceAdcode, cityAdcode), 1, 2) in (前缀)}。
+     * 返回最终承载 {@code in(...)} 的前缀表达式，供调用方捕获前缀集合。
+     */
+    private Expression<String> stubRegionPredicate(CriteriaBuilder cb, Root<Team> teamRoot,
+            Path<String> provincePath, Path<String> cityPath) {
+        Expression<String> provinceAs = mock(Expression.class);
+        Expression<String> cityAs = mock(Expression.class);
+        Expression<String> effective = mock(Expression.class);
+        Expression<String> prefix = mock(Expression.class);
+        lenient().when(teamRoot.<String>get("provinceAdcode")).thenReturn(provincePath);
+        lenient().when(teamRoot.<String>get("cityAdcode")).thenReturn(cityPath);
+        lenient().when(provincePath.as(String.class)).thenReturn(provinceAs);
+        lenient().when(cityPath.as(String.class)).thenReturn(cityAs);
+        lenient().when(cb.<String>coalesce(any(Expression.class), any(Expression.class))).thenReturn(effective);
+        lenient().when(cb.<String>substring(eq(effective), eq(1), eq(2))).thenReturn(prefix);
+        return prefix;
+    }
+
     @Test
     @DisplayName("region 缺省：不产生球队子查询（回归基线）")
     void withoutRegionBuildsNoTeamSubquery() {
@@ -158,9 +178,8 @@ class GameServiceRegionFilterTest {
         when(subquery.from(Team.class)).thenReturn(teamRoot);
         lenient().when(root.<Long>get("homeTeamId")).thenReturn(homePath);
         lenient().when(root.<Long>get("awayTeamId")).thenReturn(awayPath);
-        lenient().when(teamRoot.<String>get("provinceAdcode")).thenReturn(provincePath);
-        lenient().when(teamRoot.<String>get("cityAdcode")).thenReturn(cityPath);
         lenient().when(teamRoot.<Object>get("id")).thenReturn(mock(Path.class));
+        Expression<String> prefix = stubRegionPredicate(cb, teamRoot, provincePath, cityPath);
 
         spec.toPredicate(root, query, cb);
 
@@ -168,11 +187,12 @@ class GameServiceRegionFilterTest {
         verify(subquery).from(Team.class);
         verify(homePath).in(eq(subquery));
         verify(awayPath).in(eq(subquery));
-        ArgumentCaptor<Collection<String>> provinceCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(provincePath).in(provinceCaptor.capture());
-        assertEquals(List.of("310000", "320000", "330000", "340000", "350000", "360000", "370000"),
-                List.copyOf(provinceCaptor.getValue()));
-        verify(cb, times(7)).like(eq(cityPath), anyString());
+        ArgumentCaptor<Collection<String>> prefixCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(prefix).in(prefixCaptor.capture());
+        assertEquals(List.of("31", "32", "33", "34", "35", "36", "37"), List.copyOf(prefixCaptor.getValue()));
+        // 旧口径（6 位省份 in + city like 回退）必须已移除
+        verify(provincePath, never()).in(any(Collection.class));
+        verify(cb, never()).like(any(Expression.class), anyString());
     }
 
     @Test
@@ -196,9 +216,8 @@ class GameServiceRegionFilterTest {
         when(subquery.from(Team.class)).thenReturn(teamRoot);
         lenient().when(root.<Long>get("homeTeamId")).thenReturn(homePath);
         lenient().when(root.<Long>get("awayTeamId")).thenReturn(awayPath);
-        lenient().when(teamRoot.<String>get("provinceAdcode")).thenReturn(provincePath);
-        lenient().when(teamRoot.<String>get("cityAdcode")).thenReturn(cityPath);
         lenient().when(teamRoot.<Object>get("id")).thenReturn(mock(Path.class));
+        Expression<String> prefix = stubRegionPredicate(cb, teamRoot, provincePath, cityPath);
 
         spec.toPredicate(root, query, cb);
 
@@ -207,10 +226,9 @@ class GameServiceRegionFilterTest {
         verify(cb).equal(eq(awayPath), eq(9L));
         verify(homePath).in(eq(subquery));
         verify(awayPath).in(eq(subquery));
-        ArgumentCaptor<Collection<String>> provinceCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(provincePath).in(provinceCaptor.capture());
-        assertEquals(List.of("110000", "120000", "130000", "140000", "150000"),
-                List.copyOf(provinceCaptor.getValue()));
+        ArgumentCaptor<Collection<String>> prefixCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(prefix).in(prefixCaptor.capture());
+        assertEquals(List.of("11", "12", "13", "14", "15"), List.copyOf(prefixCaptor.getValue()));
     }
 
     @Test
@@ -234,16 +252,14 @@ class GameServiceRegionFilterTest {
         when(subquery.from(Team.class)).thenReturn(teamRoot);
         lenient().when(root.<Long>get("homeTeamId")).thenReturn(homePath);
         lenient().when(root.<Long>get("awayTeamId")).thenReturn(awayPath);
-        lenient().when(teamRoot.<String>get("provinceAdcode")).thenReturn(provincePath);
-        lenient().when(teamRoot.<String>get("cityAdcode")).thenReturn(cityPath);
         lenient().when(teamRoot.<Object>get("id")).thenReturn(mock(Path.class));
+        Expression<String> prefix = stubRegionPredicate(cb, teamRoot, provincePath, cityPath);
 
         spec.toPredicate(root, query, cb);
 
-        ArgumentCaptor<Collection<String>> provinceCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(provincePath).in(provinceCaptor.capture());
-        assertEquals(List.of("310000"), List.copyOf(provinceCaptor.getValue()));
-        verify(cb, times(1)).like(eq(cityPath), anyString());
+        ArgumentCaptor<Collection<String>> prefixCaptor = ArgumentCaptor.forClass(Collection.class);
+        verify(prefix).in(prefixCaptor.capture());
+        assertEquals(List.of("31"), List.copyOf(prefixCaptor.getValue()));
     }
 
     @Test

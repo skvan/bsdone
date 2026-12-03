@@ -16,8 +16,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.bsball.exception.BusinessException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.text.MessageFormat;
 import java.util.HashSet;
 import java.util.List;
+import java.util.PropertyResourceBundle;
+import java.util.ResourceBundle;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -168,7 +173,7 @@ class ChinaRegionGroupsTest {
     }
 
     @Test
-    @DisplayName("省份不属于所给大区时抛 400，文案键为 region.province.conflict")
+    @DisplayName("省份不属于所给大区时抛 400，文案键为 region.province.conflict，且大区名用中文")
     void resolveRejectsProvinceOutsideRegion() {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> ChinaRegionGroups.resolve("NORTH", "310000"));
@@ -177,6 +182,103 @@ class ChinaRegionGroupsTest {
         assertEquals(ChinaRegionGroups.MESSAGE_KEY_PROVINCE_CONFLICT, ex.getMessageKey());
         assertEquals(2, ex.getMessageArgs().length);
         assertEquals("310000", ex.getMessageArgs()[0]);
-        assertEquals("NORTH", ex.getMessageArgs()[1]);
+        // Review m4：{1} 必须是大区简体中文名，不能把英文 code 回给用户
+        assertEquals("华北", ex.getMessageArgs()[1]);
+        assertEquals("省份 310000 不属于大区 华北", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("ids 分支内存判定：省份误填市码也命中，省份为空回退城市，两者皆空不归任何大区")
+    void selectionMatchesByTwoDigitPrefixWithCityFallback() {
+        ChinaRegionGroups.Selection south = ChinaRegionGroups.resolve("SOUTH", null);
+
+        assertTrue(south.matches("440300", null), "市码误填在省份列时仍应按前两位命中华南");
+        assertTrue(south.matches(null, "440300"), "省份为空时应回退城市前两位");
+        assertTrue(south.matches(null, "440000"));
+        assertFalse(south.matches(null, null), "两者皆空的球队不归任何大区");
+        assertFalse(south.matches("   ", ""), "空白地区码不归任何大区");
+        assertFalse(south.matches("3", null), "不足两位的脏数据不因 substring 抛异常");
+        assertFalse(south.matches("310000", null), "华东省份不应命中华南");
+
+        ChinaRegionGroups.Selection east = ChinaRegionGroups.resolve(null, "310000");
+        assertTrue(east.matches("310000", null));
+        assertFalse(east.matches("440300", null));
+    }
+
+    @Test
+    @DisplayName("Selection 前缀由单参统一推导：短串被跳过而非抛 StringIndexOutOfBounds")
+    void selectionDerivesPrefixesDefensively() {
+        ChinaRegionGroups.Selection selection = new ChinaRegionGroups.Selection(
+                java.util.Arrays.asList("310000", "3", "320000", "31"));
+
+        assertEquals(List.of("310000", "3", "320000", "31"), selection.provinceAdcodes());
+        assertEquals(List.of("31", "32"), selection.cityPrefixes(), "短串应被跳过并去重");
+    }
+
+    @Test
+    @DisplayName("deleted=true 与 region/provinceAdcode 显式互斥：不传过滤放行，携带实际过滤抛 400")
+    void rejectFilterForDeletedListRejectsOnlyActualFilters() {
+        // 不过滤：缺省/空串/ALL 一律放行
+        ChinaRegionGroups.rejectFilterForDeletedList(null, null);
+        ChinaRegionGroups.rejectFilterForDeletedList("", " ");
+        ChinaRegionGroups.rejectFilterForDeletedList("ALL", null);
+
+        BusinessException byRegion = assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.rejectFilterForDeletedList("NORTH", null));
+        assertEquals(400, byRegion.getCode());
+        assertEquals(ChinaRegionGroups.MESSAGE_KEY_DELETED_LIST_UNSUPPORTED, byRegion.getMessageKey());
+        assertEquals("NORTH", byRegion.getMessageArgs()[0]);
+
+        BusinessException byProvince = assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.rejectFilterForDeletedList(null, "310000"));
+        assertEquals(ChinaRegionGroups.MESSAGE_KEY_DELETED_LIST_UNSUPPORTED, byProvince.getMessageKey());
+        assertEquals("310000", byProvince.getMessageArgs()[0]);
+
+        // 参数本身非法时仍抛既有校验文案，不被「不支持」盖掉
+        BusinessException unknown = assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.rejectFilterForDeletedList("MIDDLE", null));
+        assertEquals(ChinaRegionGroups.MESSAGE_KEY_UNKNOWN_REGION, unknown.getMessageKey());
+        BusinessException invalid = assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.rejectFilterForDeletedList(null, "710000"));
+        assertEquals(ChinaRegionGroups.MESSAGE_KEY_INVALID_PROVINCE, invalid.getMessageKey());
+    }
+
+    @Test
+    @DisplayName("Java 兜底文案与 messages.properties 逐字一致（防两处各改一半）")
+    void fallbackMessagesMatchPropertiesVerbatim() throws IOException {
+        String unknown = render("region.group.unknown", "NORTHX");
+        assertEquals(unknown, assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.resolve("NORTHX", null)).getMessage());
+
+        String invalid = render("region.province.invalid", "11000");
+        assertEquals(invalid, assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.resolve(null, "11000")).getMessage());
+
+        String conflict = render("region.province.conflict", "310000", "华北");
+        assertEquals(conflict, assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.resolve("NORTH", "310000")).getMessage());
+
+        String deleted = render("region.player.deleted.unsupported", "NORTH");
+        assertEquals(deleted, assertThrows(BusinessException.class,
+                () -> ChinaRegionGroups.rejectFilterForDeletedList("NORTH", null)).getMessage());
+    }
+
+    @Test
+    @DisplayName("三份词典都带 region.player.deleted.unsupported（至少断言键存在）")
+    void deletedUnsupportedKeyExistsInAllBundles() throws IOException {
+        for (String name : new String[] {"messages", "messages_en", "messages_zh_TW"}) {
+            assertNotNull(bundle(name).getString("region.player.deleted.unsupported"), name + " 缺键");
+        }
+    }
+
+    private static String render(String key, String... args) throws IOException {
+        return MessageFormat.format(bundle("messages").getString(key), (Object[]) args);
+    }
+
+    private static ResourceBundle bundle(String name) throws IOException {
+        try (InputStream in = ChinaRegionGroupsTest.class.getClassLoader().getResourceAsStream(name + ".properties")) {
+            assertNotNull(in, "找不到词典：" + name);
+            return new PropertyResourceBundle(in);
+        }
     }
 }
