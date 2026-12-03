@@ -23,6 +23,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Generated;
 import org.hibernate.annotations.Comment;
@@ -58,6 +59,14 @@ extends BaseEntity {
     @Size(max=100)
     @Comment(value="\u57ce\u5e02")
     private @Size(max=100) String city;
+    @Size(max=12)
+    @Pattern(regexp="\\d{6,12}", message="\u7701\u4efd\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57")
+    @Comment(value="省份行政区划代码（6位，关联 sys_china_region.adcode）；分区域展示真值来源，球员继承所属球队")
+    private @Size(max=12) @Pattern(regexp="\\d{6,12}", message="\u7701\u4efd\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57") String provinceAdcode;
+    @Size(max=12)
+    @Pattern(regexp="\\d{6,12}", message="\u5e02\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57")
+    @Comment(value="市行政区划代码（6位，关联 sys_china_region.adcode）")
+    private @Size(max=12) @Pattern(regexp="\\d{6,12}", message="\u5e02\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57") String cityAdcode;
     @Size(max=100)
     @Comment(value="\u4e3b\u573a")
     private @Size(max=100) String stadium;
@@ -133,6 +142,16 @@ extends BaseEntity {
     @Generated
     public String getCity() {
         return this.city;
+    }
+
+    @Generated
+    public String getProvinceAdcode() {
+        return this.provinceAdcode;
+    }
+
+    @Generated
+    public String getCityAdcode() {
+        return this.cityAdcode;
     }
 
     @Generated
@@ -223,6 +242,16 @@ extends BaseEntity {
     @Generated
     public void setCity(String city) {
         this.city = city;
+    }
+
+    @Generated
+    public void setProvinceAdcode(String provinceAdcode) {
+        this.provinceAdcode = provinceAdcode;
+    }
+
+    @Generated
+    public void setCityAdcode(String cityAdcode) {
+        this.cityAdcode = cityAdcode;
     }
 
     @Generated

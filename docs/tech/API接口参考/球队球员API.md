@@ -89,6 +89,7 @@ A-->>C : 统一响应
   - 删除为软删除，记录删除时间与操作人；解散前须无未开打比赛并走完整级联（球员离队/负责人失效）
 - 数据模型要点
   - 包含租户ID、名称、标识、城市、主场、描述、联系方式、展示开关、认证状态、排序等字段（`league_id` 列保留但已废弃恒为 null，实体字段写入停止，Issue #318）
+  - `provinceAdcode`/`cityAdcode`（6~12 位国标区划代码，关联 `sys_china_region.adcode`）：Issue #751 P0 新增，作为「联盟/球员分区域展示」的地区真值来源；球员地区继承所属球队。创建/更新请求体可直接携带两字段（省略则为 null），管理端经 `GET /region/china/children` 省/市级联录入；空串按 null 归一。
 
 ```mermaid
 classDiagram
@@ -102,6 +103,8 @@ class Team {
 +String wordmark
 +String bgImage
 +String city
++String provinceAdcode
++String cityAdcode
 +String stadium
 +String description
 +String contactPhone

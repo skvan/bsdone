@@ -340,6 +340,12 @@ public class TeamService {
         if (t.getCity() != null && t.getCity().isBlank()) {
             t.setCity(null);
         }
+        if (t.getProvinceAdcode() != null && t.getProvinceAdcode().isBlank()) {
+            t.setProvinceAdcode(null);
+        }
+        if (t.getCityAdcode() != null && t.getCityAdcode().isBlank()) {
+            t.setCityAdcode(null);
+        }
         if (t.getStadium() != null && t.getStadium().isBlank()) {
             t.setStadium(null);
         }
