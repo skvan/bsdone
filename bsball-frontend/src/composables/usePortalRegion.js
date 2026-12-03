@@ -1,0 +1,77 @@
+// 门户大区组合式（Issue #751 P2）—— 页面侧唯一入口
+// 职责：暴露请求参数 regionQuery()、URL⇄store 同步（URL 是运行时真相）、七大区目录、是否已筛选。
+// 注意：不在 api/business.js 做全局拦截（那会把 region 污染进管理台请求）。
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { usePortalRegionStore } from '../stores/portalRegion';
+import { buildRegionQuery, parseRegionQuery } from '../utils/portalRegionQuery';
+
+export function usePortalRegion() {
+  const store = usePortalRegionStore();
+  const route = useRoute();
+  const router = useRouter();
+
+  const groups = computed(() => store.groups);
+  const isFiltered = computed(() => store.isFiltered);
+
+  // 请求参数：ALL/空 → {}（既有调用方无感）
+  function regionQuery() {
+    return store.query;
+  }
+
+  // 进入页面时以 URL 为准（缺省=ALL）
+  function syncFromRoute() {
+    return store.applyFromRoute(route?.query);
+  }
+
+  // 变更时写 URL（保留其它 query）+ 持久化为 Welcome 入口默认值
+  // nextQuery 形如 { region: 'SOUTH' } / { region: 'ALL' }（后者等于清除）
+  function writeRoute(nextQuery) {
+    store.applyFromRoute({ ...(nextQuery || {}) });
+    store.persist();
+    const merged = { ...(route?.query || {}) };
+    const q = buildRegionQuery(store.region, store.provinceAdcode);
+    delete merged.region;
+    delete merged.provinceAdcode;
+    Object.assign(merged, q);
+    if (typeof router?.replace === 'function' && route) {
+      return router.replace({ path: route.path, query: merged });
+    }
+    return Promise.resolve();
+  }
+
+  // 只改态不写 URL（分区页内部预览用）
+  function setRegion(code) {
+    store.setRegion(code);
+  }
+
+  function setProvince(adcode) {
+    store.setProvince(adcode);
+  }
+
+  function clear() {
+    store.clear();
+  }
+
+  function fetchGroups() {
+    return store.fetchGroups();
+  }
+
+  return {
+    store,
+    region: computed(() => store.region),
+    provinceAdcode: computed(() => store.provinceAdcode),
+    regionLabel: computed(() => store.regionLabel),
+    query: computed(() => store.query),
+    groups,
+    isFiltered,
+    regionQuery,
+    syncFromRoute,
+    writeRoute,
+    setRegion,
+    setProvince,
+    clear,
+    fetchGroups,
+    parseRegionQuery
+  };
+}

@@ -1,0 +1,83 @@
+// 门户大区查询纯函数（Issue #751 P2）—— 不依赖 vue/pinia/store，便于 node --test 直测
+// 口径与后端 ChinaRegionGroups 对齐：region 取值 NORTH/NORTHEAST/EAST/CENTRAL/SOUTH/
+// SOUTHWEST/NORTHWEST/ALL（大小写不敏感、ALL=不过滤）；provinceAdcode 为 6 位省份 adcode。
+export const REGION_ALL = 'ALL';
+
+// 七大区固定顺序（与后端目录一致：华北、东北、华东、华中、华南、西南、西北）
+export const PORTAL_REGION_CODES = ['NORTH', 'NORTHEAST', 'EAST', 'CENTRAL', 'SOUTH', 'SOUTHWEST', 'NORTHWEST'];
+
+// 省份 adcode 前两位 → 大区 code（仅 31 个大陆省级行政区；港澳台不纳入）
+const PREFIX_TO_REGION = {
+  11: 'NORTH', 12: 'NORTH', 13: 'NORTH', 14: 'NORTH', 15: 'NORTH',
+  21: 'NORTHEAST', 22: 'NORTHEAST', 23: 'NORTHEAST',
+  31: 'EAST', 32: 'EAST', 33: 'EAST', 34: 'EAST', 35: 'EAST', 36: 'EAST', 37: 'EAST',
+  41: 'CENTRAL', 42: 'CENTRAL', 43: 'CENTRAL',
+  44: 'SOUTH', 45: 'SOUTH', 46: 'SOUTH',
+  50: 'SOUTHWEST', 51: 'SOUTHWEST', 52: 'SOUTHWEST', 53: 'SOUTHWEST', 54: 'SOUTHWEST',
+  61: 'NORTHWEST', 62: 'NORTHWEST', 63: 'NORTHWEST', 64: 'NORTHWEST', 65: 'NORTHWEST'
+};
+
+/** 大区 code 归一化：缺省/空串/未知值一律回退 ALL（前端不抛错，避免脏 URL 打挂页面）。 */
+export function normalizeRegionCode(value) {
+  const raw = String(Array.isArray(value) ? value[0] ?? '' : value ?? '').trim().toUpperCase();
+  if (!raw) return REGION_ALL;
+  return PORTAL_REGION_CODES.includes(raw) ? raw : REGION_ALL;
+}
+
+/** 省份 adcode 归一化：仅接受目录内 6 位省份 adcode，其余回退空串（= 不按省收窄）。 */
+export function normalizeProvinceAdcode(value) {
+  const raw = String(Array.isArray(value) ? value[0] ?? '' : value ?? '').trim();
+  if (!/^\d{6}$/.test(raw)) return '';
+  return regionCodeFromProvinceAdcode(raw) ? raw : '';
+}
+
+/** 6 位省份 adcode → 大区 code；港澳台/非法值返回空串。 */
+export function regionCodeFromProvinceAdcode(adcode) {
+  const raw = String(adcode ?? '').trim();
+  if (!/^\d{6}$/.test(raw)) return '';
+  return PREFIX_TO_REGION[Number(raw.slice(0, 2))] || '';
+}
+
+/**
+ * 生成列表/统计请求的过滤参数：ALL 或空值不产生字段（后端缺省即不过滤）。
+ * @returns {{region?: string, provinceAdcode?: string}}
+ */
+export function buildRegionQuery(region, provinceAdcode) {
+  const out = {};
+  const code = normalizeRegionCode(region);
+  if (code !== REGION_ALL) out.region = code;
+  const province = normalizeProvinceAdcode(provinceAdcode);
+  // 省份与所选大区冲突时以省份为准：只带 provinceAdcode（后端会反查大区）
+  if (province) {
+    if (out.region && regionCodeFromProvinceAdcode(province) !== out.region) delete out.region;
+    out.provinceAdcode = province;
+  }
+  return out;
+}
+
+/** URL query → 选区态（URL 是运行时真相；缺省即 ALL；省份有效时反推所属大区）。 */
+export function parseRegionQuery(query) {
+  const source = query && typeof query === 'object' ? query : {};
+  const region = normalizeRegionCode(source.region);
+  const province = normalizeProvinceAdcode(source.provinceAdcode);
+  const provinceRegion = province ? regionCodeFromProvinceAdcode(province) : '';
+  // 省份优先级高于大区（与 buildRegionQuery 同口径）：省份有效时状态落到其所属大区
+  if (provinceRegion) return { region: provinceRegion, provinceAdcode: province };
+  return { region, provinceAdcode: province };
+}
+
+/** 选区态 → localStorage JSON 串。 */
+export function serializeRegionState(region, provinceAdcode) {
+  const parsed = parseRegionQuery({ region, provinceAdcode });
+  return JSON.stringify(parsed);
+}
+
+/** localStorage JSON 串 → 选区态（解析失败回退 ALL，绝不抛错）。 */
+export function parseRegionState(raw) {
+  if (raw == null || raw === '') return { region: REGION_ALL, provinceAdcode: '' };
+  try {
+    return parseRegionQuery(JSON.parse(String(raw)));
+  } catch {
+    return { region: REGION_ALL, provinceAdcode: '' };
+  }
+}

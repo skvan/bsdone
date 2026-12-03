@@ -483,6 +483,36 @@
     "confirmRefresh": "今すぐ再読み込み",
     "cancelLater": "後で"
   },
+  "region": {
+    "all": "すべての地区",
+    "north": "華北",
+    "northeast": "東北",
+    "east": "華東",
+    "central": "華中",
+    "south": "華南",
+    "southwest": "西南",
+    "northwest": "西北",
+    "dataScope": "データ範囲",
+    "selectTitle": "地区から探す",
+    "hint": "地区を選ぶと、大会・チーム・成績ランキングはその地区のデータのみ表示されます。リーグとフリーエージェントは全国集計のままです。",
+    "current": "現在の地区",
+    "province": "省",
+    "provinceAll": "すべての省",
+    "clear": "すべての地区を見る",
+    "empty": "この地区にはまだデータがありません",
+    "dataGapHint": "一部の過去大会には地区が登録されていない場合があります。データが少ない場合は「すべての地区」に戻してご確認ください。",
+    "mapUnavailable": "地図リソースを利用できません。下の地区ボタンをご利用ください。",
+    "mapLoading": "地図を読み込み中…",
+    "mapTip": "地図上の省をクリックすると地区全体を選択できます（香港・マカオ・台湾と海域は対象外です）。",
+    "barHint": "このページは選択した地区で絞り込まれています。",
+    "entriesTitle": "この地区のコンテンツへ",
+    "entriesSub": "現在の地区：{region}",
+    "entryEvents": "この地区の大会・日程を見る",
+    "entryTeams": "この地区のチームを見る",
+    "entryLeagues": "リーグは地区横断のため常にすべて表示されます",
+    "entryStats": "この地区の成績ランキングを見る",
+    "entryStarPlayers": "この地区のスター選手を見る"
+  },
   "portalLeagues": {
     "title": "リーグ一覧",
     "apply": "リーグ作成を申請",
@@ -495,7 +525,8 @@
     "created": "作成しました",
     "empty": "リーグはまだありません",
     "loginRequired": "申請するにはログインしてください",
-    "failed": "送信に失敗しました"
+    "failed": "送信に失敗しました",
+    "regionHint": "リーグは地区をまたぐ組織のため、地区フィルターの対象外です。"
   },
   "nav": {
     "leagues": "リーグ",
@@ -787,7 +818,8 @@
     "leagues": "リーグ",
     "clubhouse": "マイホーム",
     "intro": "システム紹介",
-    "welcome": "ようこそ"
+    "welcome": "ようこそ",
+    "portalRegion": "地区別表示"
   },
   "stadiumDetail": {
     "notFound": "球場が見つからないか、削除されています。",
@@ -885,7 +917,8 @@
   },
   "freeAgents": {
     "title": "フリーエージェント",
-    "empty": "フリーエージェントはいません"
+    "empty": "フリーエージェントはいません",
+    "regionHint": "フリーエージェントは全国集計のため、地区フィルターの対象外です。"
   },
   "starPlayers": {
     "title": "スター選手",

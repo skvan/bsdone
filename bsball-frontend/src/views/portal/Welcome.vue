@@ -18,7 +18,7 @@
         <button type="button" class="welcome__card welcome__card--portal" @click="goPortal">
           <span class="welcome__card-icon">⚾</span>
           <span class="welcome__card-name">进入门户</span>
-          <span class="welcome__card-desc">查看赛事数据、球队排名与球员统计</span>
+          <span class="welcome__card-desc">按大区查看赛事数据、球队排名与球员统计</span>
         </button>
       </div>
     </main>
@@ -49,7 +49,8 @@ const footerText = computed(() => (config.config && config.config.showFooterPort
 
 // 门户目标按命名路由解析（href 自动携带部署 base：dev=/、线上=/bs-ball/）；
 // 不可硬编码 '/租户码/'：剥离 base 后即根路由 '/'，会被 redirect /welcome 拦截（原地打转）或落到旧版
-const portalHref = router.resolve({ name: 'PortalHome', params: { tenantCode: DEFAULT_TENANT_CODE } }).href;
+// #751 P2：入口改落「分区地图页」（选完大区后停留本页，由各入口卡带 region 进入列表/统计页）
+const portalHref = router.resolve({ name: 'PortalRegionSelect', params: { tenantCode: DEFAULT_TENANT_CODE } }).href;
 
 // 系统介绍页 = 新版系统介绍页（H27 起为本版 SPA 页面）
 function goIntro() { location.href = router.resolve({ name: 'PortalIntro' }).href; }

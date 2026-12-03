@@ -508,6 +508,36 @@
     "confirmRefresh": "Refresh now",
     "cancelLater": "Later"
   },
+  "region": {
+    "all": "All regions",
+    "north": "North China",
+    "northeast": "Northeast China",
+    "east": "East China",
+    "central": "Central China",
+    "south": "South China",
+    "southwest": "Southwest China",
+    "northwest": "Northwest China",
+    "dataScope": "Data scope",
+    "selectTitle": "Browse by region",
+    "hint": "After picking a region, events, teams and stat leaders only show that region. Leagues and free agents remain nationwide.",
+    "current": "Current region",
+    "province": "Province",
+    "provinceAll": "All provinces",
+    "clear": "View all regions",
+    "empty": "No data in this region yet",
+    "dataGapHint": "Some historical events may not have a registered region. If results look sparse, switch back to All regions.",
+    "mapUnavailable": "Map resources are unavailable. Please use the region buttons below.",
+    "mapLoading": "Loading map…",
+    "mapTip": "Click a province to select its whole region (Hong Kong, Macao, Taiwan and sea areas are out of scope).",
+    "barHint": "This page is filtered by the selected region.",
+    "entriesTitle": "Explore this region",
+    "entriesSub": "Current region: {region}",
+    "entryEvents": "Browse events and schedules in this region",
+    "entryTeams": "Browse teams in this region",
+    "entryLeagues": "Leagues are cross-region and always show all",
+    "entryStats": "Browse stat leaders in this region",
+    "entryStarPlayers": "Browse star players in this region"
+  },
   "portalLeagues": {
     "title": "Leagues",
     "apply": "Apply to Create a League",
@@ -520,7 +550,8 @@
     "created": "Created successfully",
     "empty": "No leagues yet",
     "loginRequired": "Please sign in before applying",
-    "failed": "Failed to submit"
+    "failed": "Failed to submit",
+    "regionHint": "Leagues are cross-region organizations and are not affected by the region filter."
   },
   "nav": {
     "leagues": "Leagues",
@@ -818,7 +849,8 @@
     "leagues": "Leagues",
     "clubhouse": "My Clubhouse",
     "intro": "Platform Intro",
-    "welcome": "Welcome"
+    "welcome": "Welcome",
+    "portalRegion": "Regions"
   },
   "stadiumDetail": {
     "notFound": "Stadium not found or removed.",
@@ -916,7 +948,8 @@
   },
   "freeAgents": {
     "title": "Free Agents",
-    "empty": "No free agents"
+    "empty": "No free agents",
+    "regionHint": "Free agents are nationwide and are not affected by the region filter."
   },
   "starPlayers": {
     "title": "Star Players",

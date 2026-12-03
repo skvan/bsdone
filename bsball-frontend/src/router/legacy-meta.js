@@ -52,6 +52,8 @@ export const ROUTE_TITLES = {
   AdminGameLiveWatch: "实时观赛",
   AdminGameDetail: "比赛详情",
   AdminGameLiveLineup: "确认先发阵容",
+  // #751 P2：分区地图页（手动补登；本文件为提取产物，新增页需在此登记）
+  PortalRegionSelect: "数据分区",
 };
 
 export const ROUTE_TITLE_KEYS = {
@@ -82,4 +84,5 @@ export const ROUTE_TITLE_KEYS = {
   PortalRegister: "route.register",
   PortalForgotPassword: "route.forgotPassword",
   PortalPlayerClaimInvite: "route.playerClaimInvite",
+  PortalRegionSelect: "route.portalRegion",
 };

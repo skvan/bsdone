@@ -1,0 +1,418 @@
+<template>
+  <div class="bs-region-page">
+    <header class="bs-region-hero">
+      <p class="bs-region-hero__eyebrow">{{ t('region.dataScope') }}</p>
+      <h1 class="bs-region-hero__title">{{ t('region.selectTitle') }}</h1>
+      <p class="bs-region-hero__hint">{{ t('region.hint') }}</p>
+      <p class="bs-region-hero__current">
+        <span class="bs-region-hero__current-label">{{ t('region.current') }}</span>
+        <strong class="bs-region-hero__current-value" data-testid="region-current">{{ regionLabel }}</strong>
+      </p>
+    </header>
+
+    <section class="bs-region-map-slot" :aria-label="t('region.selectTitle')">
+      <component :is="mapComponent" v-if="mapComponent" :region="store.region" @select="onSelect" />
+      <p v-else class="bs-region-map-slot__loading" role="status">
+        {{ mapFailed ? t('region.mapUnavailable') : t('region.mapLoading') }}
+      </p>
+    </section>
+
+    <section class="bs-region-buttons" role="group" :aria-label="t('region.selectTitle')">
+      <button
+        v-for="group in store.groups"
+        :key="group.code"
+        type="button"
+        class="bs-region-btn"
+        :class="{ 'is-active': store.region === group.code }"
+        :aria-pressed="store.region === group.code"
+        :data-region="group.code"
+        @click="onSelect(group.code)"
+      >
+        {{ groupLabel(group) }}
+      </button>
+    </section>
+
+    <section v-if="provinceOptions.length" class="bs-region-provinces" role="group" :aria-label="t('region.province')">
+      <span class="bs-region-provinces__label">{{ t('region.province') }}</span>
+      <button
+        type="button"
+        class="bs-region-province"
+        :class="{ 'is-active': !store.provinceAdcode }"
+        @click="onSelectProvince('')"
+      >
+        {{ t('region.provinceAll') }}
+      </button>
+      <button
+        v-for="province in provinceOptions"
+        :key="province.adcode"
+        type="button"
+        class="bs-region-province"
+        :class="{ 'is-active': store.provinceAdcode === province.adcode }"
+        :data-province="province.adcode"
+        @click="onSelectProvince(province.adcode)"
+      >
+        {{ province.name }}
+      </button>
+    </section>
+
+    <section v-if="isFiltered" class="bs-region-entries" data-testid="region-entries">
+      <header class="bs-region-entries__head">
+        <h2 class="bs-region-entries__title">{{ t('region.entriesTitle') }}</h2>
+        <p class="bs-region-entries__sub">
+          {{ t('region.entriesSub', { region: regionLabel }) }}
+        </p>
+      </header>
+      <div class="bs-region-entry-grid">
+        <RouterLink
+          v-for="entry in entries"
+          :key="entry.key"
+          :to="entry.to"
+          class="bs-region-entry"
+          :data-entry="entry.key"
+        >
+          <span class="bs-region-entry__mark" aria-hidden="true">{{ entry.mark }}</span>
+          <span class="bs-region-entry__name">{{ t(entry.labelKey) }}</span>
+          <span class="bs-region-entry__desc">{{ t(entry.descKey) }}</span>
+        </RouterLink>
+      </div>
+      <button type="button" class="bs-region-entries__clear" data-testid="region-clear" @click="onClear">
+        {{ t('region.clear') }}
+      </button>
+    </section>
+
+    <section v-if="isFiltered" class="bs-region-gap">
+      <p class="bs-region-gap__text">{{ t('region.dataGapHint') }}</p>
+    </section>
+  </div>
+</template>
+
+<script setup>
+// #751 P2 —— 分区地图页（门户外壳内：/:tenantCode/region）
+// 决策：地图是增强，七区按钮始终存在；选中后停留本页，展示当前大区 + 入口卡；详情页不受影响。
+import { computed, markRaw, onMounted, ref } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import { usePortalRegion } from '../../composables/usePortalRegion';
+import { useTenantRouter } from '../../composables/useTenantRouter';
+
+const { t, te } = useI18n();
+const router = useRouter();
+const { portalPath } = useTenantRouter();
+const { store, regionLabel, isFiltered, fetchGroups, parseRegionQuery, writeRoute } = usePortalRegion();
+
+// 地图按需懒加载（echarts ~1.1MB 只在地图页拉）；加载失败时七区按钮仍可用
+const mapComponent = ref(null);
+const mapFailed = ref(false);
+
+const ENTRY_DEFS = [
+  { key: 'events', path: 'events', labelKey: 'nav.events', descKey: 'region.entryEvents', mark: '01' },
+  { key: 'teams', path: 'teams', labelKey: 'nav.teams', descKey: 'region.entryTeams', mark: '02' },
+  { key: 'leagues', path: 'leagues', labelKey: 'nav.leagues', descKey: 'region.entryLeagues', mark: '03' },
+  { key: 'stats', path: 'stats', labelKey: 'nav.stats', descKey: 'region.entryStats', mark: '04' },
+  {
+    key: 'star-players',
+    path: 'star-players',
+    labelKey: 'nav.starPlayers',
+    descKey: 'region.entryStarPlayers',
+    mark: '05'
+  }
+];
+
+const entries = computed(() =>
+  ENTRY_DEFS.map((def) => ({
+    ...def,
+    // 联盟为跨区组织：入口不带 region（目标页只给提示条）
+    to: def.key === 'leagues'
+      ? { path: portalPath(def.path) }
+      : { path: portalPath(def.path), query: { ...store.query } }
+  }))
+);
+
+const provinceOptions = computed(() => {
+  const group = store.groups.find((g) => g.code === store.region);
+  const adcodes = Array.isArray(group?.provinceAdcodes) ? group.provinceAdcodes : [];
+  return adcodes
+    .map((adcode) => ({ adcode: String(adcode), name: store.provinceNames[String(adcode)] || String(adcode) }))
+    .filter((row) => row.adcode);
+});
+
+function groupLabel(group) {
+  const key = `region.${String(group?.code || '').toLowerCase()}`;
+  return te(key) ? t(key) : String(group?.name || group?.code || '');
+}
+
+function onSelect(code) {
+  const next = String(code || 'ALL');
+  store.setRegion(next);
+  if (next === 'ALL') store.setProvince('');
+  void writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
+}
+
+function onSelectProvince(adcode) {
+  store.setProvince(adcode);
+  void writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
+}
+
+function onClear() {
+  store.clear();
+  store.persist();
+  void router.replace({ path: portalPath('') });
+}
+
+onMounted(async () => {
+  // URL 优先（脏值归一化）；无 URL 参数时取 Welcome 入口的持久化默认值
+  const fromQuery = parseRegionQuery(router.currentRoute.value.query);
+  if (fromQuery.region === 'ALL' && !fromQuery.provinceAdcode) store.hydrateFromStorage();
+  else store.applyFromRoute(router.currentRoute.value.query);
+  try {
+    const mod = await import('../../components/portal/PortalRegionMap.vue');
+    mapComponent.value = markRaw(mod.default);
+  } catch {
+    mapFailed.value = true;
+  }
+  await fetchGroups().catch(() => {});
+});
+</script>
+
+<style scoped>
+.bs-region-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px 0 40px;
+}
+.bs-region-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 28px 24px;
+  border-radius: var(--bs-radius-lg, 14px);
+  background:
+    radial-gradient(120% 120% at 88% -20%, rgba(201, 164, 91, 0.32), transparent 62%),
+    linear-gradient(140deg, var(--bs-hero-start), var(--bs-hero-mid) 62%, var(--bs-hero-end));
+  color: var(--bs-on-hero);
+  box-shadow: 0 18px 40px -28px rgba(4, 16, 32, 0.9);
+}
+.bs-region-hero::after {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 1px solid var(--bs-hero-line);
+  border-radius: calc(var(--bs-radius-lg, 14px) - 4px);
+  pointer-events: none;
+}
+.bs-region-hero__eyebrow {
+  margin: 0 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--bs-accent);
+}
+.bs-region-hero__title {
+  margin: 0;
+  font-family: var(--bs-font-serif);
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.bs-region-hero__hint {
+  margin: 10px 0 0;
+  max-width: 62ch;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--bs-hero-muted);
+}
+.bs-region-hero__current {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 18px 0 0;
+}
+.bs-region-hero__current-label {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--bs-hero-muted);
+}
+.bs-region-hero__current-value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--bs-accent);
+}
+.bs-region-map-slot__loading {
+  margin: 0;
+  padding: 22px;
+  border: 1px dashed var(--bs-hairline);
+  border-radius: var(--bs-radius-md, 10px);
+  color: var(--bs-text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+.bs-region-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.bs-region-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: 999px;
+  background: var(--bs-surface);
+  color: var(--bs-text);
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.15s;
+}
+.bs-region-btn:hover {
+  border-color: var(--bs-accent);
+  transform: translateY(-1px);
+}
+.bs-region-btn.is-active {
+  border-color: var(--bs-accent);
+  background: var(--bs-accent);
+  color: var(--bs-on-accent);
+  font-weight: 600;
+}
+.bs-region-btn:focus-visible,
+.bs-region-province:focus-visible,
+.bs-region-entry:focus-visible,
+.bs-region-entries__clear:focus-visible {
+  outline: 2px solid var(--bs-accent);
+  outline-offset: 2px;
+}
+.bs-region-provinces {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: var(--bs-radius-md, 10px);
+  background: var(--bs-surface-soft);
+}
+.bs-region-provinces__label {
+  margin-right: 4px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--bs-accent-ink);
+}
+.bs-region-province {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: 999px;
+  background: var(--bs-surface);
+  color: var(--bs-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.bs-region-province.is-active {
+  border-color: var(--bs-accent);
+  color: var(--bs-accent-ink);
+  background: var(--bs-accent-soft);
+  font-weight: 600;
+}
+.bs-region-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bs-region-entries__head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bs-region-entries__title {
+  margin: 0;
+  font-family: var(--bs-font-serif);
+  font-size: 20px;
+  color: var(--bs-ink);
+}
+.bs-region-entries__sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--bs-text-muted);
+}
+.bs-region-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+.bs-region-entry {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  grid-template-rows: auto auto;
+  gap: 2px 12px;
+  padding: 16px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: var(--bs-radius-md, 10px);
+  background: var(--bs-surface);
+  color: inherit;
+  text-decoration: none;
+  transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+}
+.bs-region-entry:hover {
+  border-color: var(--bs-accent);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px -20px rgba(7, 26, 51, 0.6);
+}
+.bs-region-entry__mark {
+  grid-row: span 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--bs-accent-soft);
+  color: var(--bs-accent-ink);
+  font-family: var(--bs-font-serif);
+  font-size: 13px; /* 序号标记：语言中立（不硬编码中文） */
+  letter-spacing: 0.02em;
+}
+.bs-region-entry__name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--bs-ink);
+}
+.bs-region-entry__desc {
+  font-size: 12px;
+  color: var(--bs-text-muted);
+}
+.bs-region-entries__clear {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--bs-accent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bs-accent-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bs-region-entries__clear:hover { background: var(--bs-accent-soft); }
+.bs-region-gap {
+  padding: 12px 14px;
+  border-left: 3px solid var(--bs-accent);
+  border-radius: 0 var(--bs-radius-sm, 6px) var(--bs-radius-sm, 6px) 0;
+  background: var(--bs-surface-soft);
+}
+.bs-region-gap__text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bs-text-muted);
+}
+@media (max-width: 640px) {
+  .bs-region-page { gap: 16px; padding: 12px 0 32px; }
+  .bs-region-hero { padding: 22px 18px; }
+  .bs-region-hero__title { font-size: 24px; }
+  .bs-region-buttons { gap: 8px; }
+  .bs-region-btn { flex: 1 1 calc(50% - 8px); padding: 0 12px; font-size: 13px; }
+  .bs-region-province { min-height: 44px; }
+  .bs-region-entry-grid { grid-template-columns: 1fr; }
+}
+</style>

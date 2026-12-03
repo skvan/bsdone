@@ -39,7 +39,10 @@ import { createCascadeState as I } from '../../components/portal/statsEventCasca
 import { filterCascadeRows as Qa } from '../../components/portal/statsEventCascade.js';
 import PortalFieldingPositions from './PortalFieldingPositions.vue';
 import '../../styles/legacy/portal-stats.css';
-var ha=["tab","years","eventIds","teamIds","position","homeAway","gameMode","player","scope","sort","order","row","rank","col","page","pageSize","hscroll"],_n=new Set(["batRow","pitRow","fldRow","stdRow","batCol","pitCol","fldCol","batRank","pitRank","fldRank","stdPage","batPage","pitPage","fldPage","batSort","batOrder","pitSort","pitOrder","fldSort","fldOrder"]),bn=new Set(["gp","pa","ab","r","h","doubles","triples","hr","gdp","sh","sf","insideParkHr","rbi","bb","ibb","hbp","io","so","sb","cs","avg","obp","slg","ops","tb"]),wn=new Set(["w","l","era","gp","gs","cg","sv","svo","ip","pitchH","pitchDoubles","pitchTriples","pitchR","er","unearnedR","pendingR","pitchHr","pitchInsideParkHr","pitchSh","pitchSf","pitchHbp","pitchBb","pitchIbb","pitchIo","pitchSo","whip","pitchPa","pitchBf","np"]),kn=new Set(["gp","gs","inn","tc","po","a","e","dp","pb","catcherCs","catcherSb","tcPct"]),Qe={
+// #751 P2 region：门户外壳大区筛选（勿手改文件的登记性偏离）
+import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
+import { usePortalRegion as Ur } from '../../composables/usePortalRegion';
+var ha=["tab","years","eventIds","teamIds","position","homeAway","gameMode","player","scope","sort","order","row","rank","col","page","pageSize","hscroll","region","provinceAdcode"],_n=new Set(["batRow","pitRow","fldRow","stdRow","batCol","pitCol","fldCol","batRank","pitRank","fldRank","stdPage","batPage","pitPage","fldPage","batSort","batOrder","pitSort","pitOrder","fldSort","fldOrder"]),bn=new Set(["gp","pa","ab","r","h","doubles","triples","hr","gdp","sh","sf","insideParkHr","rbi","bb","ibb","hbp","io","so","sb","cs","avg","obp","slg","ops","tb"]),wn=new Set(["w","l","era","gp","gs","cg","sv","svo","ip","pitchH","pitchDoubles","pitchTriples","pitchR","er","unearnedR","pendingR","pitchHr","pitchInsideParkHr","pitchSh","pitchSf","pitchHbp","pitchBb","pitchIbb","pitchIo","pitchSo","whip","pitchPa","pitchBf","np"]),kn=new Set(["gp","gs","inn","tc","po","a","e","dp","pb","catcherCs","catcherSb","tcPct"]),Qe={
   prop:"avg",order:"descending"
 }
 ,Ye={
@@ -256,6 +259,12 @@ var En={
     }
     =nn(),rt=n(!1);
     hn(rt);
+    // #751 P2 region：URL 优先同步（大区/省份由 portalRegion store 统一持有）
+    const{
+      regionQuery:Rq,syncFromRoute:Rs,store:Rst
+    }
+    =Ur();
+    Rs();
     const j=n(!1),K=n(!1),ba=n("batting");
     function wa(){
       K.value||(K.value=!0,cn(Te.value))
@@ -272,7 +281,10 @@ var En={
         
       }
       ,t=m.value;
-      e.tab=t,e.scope=T.value,X.value.length&&(e.years=[...X.value].sort((S,g)=>S-g).join(",")),V.value.length&&(e.eventIds=$a(V.value)??""),$.value.length&&(e.teamIds=$a($.value)??"");
+      e.tab=t,e.scope=T.value;
+      // #751 P2 region：URL 保留大区参数（region/provinceAdcode 由本页接管，避免被 h() 抹掉）
+      const Ra=Rq();
+      Ra.region&&(e.region=Ra.region),Ra.provinceAdcode&&(e.provinceAdcode=Ra.provinceAdcode),X.value.length&&(e.years=[...X.value].sort((S,g)=>S-g).join(",")),V.value.length&&(e.eventIds=$a(V.value)??""),$.value.length&&(e.teamIds=$a($.value)??"");
       const l=ht(ee.value??void 0);
       l&&(e.position=l),ue.value&&(e.homeAway=ue.value),te.value&&(e.gameMode=te.value);
       const b=ht(Ae.value);
@@ -402,6 +414,28 @@ var En={
       Da(),U(),h();
       const e=m.value;
       e==="batting"||e==="pitching"||e==="fielding"?M():e==="standings"&&qt()
+    }
+    // #751 P2 region：大区变更 → 重取比赛样本（年份候选）并刷新当前榜
+    async function Rg(){
+      try{
+        const e=await fetchAllPages('/api/game/list',{
+          ...Rq()
+        }
+        );
+        It.value=e.list??[];
+        const t=new Set;
+        (It.value||[]).forEach(S=>{
+          const g=S.gameday||S.gameTime||"";
+          g&&t.add(parseInt(String(g).slice(0,4),10))
+        }
+        );
+        const c=new Set(Qa(ct.value,It.value,X.value).map(g=>g.id));
+        V.value=V.value.filter(g=>c.has(g)),Ta.value=[...t].filter(g=>!isNaN(g)).sort((g,S)=>S-g)
+      }
+      catch{
+        
+      }
+      al()
     }
     function ll(){
       T.value==="player"&&m.value==="standings"&&(m.value="pitching"),T.value==="team"&&(m.value="standings",ee.value="",ue.value="",Ae.value=""),L.value=1,C.value=1,E.value=1,U(),h(),M()
@@ -628,7 +662,8 @@ var En={
     }
     function za(){
       const e={
-        
+        // #751 P2 region：6 个统计榜 + 积分榜共用（statsQuery/standingsQuery 已透传）
+        ...Rq()
       };
       return V.value.length&&(e.eventIds=[...V.value]),X.value.length&&(e.years=[...X.value]),Object.keys(e).length?e:void 0
     }
@@ -876,6 +911,8 @@ var En={
     }
     ),z(()=>Be.query,e=>{
       if(Be.name!=="PortalStats"||!Q.value||Rt(e,ut()))return;
+      // #751 P2 region：URL 为准（浏览器前进/后退时同步大区）
+      Rst.applyFromRoute(e);
       const t=e,l=ut(),b=An(t,l)&&!Rt(t,l);
       ka(e);
       const f=new Set(dt.value.map(c=>c.id));
@@ -920,7 +957,12 @@ var En={
       catch{
         K.value=!0,j.value=!1
       }
-      const[e,t,l]=await Promise.all([fetchAllPages('/api/event/list'),fetchAllPages('/api/game/list'),ga.selectOptions().catch(()=>null)]),b=e.list??[],f=t.list??[];
+      const[e,t,l]=await Promise.all([fetchAllPages('/api/event/list'),
+      // #751 P2 region：仅比赛列表带大区（赛事目录保持全区）
+      fetchAllPages('/api/game/list',{
+        ...Rq()
+      }
+      ),ga.selectOptions().catch(()=>null)]),b=e.list??[],f=t.list??[];
       ct.value=toStatsEventOptions(b),It.value=f;
       const w=new Set;
       b.forEach(c=>{
@@ -959,7 +1001,7 @@ var En={
     }
     ),(e,t)=>{
       const l=Bl,b=Ol,f=Yl,w=Zl,c=Nl,S=jl,g=Kl,P=Hl,W=$l("router-link"),Oe=en,Ue=Gl,Ve=Dl,ta=Ml,St=Wl,aa=Xl,Ge=Ul,Ke=ql;
-      return d(),A("div",En,[F("div",Fn,[s(b,{
+      return d(),A("div",En,[s(PortalRegionBar,{key:"region-bar",onChange:Rg}),F("div",Fn,[s(b,{
         modelValue:te.value,"onUpdate:modelValue":t[0]||(t[0]=a=>te.value=a),class:"events-view-toggle",onChange:nl
       }
       ,{

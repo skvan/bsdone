@@ -508,6 +508,36 @@
     "confirmRefresh": "立即刷新",
     "cancelLater": "稍后"
   },
+  "region": {
+    "all": "全部大区",
+    "north": "华北",
+    "northeast": "东北",
+    "east": "华东",
+    "central": "华中",
+    "south": "华南",
+    "southwest": "西南",
+    "northwest": "西北",
+    "dataScope": "数据范围",
+    "selectTitle": "按大区浏览",
+    "hint": "选择一个大区后，赛事、球队与数据排行将只展示该大区的数据；联盟与自由球员仍按全区口径展示。",
+    "current": "当前大区",
+    "province": "省份",
+    "provinceAll": "全部省份",
+    "clear": "查看全部大区",
+    "empty": "该大区暂无数据",
+    "dataGapHint": "部分历史赛事可能未登记所属大区，若本区数据偏少，可切换回「全部大区」查看。",
+    "mapUnavailable": "地图资源暂不可用，请使用下方的大区按钮选择。",
+    "mapLoading": "地图加载中…",
+    "mapTip": "点击地图上的省份即可整区选择（港澳台及海域不在分区范围内）。",
+    "barHint": "本页已按所选大区筛选。",
+    "entriesTitle": "进入分区内容",
+    "entriesSub": "当前大区：{region}",
+    "entryEvents": "查看该大区赛事与赛程",
+    "entryTeams": "查看该大区球队",
+    "entryLeagues": "联盟为跨区组织，始终展示全部",
+    "entryStats": "查看该大区数据排行",
+    "entryStarPlayers": "查看该大区明星球员"
+  },
   "portalLeagues": {
     "title": "联盟一览",
     "apply": "申请创建联盟",
@@ -520,7 +550,8 @@
     "created": "创建成功",
     "empty": "暂无联盟",
     "loginRequired": "请先登录后再申请创建联盟",
-    "failed": "提交失败"
+    "failed": "提交失败",
+    "regionHint": "联盟为跨区组织，不随大区筛选。"
   },
   "nav": {
     "leagues": "联盟",
@@ -824,7 +855,8 @@
     "leagues": "联盟",
     "clubhouse": "我的主场",
     "intro": "系统介绍",
-    "welcome": "欢迎"
+    "welcome": "欢迎",
+    "portalRegion": "数据分区"
   },
   "stadiumDetail": {
     "notFound": "球场不存在或已删除",
@@ -922,7 +954,8 @@
   },
   "freeAgents": {
     "title": "自由球员",
-    "empty": "暂无自由球员"
+    "empty": "暂无自由球员",
+    "regionHint": "自由球员为全区口径，不随大区筛选。"
   },
   "starPlayers": {
     "title": "明星球员",

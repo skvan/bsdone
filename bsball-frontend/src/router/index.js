@@ -29,6 +29,8 @@ import PortalDevtoolsReportList from '../views/admin/PortalDevtoolsReportList.js
 import Home from '../views/portal/Home.js';
 import Welcome from '../views/portal/Welcome.vue';
 import Intro from '../views/portal/Intro.vue';
+// #751 P2：分区地图页（门户外壳内 /:tenantCode/region；地图懒加载 echarts）
+import PortalRegionSelect from '../views/portal/PortalRegionSelect.vue';
 import PortalLayout from '../components/portal/PortalLayout.js';
 import News from '../views/portal/News.js';
 import NoticeDetail from '../views/portal/NoticeDetail.js';
@@ -128,6 +130,8 @@ const routes = [
           name: 'PortalLayoutShell',
           component: PortalLayout,
           children: [
+            // #751 P2：分区地图页（Welcome「进入门户」落地；选中大区后停留本页展示入口卡）
+            { path: 'region', name: 'PortalRegionSelect', component: PortalRegionSelect },
             { path: '', name: 'PortalHome', component: Home },
             { path: 'article', name: 'PortalArticleList', component: News },
         { path: 'article/:id', name: 'PortalArticleDetail', component: NoticeDetail },

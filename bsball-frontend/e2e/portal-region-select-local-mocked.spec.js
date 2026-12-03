@@ -1,0 +1,213 @@
+// Issue #751 P2 门户分区态本地无头冒烟（mock 后端 + mock 地图 GeoJSON）：
+//   1) 分区页地图成功：七大区按钮 + 选区停留 + localStorage 持久化 + 入口卡带 region
+//   2) 分区页地图失败：降级文案 + 七区按钮仍可选
+//   3) 列表/统计接线：/teams、/events、/stats、/star-players 请求带 region=SOUTH；清除后不带
+//   4) 联盟/自由球员：不随大区筛选，仅提示条
+//   5) 详情页不受全局大区影响（event 详情 game/list 不带 region）
+// 运行：npx playwright test e2e/portal-region-select-local-mocked.spec.js
+import { test, expect } from '@playwright/test';
+
+const TENANT = 'bs-ball';
+const YEAR = new Date().getFullYear();
+
+const regionGroups = [
+  { code: 'NORTH', name: '华北', provinceAdcodes: ['110000', '120000', '130000'] },
+  { code: 'NORTHEAST', name: '东北', provinceAdcodes: ['210000', '220000', '230000'] },
+  { code: 'EAST', name: '华东', provinceAdcodes: ['310000', '320000', '330000'] },
+  { code: 'CENTRAL', name: '华中', provinceAdcodes: ['410000', '420000', '430000'] },
+  { code: 'SOUTH', name: '华南', provinceAdcodes: ['440000', '450000', '460000'] },
+  { code: 'SOUTHWEST', name: '西南', provinceAdcodes: ['500000', '510000'] },
+  { code: 'NORTHWEST', name: '西北', provinceAdcodes: ['610000', '620000'] }
+];
+const provinces = [{ adcode: '440000', name: '广东省', level: 1 }];
+
+const events = [
+  { id: 11, name: '春季联赛', season: '2026春', startDate: `${YEAR}-03-01`, endDate: `${YEAR}-05-30`, status: 'ongoing', gameMode: 'BASEBALL' },
+  { id: 12, name: '秋季联赛', season: '2026秋', startDate: `${YEAR}-09-01`, endDate: `${YEAR}-11-30`, status: 'draft', gameMode: 'BASEBALL' }
+];
+const games = [
+  { id: 101, eventId: 11, homeTeamId: 1, awayTeamId: 2, homeScore: 3, awayScore: 2, status: 'final', gameday: `${YEAR}-03-10 10:00` }
+];
+const teams = [
+  { id: 1, name: '甲队', city: '广州' },
+  { id: 2, name: '乙队', city: '深圳' }
+];
+const freeAgents = [{ id: 21, name: '自由人甲', positions: ['P'], avatar: '' }];
+const league = { id: 1, name: '测试联盟', nameEn: 'Test League', description: '联盟描述' };
+
+// 最小可用 GeoJSON：广东省（adcode 440000）+ 香港（810000，置灰不可选）
+const geoJson = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { adcode: 440000, name: '广东省' },
+      geometry: { type: 'Polygon', coordinates: [[[113, 23], [114, 23], [114, 24], [113, 24], [113, 23]]] }
+    },
+    {
+      type: 'Feature',
+      properties: { adcode: 810000, name: '香港特别行政区' },
+      geometry: { type: 'Polygon', coordinates: [[[114, 22], [115, 22], [115, 23], [114, 23], [114, 22]]] }
+    }
+  ]
+};
+
+async function mockApi(page, captured) {
+  await page.addInitScript(() => localStorage.setItem('bs-ball-locale', 'zh-CN'));
+  await page.route('**/bsball-server/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname.replace('/bsball-server', '');
+    captured.push(`${request.method()} ${path}${url.search}`);
+    let data = [];
+    if (path === '/portal/settings') data = {};
+    else if (path === '/region/china/groups') data = regionGroups;
+    else if (path === '/region/china/children') data = provinces;
+    else if (path === '/event/list') data = { list: events, total: events.length };
+    else if (path === '/event/11') data = events[0];
+    else if (path === '/event/11/tournament') data = null;
+    else if (path === '/game/list') data = { list: games, total: games.length };
+    else if (path === '/team/list') data = { list: teams, total: teams.length };
+    else if (path === '/team/select-options') data = teams.map(({ id, name }) => ({ id, name }));
+    else if (path === '/team/1') data = teams[0];
+    else if (path === '/player/list') {
+      data = url.searchParams.get('teamId') === '0'
+        ? { list: freeAgents, total: freeAgents.length }
+        : { list: [], total: 0 };
+    } else if (path === '/league/list') data = { list: [league], total: 1 };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 200, data })
+    });
+  });
+}
+
+function entries(captured, prefix) {
+  return captured.filter((entry) => entry.startsWith(prefix));
+}
+
+async function pollEntry(captured, prefix, predicate) {
+  await expect.poll(() => entries(captured, prefix).some(predicate), { timeout: 15000 }).toBe(true);
+  return entries(captured, prefix);
+}
+
+test('分区页：地图成功不降级；选华南停留本页、持久化并给出带 region 的入口卡', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+  await page.route('**/geo/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(geoJson) })
+  );
+
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await expect(page.getByRole('heading', { name: '按大区浏览' })).toBeVisible();
+  await expect(page).toHaveTitle(/数据分区/);
+  // 七区按钮始终存在（地图是增强）
+  await expect(page.locator('.bs-region-btn')).toHaveCount(7);
+  // 地图渲染成功（未降级）
+  await expect(page.locator('.bs-region-map.is-ready')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText('地图资源暂不可用')).toHaveCount(0);
+
+  await page.locator('.bs-region-btn[data-region="SOUTH"]').click();
+  await expect(page).toHaveURL(/region=SOUTH/);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
+  await expect(page.locator('[data-testid="region-entries"]')).toBeVisible();
+
+  // 省份下钻：华南 → 广东省
+  await expect(page.locator('.bs-region-provinces')).toBeVisible();
+  await page.locator('[data-province="440000"]').click();
+  await expect(page).toHaveURL(/provinceAdcode=440000/);
+
+  // 持久化（Welcome 入口默认值）
+  const stored = await page.evaluate(() => localStorage.getItem('bs-ball-portal-region'));
+  expect(JSON.parse(stored)).toMatchObject({ region: 'SOUTH', provinceAdcode: '440000' });
+
+  // 入口卡：联盟不带 query（跨区组织），其余带 region
+  const leagueHref = await page.locator('[data-entry="leagues"]').getAttribute('href');
+  expect(leagueHref).not.toContain('region=');
+  const teamsHref = await page.locator('[data-entry="teams"]').getAttribute('href');
+  expect(teamsHref).toContain('region=SOUTH');
+  expect(teamsHref).toContain('provinceAdcode=440000');
+
+  // 回到分区页（无 URL 参数）→ 读取持久化默认值
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
+});
+
+test('分区页：地图失败时降级为提示文案，七区按钮仍可选择', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+  await page.route('**/geo/**', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' }));
+
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await expect(page.locator('.bs-region-map__fallback')).toContainText('地图资源暂不可用', { timeout: 20000 });
+  await expect(page.locator('.bs-region-btn')).toHaveCount(7);
+
+  await page.locator('.bs-region-btn[data-region="EAST"]').click();
+  await expect(page).toHaveURL(/region=EAST/);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('华东');
+  await expect(page.locator('[data-testid="region-entries"]')).toBeVisible();
+});
+
+test('列表/统计接线：region=SOUTH 透传 team/game/stats/star 请求；清除后不再带 region', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  // 球队页
+  await page.goto(`/bs-ball/${TENANT}/teams?region=SOUTH`);
+  await expect(page.locator('.bs-region-bar__select')).toHaveValue('SOUTH');
+  const teamList = await pollEntry(captured, 'GET /team/list', (entry) => entry.includes('region=SOUTH'));
+  expect(teamList.length).toBeGreaterThan(0);
+
+  // 清除 → URL 与后续请求都不再带 region
+  const beforeClear = entries(captured, 'GET /team/list').length;
+  await page.locator('.bs-region-bar__clear').click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANT}/teams$`));
+  await expect.poll(() => entries(captured, 'GET /team/list').length, { timeout: 15000 }).toBeGreaterThan(beforeClear);
+  const lastTeamList = entries(captured, 'GET /team/list').at(-1);
+  expect(lastTeamList).not.toContain('region=');
+
+  // 赛事页：仅 game/list 带 region，赛事目录保持全区
+  await page.goto(`/bs-ball/${TENANT}/events?region=SOUTH`);
+  await pollEntry(captured, 'GET /game/list', (entry) => entry.includes('region=SOUTH'));
+  const eventListEntries = entries(captured, 'GET /event/list');
+  expect(eventListEntries.length).toBeGreaterThan(0);
+  expect(eventListEntries.every((entry) => !entry.includes('region='))).toBe(true);
+
+  // 统计页：积分榜 + 统计榜 + 比赛样本都带 region
+  await page.goto(`/bs-ball/${TENANT}/stats?region=SOUTH`);
+  await pollEntry(captured, 'GET /stats/standings', (entry) => entry.includes('region=SOUTH'));
+  await pollEntry(captured, 'GET /stats/leaders/', (entry) => entry.includes('region=SOUTH'));
+  await pollEntry(captured, 'GET /game/list', (entry) => entry.includes('region=SOUTH') && entry.includes('pageSize='));
+
+  // 明星球员：toplist 带 region
+  await page.goto(`/bs-ball/${TENANT}/star-players?region=SOUTH`);
+  await pollEntry(captured, 'GET /stats/star/toplist', (entry) => entry.includes('region=SOUTH'));
+});
+
+test('联盟与自由球员：不随大区筛选，仅显示跨区提示条', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  await page.goto(`/bs-ball/${TENANT}/leagues?region=SOUTH`);
+  await expect(page.getByTestId('leagues-region-hint')).toBeVisible();
+  await expect(page.getByTestId('leagues-region-hint')).toContainText('联盟为跨区组织');
+  const leagueCalls = await pollEntry(captured, 'GET /league/list', () => true);
+  expect(leagueCalls.every((entry) => !entry.includes('region='))).toBe(true);
+
+  await page.goto(`/bs-ball/${TENANT}/teams/free-agents?region=SOUTH`);
+  await expect(page.getByTestId('free-agents-region-hint')).toBeVisible();
+  await expect(page.getByTestId('free-agents-region-hint')).toContainText('全区口径');
+  const playerCalls = await pollEntry(captured, 'GET /player/list', (entry) => entry.includes('teamId=0'));
+  expect(playerCalls.every((entry) => !entry.includes('region='))).toBe(true);
+});
+
+test('详情页不受全局大区影响：event 详情的 game/list 不带 region', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  await page.goto(`/bs-ball/${TENANT}/events/11?region=SOUTH`);
+  const detailCalls = await pollEntry(captured, 'GET /game/list', (entry) => entry.includes('eventId=11'));
+  expect(detailCalls.length).toBeGreaterThan(0);
+  expect(detailCalls.every((entry) => !entry.includes('region='))).toBe(true);
+});

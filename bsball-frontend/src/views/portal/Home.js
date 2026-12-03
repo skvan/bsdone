@@ -25,6 +25,8 @@ import { resolveNoticeCoverUrl as B } from '../../utils/noticeContentImage';
 import { appendCacheVersion as De } from '../../utils/assetCacheUrl';
 import { parseCacheTimestamp as Lt } from '../../utils/assetCacheUrl';
 import '../../styles/legacy/home.css';
+// #751 P2 region：首页球队区块按大区收窄（勿手改文件的登记性偏离；事件区块保持全区）
+import { usePortalRegion as Ur } from '../../composables/usePortalRegion';
 var Ct={
   class:"portal-home"
 }
@@ -281,6 +283,12 @@ var Ct={
       t:u
     }
     =kt(),ze=Mt,Ne=[0,1];
+    // #751 P2 region：URL 优先同步（无 region 时保持全区）
+    const{
+      regionQuery:Rq,syncFromRoute:Rs
+    }
+    =Ur();
+    Rs();
     function me(e,l,n){
       const v=(e??"").trim()||l;
       let m;
@@ -510,7 +518,9 @@ var Ct={
             page:1,pageSize:F
           }
           ),bt.list({
-            page:1,pageSize:V,showInPortal:1,sortProp:"id",sortOrder:"asc"
+            page:1,pageSize:V,showInPortal:1,sortProp:"id",sortOrder:"asc",
+            // #751 P2 region：仅球队区块按区筛选（事件区块仍为全区）
+            ...Rq()
           }
           )]);
           se.value=(l.list||[]).sort((v,m)=>(m.startDate||"").localeCompare(v.startDate||"")).slice(0,F),oe.value=n.list||[]
