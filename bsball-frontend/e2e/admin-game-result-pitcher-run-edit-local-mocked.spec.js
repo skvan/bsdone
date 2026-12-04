@@ -808,3 +808,25 @@ test('final 引擎场次：投手 R/ER 按球队分组、按登板序排列', as
   await expect(rows.nth(5)).toContainText('李岳朋');
   await expect(rows.nth(1).getByRole('button', { name: '撤销' })).toBeVisible();
 });
+
+test('#718：列表数据项设置切换投手列表时不再叠显打者列表', async ({ page }) => {
+  await setup(page);
+  await page.goto(`/bs-ball/bs-ball/admin/events/1/games/${GAME_ID}/edit`);
+  await page.getByRole('button', { name: '设置列表的数据项' }).first().click();
+
+  const drawer = page.locator('.column-visibility-drawer');
+  await expect(drawer).toBeVisible();
+  const pitcherTab = drawer.getByRole('tab', { name: '投手列表' });
+  const batterTab = drawer.getByRole('tab', { name: '打者列表' });
+  const visibleLists = drawer.locator('.visibility-checkboxes:visible');
+
+  await pitcherTab.click();
+  await expect(visibleLists).toHaveCount(1);
+  await expect(visibleLists.first()).toContainText('IP（投球局数）');
+  await expect(visibleLists.first()).not.toContainText('PA（打席）');
+
+  await batterTab.click();
+  await expect(visibleLists).toHaveCount(1);
+  await expect(visibleLists.first()).toContainText('PA（打席）');
+  await expect(visibleLists.first()).not.toContainText('IP（投球局数）');
+});

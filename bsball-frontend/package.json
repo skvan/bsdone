@@ -1,7 +1,7 @@
 {
   "name": "bsball-frontend",
   "private": true,
-  "version": "2.5.11",
+  "version": "2.5.13",
   "type": "module",
   "scripts": {
     "dev": "vite",
