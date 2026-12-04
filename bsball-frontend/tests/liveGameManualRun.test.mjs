@@ -187,9 +187,8 @@ test('LiveGame 静态接线：Qr 改用统一序列；保存与强制换局前�
   assert.match(liveGame, /if\(!plays\.length&&!options\.allowEmpty\)return/, '仅显式对账时允许空半局');
 
   // 保存对账的门：只有 playEvents 完整可信时才做，Do 重建路径跳过。
-  // #712 把这一步从「静默 return」改成「看得见地 return」，所以断言不能只看守卫形状，
-  // 还得钉住「跳过时会占一条真弹提示（ElMessage）而不是写进单格的局面提示栏」——
-  // 后者会被 forceHalf 结尾的「强制换局完成」马上盖掉（实测），等于又回到静默。
+  // #733：这三条引擎诊断不再弹给记录员（换局时会打断录入），改为 console 留痕。
+  // 断言仍要钉住「没有退回 Fe.warning/ElMessage 弹窗」，避免以后又把诊断塞回界面。
   const resync = liveGame.slice(
     liveGame.indexOf('function resyncEarnedRunHalfInningForSave(){'),
     liveGame.indexOf('let settleSkipNoticed', liveGame.indexOf('function resyncEarnedRunHalfInningForSave(){'))
@@ -197,29 +196,19 @@ test('LiveGame 静态接线：Qr 改用统一序列；保存与强制换局前�
   assert.match(resync, /if\(!F\.value\|\|!R\.value\)return null/, '未开赛/无可录入时无对账对象');
   assert.match(resync, /if\(!earnedRunPlayEventsTrusted\)\{/, '不可信时不进对账');
   assert.match(resync, /return null\s*\}\s*const event=/, '不可信分支必须自行 return，不能落到重建');
-  // 文案本轮进了词典（#713 文案本地化），所以这里钉的是通道与参数，不是那句话的字面：
-  // 字面内容由 tests/liveGameSettleNoticeI18n.test.mjs 真解一遍 vue-i18n 来保证。
-  assert.match(resync, /Fe\.warning\(\{[\s\S]{0,60}message:lgText\("liveGame\.settle\.untrustedSkipped",\{count:f\.playEvents\.length\}\)/,
-    '不可信而跳过定案时要当场给记录员看见，不能拖到赛后才发现缺笔');
-  assert.match(resync, /duration:8000/, '长文案要用读得完的停留时间，不是预设 3 秒');
-  // 通道检查改成真的会红的形态：原来钉的是「没有 J(那句话说」，那句话本身已不在档里，
-  // 于是变成永真断言。现在直接取出不可信分支，断这段里没有 J( 调用。
-  const untrustedBranch = resync.slice(resync.indexOf('if(!earnedRunPlayEventsTrusted){'));
-  assert.doesNotMatch(untrustedBranch.slice(0, untrustedBranch.indexOf('return null')), /[^.\w]J\(/,
-    '这条不能走 J（单格局面提示）：马上会被「强制换局完成」盖掉');
+  assert.match(resync, /console\.warn\("\[LiveGame\] half-inning settlement skipped: local play-by-play marked untrusted",\{count:f\.playEvents\.length\}\)/,
+    '不可信而跳过定案时仅 console 留痕（#733：不再弹窗）');
+  assert.doesNotMatch(resync, /Fe\.warning\(|liveGame\.settle\./, '不可信分支不得再弹 ElMessage 或引用已删除词条');
   assert.match(resync, /syncEarnedRunHalfInning\(event,\{allowEmpty:!0\}\)/, '可信时按当前半局定案对账');
 
-  // 同一段里另外两条弹提示（判定未更新、覆写作废）也被换成 ElMessage，于是得防刷屏：
-  // 守门看的是状态（判定少于记分），修好之前每次保存/定案都会重发同一句。
+  // 同一段里另外两条诊断（判定未更新、覆写作废）同样改为 console 留痕。
   const sync = liveGame.slice(
     liveGame.indexOf('function syncEarnedRunHalfInning(event,options={}){'),
     liveGame.indexOf('let earnedRunSyncPending')
   );
-  assert.match(sync, /noticeEarnedRunIssue\(lgText\(event\.half==="top"\?"liveGame\.settle\.erIssueTop":"liveGame\.settle\.erIssueBottom"/,
-    '判定未更新走按句去重的弹提示，且按上下半局取词');
-  assert.doesNotMatch(sync, /Fe\.warning\(`自责分判定未更新/, '不能裸弹：那会每次保存叠一条一模一样的');
-  assert.match(sync, /noticeEarnedRunIssue\.reset\(\)/, '重建成功后要清掉去重位，真再坏一次还得看得见');
-  assert.match(sync, /noticeOverrideInvalidation\(/, '覆写作废用另一格去重（它在成功路径上，不跟成功一起清零）');
+  assert.match(sync, /console\.warn\('\[LiveGame\] earned-run reconstruction pending',error\)/, '判定异常仅 console 留痕');
+  assert.match(sync, /console\.warn\("\[LiveGame\] manual pitcher R\/ER overrides invalidated"/, '覆写作废仅 console 留痕');
+  assert.doesNotMatch(sync, /noticeEarnedRunIssue|noticeOverrideInvalidation|liveGame\.settle\./, '不得再弹窗或引用已删除词条');
 });
 
 test('LiveGame 静态接线：现场快照保存并恢复 playEvents 与未落定台账', () => {
