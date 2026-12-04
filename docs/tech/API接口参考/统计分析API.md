@@ -16,7 +16,7 @@
 本文件面向“统计分析API”，覆盖击球排行榜、投球排行榜、防守数据统计、击球热区（Hit Spray）等统计接口。文档重点说明：
 - 各统计指标的计算方法与数据聚合逻辑
 - 查询条件与分页排序能力
-- 多维度分析与数据钻取（按事件/赛季/位置/主客场/左右打者/左右投手/比赛模式等）
+- 多维度分析与数据钻取（按事件/赛季/位置/主客场/左右打者/左右投手/比赛模式，以及大区/省份 `region`/`provinceAdcode`（Issue #751 P2）等）
 - 复杂统计查询的性能优化策略与缓存机制
 - 统计数据的JSON结构定义与查询示例
 
@@ -70,12 +70,41 @@ A-->>C : Result<PageResult>
 
 ## 详细组件分析
 
+### 按大区/省份过滤（9 个统计端点通用，Issue #751 P2）
+
+`batting`、`pitching`、`fielding`、`fielding-positions`、`team-batting`、`team-pitching`、`team-fielding`、`star/toplist`、`standings` 均新增两个可选参数：
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| region | String | 否 | 大区 code（`NORTH/NORTHEAST/EAST/CENTRAL/SOUTH/SOUTHWEST/NORTHWEST`）；缺省 / 空串 / 纯空格 / `ALL`（大小写不敏感）= **全区不过滤，结果与改动前完全一致** |
+| provinceAdcode | String | 否 | 6 位省份 adcode（31 省目录内）；用于在区内收窄到单省 |
+
+**语义与求交规则**
+
+1. `region` 缺省 / 空串 / 纯空格 / `ALL` → 与改动前逐行、`total` 完全一致（零回归）。
+2. `region` 未知 → 业务码 400 且映射 HTTP 400（`region.group.unknown`）；`provinceAdcode` 非法 → 业务码 400 且 HTTP 400（`region.province.invalid`）；省份不属于所给 `region` → 业务码 400 且 HTTP 400（`region.province.conflict`）。三条均为既有 messageKey，未新增消息键。
+3. 与既有 `teamIds`/`teamId` 同时给出时取**交集**后下推给统计 SQL：任一侧缺省表示「不限制」；两侧都有但交集为空 → 直接返回空页/空列表，不会生成 `IN ()`，也不会退化为不过滤。
+4. 球队命中口径与列表接口一致：`substring(coalesce(province_adcode, city_adcode), 1, 2)` 落在区域前缀集合内（前两位判定），租户约束不变；已解散（软删）口径分两类：8 个统计端点**排除**已解散球队，`standings` **保留**（与积分榜历史口径一致）。
+5. `standings` 为**行级过滤**：战绩仍按全部比赛计算，产出整张积分榜后只保留本区球队行，再分页；`total` 等于过滤后的总行数，分页切片与之一致。
+6. `star/toplist` 只解析一次区域球队集合，随后作为 `teamIds` 传入既有击球/投球榜查询（10 指标 × 2 查询结构不变）；区域无球队时全部指标返回空 `rows`，不触达 Mapper。
+
+**错误码**
+
+| 场景 | 业务码 | HTTP | messageKey |
+|---|---|---|---|
+| 未知大区 | 400 | 400 | `region.group.unknown` |
+| 非法省份 adcode | 400 | 400 | `region.province.invalid` |
+| 省份不属于指定大区 | 400 | 400 | `region.province.conflict` |
+
+> 九条端点均已接线；`league/list` 等非统计接口不在此范围。
+
 ### 击球排行榜接口
 - 路径与方法：GET /stats/leaders/batting
 - 关键参数
   - eventId/eventIds：单场或多场比赛ID
   - years：赛季年份集合
   - teamIds/teamId：队伍过滤
+  - region/provinceAdcode：大区/省份过滤（语义与求交规则见上节「按大区/省份过滤」）
   - playerName：选手关键词
   - position：位置过滤
   - homeAway：主客场
@@ -104,7 +133,7 @@ MapRows --> Return["返回PageResult"]
 
 ### 投球排行榜接口
 - 路径与方法：GET /stats/leaders/pitching
-- 参数与返回结构与击球排行榜一致
+- 参数与返回结构与击球排行榜一致，同样支持 region/provinceAdcode（与 teamIds 取交集）
 - 特殊点
   - 支持ERA、WHIP、UER（unearnedR）、PENDING（pendingR）等指标的排序
   - ERA = 9×ER/IP；WHIP = (H+BB)/IP，不含 HBP；旧数据只有 BBHP 合计时用合计减 HBP 回退
@@ -118,6 +147,7 @@ MapRows --> Return["返回PageResult"]
 - 守备行口径：仅统计 `position` 非空且非 DH/PH/EP 的行；`is_pitcher=0` 的球员行计入（`position=P` 不再排除，野手改投后整行守备数据保留）；投手并行行仅在该球员本场没有带守备数据（TC/PO/A/E/DP/PB/CS/SB/INN/GS）的可计入球员行时补计，避免二刀流重复累计；补计要求该行上述任一项有值。显式按 P 筛选时，零动作投手行也会补入，但同位置已有带数据球员行时不重复
 - 捕手专项 PB/CS/SB 为捕手动作，按行无条件累计（不因最终守位变成 P 而丢失）；显式按 C 筛选时，除 `position=C` 外也纳入 `first_position='C'` 或 PB/CS/SB 有值的球员
 - 默认排序按 TC 降序，使用守备榜专用排序器；支持 tcPct/dp/pb/catcherCs/catcherSb 等排序
+- 同样支持 region/provinceAdcode（与 teamIds 取交集；交集为空直接返回空页）
 
 ### 团队统计接口
 - 路径与方法
@@ -125,7 +155,7 @@ MapRows --> Return["返回PageResult"]
   - GET /stats/leaders/team-pitching
   - GET /stats/leaders/team-fielding
 - 支持按OPS/ERA/TC_PCT等默认指标排序，允许在白名单内自定义排序字段
-- 返回结构与个人排行榜一致
+- 返回结构与个人排行榜一致，同样支持 region/provinceAdcode（与 teamIds 取交集）
 
 ### 按位置守备统计接口
 - 路径与方法：GET /stats/leaders/fielding-positions
@@ -134,7 +164,7 @@ MapRows --> Return["返回PageResult"]
   - position（可选）：守备位置码（P/C/1B…LF/RF，区分大小写，与 save-live 写入的大写位置码一致；OF/IF/DH 无对应逐位置行），不传为全部位置
   - homeAway（可选）：home/away，按 `f.team_id` 与比赛主客队比较
   - minOuts（可选，默认 9）：资格线，按 `SUM(outs) >= minOuts` 过滤；传 0 关闭资格线
-  - 其余筛选（年份/赛事/球队/比赛模式/关键字）与个人排行榜一致
+  - 其余筛选（年份/赛事/球队/比赛模式/关键字/大区 region、provinceAdcode）与个人排行榜一致；区域队集与 teamIds 取交集，为空直接空页
 - 返回行字段：playerId、playerName、teamId、teamName、position、gp（该位置出场场次）、gs（该位置先发场次）、inn（局数，3 出局=1.0 口径）、po/a/e（该位置接杀/助杀/失误）、dp/pb/catcherCs/catcherSb（该位置双杀/捕逸/盗垒阻杀/被盗垒）、tc（守备机会=po+a+e）、tcPct（守备率，tc=0 时为 0）；不返回原始 outs
 - 排序白名单：gp/gs/inn/tc/po/a/e/dp/pb/catcherCs/catcherSb/tcPct（默认 `SUM(outs) DESC`，即局数降序；`inn` 排序按 outs、`tcPct` 排序按派生守备率）；非法字段回落默认
 - 返回 meta 含 `minOuts`，便于前端展示资格线
@@ -144,6 +174,7 @@ MapRows --> Return["返回PageResult"]
 - 逻辑要点
   - 基于赛事/年份/比赛模式筛选比赛
   - 聚合队伍胜负、得分、失分等形成排名
+  - 新增可选 region/provinceAdcode：**行级过滤**——战绩仍按全部比赛计算，产出整张积分榜后只保留本区/本省球队行（含已解散球队，与不按区时的基路径口径一致），再分页；`total` 为过滤后的总行数，分页切片与之一致
   - 内存中完成排序与分页
 
 ### 明星榜单接口
@@ -151,6 +182,7 @@ MapRows --> Return["返回PageResult"]
 - 支持指定limit与includeMetrics，从内置指标集选择输出
 - 内置指标涵盖ERA、AVG、W、H、SV、HR、HLD、RBI、SO、SB等
 - 投手指标（ERA/W/SV/HLD/SO）走投手榜排序器，默认不再回退到打击 avg
+- 已支持 region/provinceAdcode（Issue #751 P2）：区域球队集合只解析一次，作为 `teamIds` 传给内部击球/投球榜查询；区域无球队时全部指标返回空 rows
 
 ### 击球热区（Hit Spray）接口
 - 路径与方法
@@ -240,6 +272,7 @@ SVC --> MET3["PlayerStatDrillFieldingMetric"]
 ## 附录
 
 ### 接口清单与查询示例
+- 以下 9 个统计端点均可追加 `&region=SOUTH`（或 `&provinceAdcode=440000`），语义见「按大区/省份过滤」；示例中部分条目已带该参数
 - 击球排行榜
   - GET /stats/leaders/batting?eventId=123&years=2024&teamIds=10,11&page=1&pageSize=20&sortProp=avg&sortOrder=desc
 - 投球排行榜
@@ -253,9 +286,9 @@ SVC --> MET3["PlayerStatDrillFieldingMetric"]
 - 按位置守备榜
   - GET /stats/leaders/fielding-positions?years=2024&position=C&minOuts=9&page=1&pageSize=20&sortProp=inn&sortOrder=desc
 - 积分榜
-  - GET /stats/standings?eventId=123&years=2024&gameMode=BASEBALL
+  - GET /stats/standings?eventId=123&years=2024&gameMode=BASEBALL&region=SOUTH（行过滤，战绩仍按全部比赛）
 - 明星榜单
-  - GET /stats/star/toplist?eventId=123&years=2024&limit=10&includeMetrics=era,avg,hr,rbi,so
+  - GET /stats/star/toplist?eventId=123&years=2024&limit=10&includeMetrics=era,avg,hr,rbi,so&region=SOUTH
 - 击球热区
   - POST /hit-spray（提交HitSprayDTO）
   - POST /hit-spray/batch（提交数组）

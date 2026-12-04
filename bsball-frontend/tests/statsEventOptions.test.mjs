@@ -45,7 +45,13 @@ test('PortalStats 赛事与比赛列表均走全量拉取（防分页截断回�
   const src = read('../src/views/portal/PortalStats.js');
   assert.ok(src.includes("import { fetchAllPages } from '../../api/request'"), '未引入 fetchAllPages');
   assert.ok(src.includes("fetchAllPages('/api/event/list')"), '赛事列表未全量拉取');
-  assert.ok(src.includes("fetchAllPages('/api/game/list')"), '比赛列表未全量拉取');
+  // #751 P2 region：比赛列表全量拉取改为携带 region/provinceAdcode 参数，仅放宽为「带可选参数」
+  // #751 P2 评审 n10：正则必须显式闭合（旧写法尾随单引号，匹配边界不确定）
+  assert.match(
+    src,
+    /fetchAllPages\('\/api\/game\/list',\s*\{[\s\S]{0,200}?Rq\(\)/,
+    '比赛列表未全量拉取（应内含 ...Rq() 大区参数）'
+  );
   assert.ok(!src.includes('eventApi') && !src.includes('gameApi'), '仍存在只取第一页的 eventApi/gameApi 调用');
   assert.ok(src.includes('toStatsEventOptions(b)'), '下拉选项未走统一构建（含无名赛事过滤）');
 });

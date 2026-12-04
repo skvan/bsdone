@@ -35,7 +35,9 @@ export const regionApi = {
       parentAdcode
         ? `/api/region/china/children?parentAdcode=${encodeURIComponent(parentAdcode)}`
         : '/api/region/china/children'
-    ).then((data) => data ?? [])
+    ).then((data) => data ?? []),
+  // Issue #751 P1/P2：中国七大区分组目录（静态，不查库；不含 ALL）→ [{code,name,provinceAdcodes[]}]
+  chinaGroups: () => getData('/api/region/china/groups').then((data) => data ?? [])
 };
 
 export const stadiumApi = {
@@ -260,6 +262,9 @@ export const gameApi = {
     if (query?.eventIds?.length) out.eventIds = query.eventIds.join(',');
     if (query?.years?.length) out.years = query.years.join(',');
     if (query?.teamId != null) out.teamId = query.teamId;
+    // #751 P2 region：门户大区/省份过滤（白名单透传；ALL/空由调用方 regionQuery() 过滤掉）
+    if (query?.region != null) out.region = query.region;
+    if (query?.provinceAdcode != null) out.provinceAdcode = query.provinceAdcode;
     if (query?.page != null) out.page = query.page;
     if (query?.pageSize != null) out.pageSize = query.pageSize;
     if (query?.sortProp != null) out.sortProp = query.sortProp;
@@ -335,6 +340,7 @@ export const gameStatsApi = {
 };
 
 // 统计榜参数序列化（与编译产物逐字一致）
+// #751 P2 region：region/provinceAdcode 白名单透传（P2 起门户统计榜按区收窄）
 function statsQuery(params) {
   const parts = [];
   if (params?.eventId != null) parts.push(`eventId=${params.eventId}`);
@@ -342,6 +348,8 @@ function statsQuery(params) {
   if (params?.years?.length) parts.push(`years=${params.years.join(',')}`);
   if (params?.teamIds?.length) parts.push(`teamIds=${params.teamIds.join(',')}`);
   else if (params?.teamId != null) parts.push(`teamId=${params.teamId}`);
+  if (params?.region) parts.push(`region=${encodeURIComponent(params.region)}`);
+  if (params?.provinceAdcode) parts.push(`provinceAdcode=${encodeURIComponent(params.provinceAdcode)}`);
   if (params?.playerName) parts.push(`playerName=${encodeURIComponent(params.playerName)}`);
   if (params?.position) parts.push(`position=${encodeURIComponent(params.position)}`);
   if (params?.homeAway) parts.push(`homeAway=${encodeURIComponent(params.homeAway)}`);
@@ -361,6 +369,9 @@ function standingsQuery(params) {
   if (params?.eventIds?.length) parts.push(`eventIds=${params.eventIds.join(',')}`);
   if (params?.years?.length) parts.push(`years=${params.years.join(',')}`);
   if (params?.gameMode) parts.push(`gameMode=${encodeURIComponent(params.gameMode)}`);
+  // #751 P2 region：积分榜按区收窄
+  if (params?.region) parts.push(`region=${encodeURIComponent(params.region)}`);
+  if (params?.provinceAdcode) parts.push(`provinceAdcode=${encodeURIComponent(params.provinceAdcode)}`);
   if (params?.page != null) parts.push(`page=${params.page}`);
   if (params?.pageSize != null) parts.push(`pageSize=${params.pageSize}`);
   return parts.length ? '?' + parts.join('&') : '';
@@ -381,6 +392,9 @@ export const statsApi = {
     if (params?.eventIds?.length) parts.push(`eventIds=${params.eventIds.join(',')}`);
     if (params?.years?.length) parts.push(`years=${params.years.join(',')}`);
     if (params?.gameMode) parts.push(`gameMode=${encodeURIComponent(params.gameMode)}`);
+    // #751 P2 region：明星球员榜按区收窄
+    if (params?.region) parts.push(`region=${encodeURIComponent(params.region)}`);
+    if (params?.provinceAdcode) parts.push(`provinceAdcode=${encodeURIComponent(params.provinceAdcode)}`);
     if (params?.limit != null) parts.push(`limit=${params.limit}`);
     if (params?.includeMetrics?.length) parts.push(`includeMetrics=${encodeURIComponent(params.includeMetrics.join(','))}`);
     return getData(`/api/stats/star/toplist${parts.length ? `?${parts.join('&')}` : ''}`);

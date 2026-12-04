@@ -483,6 +483,39 @@
     "confirmRefresh": "지금 새로고침",
     "cancelLater": "나중에"
   },
+  "region": {
+    "all": "전체 권역",
+    "allShort": "전체 권역",
+    "north": "화북",
+    "northeast": "동북",
+    "east": "화동",
+    "central": "화중",
+    "south": "화남",
+    "southwest": "서남",
+    "northwest": "서북",
+    "dataScope": "데이터 범위",
+    "selectTitle": "권역별로 찾기",
+    "hint": "권역을 선택하면 대회, 팀, 기록 순위는 해당 권역 데이터만 표시됩니다. 리그와 자유 계약 선수는 전국 기준이 유지됩니다.",
+    "current": "현재 권역",
+    "province": "성",
+    "provinceAll": "전체 성",
+    "clear": "모든 권역 보기",
+    "empty": "이 권역에는 아직 데이터가 없습니다",
+    "dataGapHint": "일부 과거 대회는 권역이 등록되지 않았을 수 있습니다. 데이터가 적으면 '전체 권역'으로 돌아가 확인해 주세요.",
+    "mapUnavailable": "지도 리소스를 사용할 수 없습니다. 아래 권역 버튼을 사용해 주세요.",
+    "mapLoading": "지도 불러오는 중…",
+    "mapTip": "지도에서 성을 클릭하면 해당 권역 전체가 선택됩니다(홍콩·마카오·대만 및 해역은 제외).",
+    "barHint": "이 페이지는 선택한 권역으로 필터링되어 있습니다.",
+    "eventsScopeHint": "대회·일정은 선택한 권역으로 필터링되어, 해당 권역에 경기가 있는 대회만 표시됩니다.",
+    "teamsScopeHint": "홈 팀 영역은 선택한 권역으로 필터링됩니다. 대회·소식은 전국 기준으로 표시됩니다.",
+    "entriesTitle": "권역 콘텐츠로 이동",
+    "entriesSub": "현재 권역: {region}",
+    "entryEvents": "이 권역의 대회·일정 보기",
+    "entryTeams": "이 권역의 팀 보기",
+    "entryLeagues": "리그는 권역을 넘나드는 조직으로 항상 전체가 표시됩니다",
+    "entryStats": "이 권역의 기록 순위 보기",
+    "entryStarPlayers": "이 권역의 스타 선수 보기"
+  },
   "portalLeagues": {
     "title": "리그 목록",
     "apply": "리그 생성 신청",
@@ -495,7 +528,8 @@
     "created": "생성되었습니다",
     "empty": "리그가 없습니다",
     "loginRequired": "신청하려면 로그인하세요",
-    "failed": "제출 실패"
+    "failed": "제출 실패",
+    "regionHint": "리그는 권역을 넘나드는 조직이므로 권역 필터가 적용되지 않습니다."
   },
   "nav": {
     "leagues": "리그",
@@ -786,7 +820,8 @@
     "leagues": "리그",
     "clubhouse": "내 홈",
     "intro": "시스템 소개",
-    "welcome": "환영합니다"
+    "welcome": "환영합니다",
+    "portalRegion": "권역별 보기"
   },
   "stadiumDetail": {
     "notFound": "구장을 찾을 수 없습니다.",
@@ -884,7 +919,8 @@
   },
   "freeAgents": {
     "title": "자유 계약 선수",
-    "empty": "자유 계약 선수가 없습니다"
+    "empty": "자유 계약 선수가 없습니다",
+    "regionHint": "자유 계약 선수는 전국 기준이므로 권역 필터가 적용되지 않습니다."
   },
   "starPlayers": {
     "title": "스타 선수",

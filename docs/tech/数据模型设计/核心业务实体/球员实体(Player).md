@@ -254,6 +254,7 @@ PTSVC --> PTREP["PlayerTeamRepository"]
 
 ## 性能考虑
 - 列表查询采用 Specification 动态构建条件，结合分页与排序，减少不必要数据传输
+- 索引（Issue #751 P2，V20261204120000）：`bs_player(team_id)` 部分索引（`deleted_at IS NULL`），支撑统计榜按大区解析出的球队集合定向过滤个人榜（`p.team_id IN (teamIds)`）；既有 `idx_bs_player_tenant_id` / `idx_bs_player_user_id` 均无 team_id 前缀
 - 位置字段使用 JSON 模糊匹配，注意在大数据量场景下的索引策略
 - 背景图列表限制最大数量与去重，降低存储与传输开销
 - 批量导入采用内存中重复键判断，避免多次往返数据库；必要时可增加唯一索引提升冲突检测效率

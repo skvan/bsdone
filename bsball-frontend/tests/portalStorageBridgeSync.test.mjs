@@ -51,3 +51,14 @@ test('静态门禁：appConfig.load 支持 skipCacheWrite 且写前比较（同�
   assert.ok(src.includes('skipCacheWrite'), 'load 必须支持 skipCacheWrite');
   assert.match(src, /getItem\(key\)\s*!==\s*next/, '写前必须比较现值（相同跳过 setItem）');
 });
+
+test('静态门禁：门户大区存储跨标签分支存在且 URL 优先', () => {
+  const src = fs.readFileSync(new URL('../src/composables/usePortalStorageBridge.js', import.meta.url), 'utf8');
+  assert.ok(src.includes("'bs-ball-portal-region'"), '桥必须处理 bs-ball-portal-region');
+  const start = src.indexOf("event.key === 'bs-ball-portal-region'");
+  const end = src.indexOf("event.key === 'bsball.portal.fieldSettingsGuide.v1'");
+  assert.ok(start >= 0 && end > start, '未能定位大区分支段落');
+  const branch = src.slice(start, end);
+  assert.ok(branch.includes('hydrateFromStorage'), '大区分支必须调用 hydrateFromStorage');
+  assert.ok(branch.includes("params.get('region')"), '有 URL 大区时不得被跨标签覆盖（URL 是运行时真相）');
+});
