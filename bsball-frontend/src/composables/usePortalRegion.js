@@ -31,6 +31,11 @@ export function usePortalRegion() {
 
   // 变更时写 URL（保留其它 query）+ 持久化为 Welcome 入口默认值
   // nextQuery 形如 { region: 'SOUTH' } / { region: 'ALL' }（后者等于清除）
+  //
+  // 【顺序约定，勿改】必须先写 store，再 router.replace：
+  // 统计页（PortalStats）的 URL watcher 用「路由 query 只变了大区/省份 + store 已同步」
+  // 判定这是 Scope bar 自己写入的回声并早退（fromScopeBar），否则一次切换会发两轮请求（评审 M4）。
+  // 若调换顺序（先 replace 后写 store）或在 replace 之后再改 store，去重判定会全部落空。
   function writeRoute(nextQuery) {
     store.applyFromRoute({ ...(nextQuery || {}) });
     store.persist();

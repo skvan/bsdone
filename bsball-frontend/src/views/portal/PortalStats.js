@@ -43,6 +43,8 @@ import '../../styles/legacy/portal-stats.css';
 import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
 import { usePortalRegion as Ur } from '../../composables/usePortalRegion';
 import { parseRegionQuery as parseRegionScope } from '../../utils/portalRegionQuery';
+// #751 P2 评审 m4：regionOnlyQuery 抽到 utils/portalRegionQuery.js（纯函数，可 node --test 直测）
+import { sameQueryExceptRegion as regionOnlyQuery } from '../../utils/portalRegionQuery';
 var ha=["tab","years","eventIds","teamIds","position","homeAway","gameMode","player","scope","sort","order","row","rank","col","page","pageSize","hscroll","region","provinceAdcode"],_n=new Set(["batRow","pitRow","fldRow","stdRow","batCol","pitCol","fldCol","batRank","pitRank","fldRank","stdPage","batPage","pitPage","fldPage","batSort","batOrder","pitSort","pitOrder","fldSort","fldOrder"]),bn=new Set(["gp","pa","ab","r","h","doubles","triples","hr","gdp","sh","sf","insideParkHr","rbi","bb","ibb","hbp","io","so","sb","cs","avg","obp","slg","ops","tb"]),wn=new Set(["w","l","era","gp","gs","cg","sv","svo","ip","pitchH","pitchDoubles","pitchTriples","pitchR","er","unearnedR","pendingR","pitchHr","pitchInsideParkHr","pitchSh","pitchSf","pitchHbp","pitchBb","pitchIbb","pitchIo","pitchSo","whip","pitchPa","pitchBf","np"]),kn=new Set(["gp","gs","inn","tc","po","a","e","dp","pb","catcherCs","catcherSb","tcPct"]),Qe={
   prop:"avg",order:"descending"
 }
@@ -137,17 +139,8 @@ function Rt(u,v){
   o++)if(p[o][0]!==R[o][0]||p[o][1]!==R[o][1])return!1;
   return!0
 }
-// #751 P2 评审 M4：除大区/省份外其余 query 完全一致 = 「仅大区切换」（Scope bar 写入）
-function regionOnlyQuery(u,v){
-  const strip=w=>{
-    const p={
-      ...(w||{})
-    };
-    return delete p.region,delete p.provinceAdcode,p
-  }
-  ;
-  return Rt(strip(u),strip(v))
-}
+// #751 P2 评审 M4：regionOnlyQuery 已抽到 utils/portalRegionQuery.js（sameQueryExceptRegion），
+// 口径不变：除大区/省份外其余 query 完全一致 = 「仅大区切换」（Scope bar 写入）。
 function Rn(u){
   if(!Number.isFinite(u)||u===0)return"—";
   const v=Math.round(u*2)/2;

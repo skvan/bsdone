@@ -30,7 +30,10 @@ export function useEventGames() {
   // #751 P2 region：URL 是运行时真相（进入页面先同步，避免跨页脏态）
   const { regionQuery, syncFromRoute, store: regionStore } = usePortalRegion();
   syncFromRoute();
+  // #751 P2 评审 M1：请求序列号——并发/乱序时只让「最后一次选择」的响应落地（过期响应整包丢弃）
+  let reqSeq = 0;
   async function load() {
+    const seq = ++reqSeq;
     loading.value = true;
     error.value = null;
     try {
@@ -43,6 +46,8 @@ export function useEventGames() {
       if (gamesRes.error) throw new Error(gamesRes.error);
       if (teamsRes.error) throw new Error(teamsRes.error);
       if (eventsRes.error) throw new Error(eventsRes.error);
+      // 过期响应（请求期间用户又切了大区/清除了大区）直接丢弃，避免旧大区数据覆盖新选择
+      if (seq !== reqSeq) return;
       const teams = teamsRes.data ?? [];
       teamsFull.value = teams;
       const teamNameById = Object.fromEntries(teams.map((t) => [t.id, t.name]));
@@ -61,9 +66,12 @@ export function useEventGames() {
         return (b.startDate || '').localeCompare(left);
       });
     } catch (e) {
+      // 过期请求的失败不落地（否则会把最新一次请求的 error 写成旧请求的报错）
+      if (seq !== reqSeq) return;
       error.value = e?.message ?? '加载失败';
     } finally {
-      loading.value = false;
+      // 只有最后一次请求负责复位加载态：过期请求的 finally 不能提前关掉新请求的 loading
+      if (seq === reqSeq) loading.value = false;
     }
   }
   onMounted(load);
@@ -72,7 +80,9 @@ export function useEventGames() {
   watch(
     () => [regionStore.region, regionStore.provinceAdcode],
     () => {
-      if (loading.value) return;
+      // 评审 M1：加载期间的切换/清除不再丢弃（旧实现 `if (loading.value) return` 会把选择吞掉，
+      // 导致「URL 已清空、无指示条，但列表仍是旧大区数据」的静默错配）；
+      // 这里总是重新发起请求，由 reqSeq 保证最后一次选择胜出、过期响应不回写。
       void load();
     }
   );

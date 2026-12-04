@@ -100,3 +100,43 @@ export function parseRegionState(raw) {
     return { region: REGION_ALL, provinceAdcode: '' };
   }
 }
+
+/** query 单值归一：数组按 query 语义 join，纯数字列表按数值排序，空值→空串。 */
+function normalizeQueryValue(value) {
+  if (value == null || value === '') return '';
+  const text = Array.isArray(value) ? value.join(',') : String(value);
+  if (text.includes(',') && /^\d/.test(text.trim())) {
+    const parts = text.split(/[,，]/).map((part) => part.trim()).filter(Boolean);
+    if (parts.length > 0 && parts.every((part) => /^\d+$/.test(part))) {
+      return parts.map(Number).sort((a, b) => a - b).join(',');
+    }
+  }
+  return text;
+}
+
+/**
+ * 「仅大区/省份变化」判定（统计页去重用，评审 M4）：
+ * 剥离 region/provinceAdcode 后其余 query 完全一致 → true。
+ * 用途：Scope bar 写入后，统计页 URL watcher 发现「只变了大区且 store 已同步」即早退，
+ * 避免一次切换发两轮请求（PortalStats 的 fromScopeBar）。
+ *
+ * 归一口径与此前 PortalStats 内置实现一致：数组型 query 按 join(',') 比较；
+ * 纯数字列表按数值排序（2025,2024 与 2024,2025 视为相同）；null/undefined/'' 视为空串。
+ *
+ * @param {object|null|undefined} prev 变更前 query
+ * @param {object|null|undefined} next 变更后 query
+ * @param {string[]} [ignoreKeys] 忽略的键（默认 region/provinceAdcode）
+ * @returns {boolean}
+ */
+export function sameQueryExceptRegion(prev, next, ignoreKeys = ['region', 'provinceAdcode']) {
+  const ignored = new Set(ignoreKeys);
+  const fingerprint = (query) => {
+    const source = query && typeof query === 'object' ? query : {};
+    return Object.keys(source)
+      .filter((key) => !ignored.has(key))
+      .sort()
+      .map((key) => `${key}=${normalizeQueryValue(source[key])}`)
+      .join('&');
+  };
+  return fingerprint(prev) === fingerprint(next);
+}

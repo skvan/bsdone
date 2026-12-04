@@ -307,6 +307,8 @@ var Ct={
       src:me(e.imageUrl,"ticket/tk.jpg",Ie(e)),linkUrl:e.linkUrl??""
     }
     ))),w=f([]),S=f(!0),$=f([]),y=g(()=>$.value[0]??null),ae=g(()=>$.value.slice(1,3)),se=f([]),oe=f([]);
+    // #751 P2 评审 M1：球队区块重取的并发保护——序号只让「最后一次选择」的响应落地
+    let homeTeamsSeq=0;
     // #751 P2 region：球队区块取数（首屏与「大区变更后重取」共用同一份参数）
     async function loadHomeTeams(){
       const{
@@ -322,11 +324,13 @@ var Ct={
     }
     // #751 P2 评审 M1：大区/省份变更后仅重取球队区块（不加骨架、不重挂整页；清除即回退全量）
     Me(()=>[Rst.region,Rst.provinceAdcode],()=>{
-      loadHomeTeams().then(e=>{
-        oe.value=e
+      const e=++homeTeamsSeq;
+      loadHomeTeams().then(l=>{
+        e===homeTeamsSeq&&(oe.value=l)
       }
-      ).catch(()=>{
-        oe.value=[]
+      ).catch(l=>{
+        // 评审 m3：失败保留原数据（不得把网络失败伪装成「该大区暂无数据」），仅告警，切换大区可再次重试
+        e===homeTeamsSeq&&console.warn("[Home] 大区球队区块重取失败，保留原数据",l)
       }
       )
     }
@@ -539,12 +543,13 @@ var Ct={
         S.value=!1
       }
       if(tt()||(P.value=!1),(async()=>{
+        const s=++homeTeamsSeq;
         try{
           const[l,n]=await Promise.all([Et.list({
             page:1,pageSize:F
           }
           ),loadHomeTeams()]);
-          se.value=(l.list||[]).sort((v,m)=>(m.startDate||"").localeCompare(v.startDate||"")).slice(0,F),oe.value=n
+          se.value=(l.list||[]).sort((v,m)=>(m.startDate||"").localeCompare(v.startDate||"")).slice(0,F),s===homeTeamsSeq&&(oe.value=n)
         }
         finally{
           P.value=!1

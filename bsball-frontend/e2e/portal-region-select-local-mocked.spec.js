@@ -6,6 +6,8 @@
 //   5) 详情页不受全局大区影响（event 详情 game/list 不带 region）
 //   6) 评审 Major 1：赛事页/首页球队区块展示大区作用域指示，清除后回退全量且请求不再带 region
 //   7) 评审 M4：统计页切换大区只发一轮请求（不再被路由 watcher 重复触发）
+//   8) 评审 N1：分区页点击清除后仍停留在分区页（落点不跳走）
+//   9) 评审 M1 回归：赛事页加载进行中清除大区不被丢弃，最终列表回退全量
 // 运行：npx playwright test e2e/portal-region-select-local-mocked.spec.js
 import { test, expect } from '@playwright/test';
 
@@ -136,6 +138,31 @@ test('分区页：地图成功不降级；选华南停留本页、持久化并�
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
 });
 
+test('分区页：点击清除后仍停留在分区页（落点不跳走）', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  await page.goto(`/bs-ball/${TENANT}/region?region=SOUTH`);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
+  await expect(page.locator('[data-testid="region-entries"]')).toBeVisible();
+
+  // 清除：只去掉 URL 上的 region/provinceAdcode，不改变落点
+  await page.locator('[data-testid="region-clear"]').click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
+  expect(new URL(page.url()).pathname).toBe(`/bs-ball/${TENANT}/region`);
+  await expect(page.getByRole('heading', { name: '按大区浏览' })).toBeVisible();
+  await expect(page.locator('.bs-region-btn')).toHaveCount(7);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
+  await expect(page.locator('[data-testid="region-entries"]')).toHaveCount(0);
+
+  // 清除后仍可继续在本页选大区
+  await page.locator('.bs-region-btn[data-region="EAST"]').click();
+  await expect(page).toHaveURL(/region=EAST/);
+  expect(new URL(page.url()).pathname).toBe(`/bs-ball/${TENANT}/region`);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('华东');
+  await expect(page.locator('[data-testid="region-entries"]')).toBeVisible();
+});
+
 test('联盟入口卡携带 region：落地显示跨区提示条，/league/list 仍为全区请求', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
@@ -245,6 +272,62 @@ test('赛事页：大区作用域指示可见，清除后回退全量且请求�
   await expect.poll(() => entries(captured, 'GET /game/list').length, { timeout: 15000 }).toBeGreaterThan(beforeClear);
   expect(entries(captured, 'GET /game/list').at(-1)).not.toContain('region=');
   await expect(page.getByTestId('region-scope')).toHaveCount(0);
+});
+
+test('赛事页 M1 回归：加载中清除大区不被丢弃，最终回退全量且末次请求不带 region', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  // 按大区返回不同数据：华南 1 场、全区 2 场 —— 用于区分「回退全量」与「停留旧大区数据」
+  const southGame = {
+    id: 901, eventId: 11, homeTeamId: 1, awayTeamId: 2, homeScore: 3, awayScore: 2,
+    status: 'final', gameday: `${YEAR}-03-10 10:00`
+  };
+  const northGame = {
+    id: 902, eventId: 11, homeTeamId: 2, awayTeamId: 1, homeScore: 1, awayScore: 0,
+    status: 'final', gameday: `${YEAR}-04-11 10:00`
+  };
+  const gameListSearches = [];
+  let releaseFirst = () => {};
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  let hits = 0;
+
+  // 后注册的具体路由优先于 mockApi 的通用路由：首个 game/list 挂起，模拟「加载进行中」
+  // 注意：前端 rewriteUrl 会把 /api/game/list 改写成 /bsball-server/game/list
+  await page.route(/\/bsball-server\/game\/list(\?|$)/, async (route) => {
+    const url = new URL(route.request().url());
+    gameListSearches.push(url.search);
+    hits += 1;
+    if (hits === 1) await firstGate;
+    const list = url.searchParams.get('region') === 'SOUTH' ? [southGame] : [southGame, northGame];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 200, data: { list, total: list.length } })
+    });
+  });
+
+  await page.goto(`/bs-ball/${TENANT}/events?region=SOUTH`);
+  await expect(page.getByTestId('region-scope')).toBeVisible();
+  await expect(page.locator('.events-wrap--skeleton')).toBeVisible();
+  await expect.poll(() => hits, { timeout: 15000 }).toBe(1); // 首个（带 region）请求已挂起
+
+  // 加载进行中清除大区（旧实现 watcher 因 loading 直接丢弃 → URL/指示条变了但列表停留旧大区数据）
+  await page.getByTestId('region-scope-clear').click();
+  await expect(page).not.toHaveURL(/region=/);
+  await expect(page.getByTestId('region-scope')).toHaveCount(0);
+
+  // 清除必须真正触发新一轮全量重取（最后一次选择胜出）
+  await expect.poll(() => gameListSearches.length, { timeout: 15000 }).toBeGreaterThan(1);
+  expect(gameListSearches.at(-1)).not.toContain('region=');
+  await expect(page.locator('.game-card-wrap[data-game-id="902"]')).toBeVisible({ timeout: 15000 });
+
+  // 释放挂起的旧大区响应：过期响应必须整包丢弃，不得回写覆盖全量列表
+  releaseFirst();
+  await page.waitForTimeout(500);
+  await expect(page.locator('.game-card-wrap[data-game-id="902"]')).toBeVisible();
+  expect(gameListSearches.at(-1)).not.toContain('region=');
+  await expect(page.locator('.events-wrap--skeleton')).toHaveCount(0);
 });
 
 test('首页球队区块：大区作用域指示可见，清除后球队请求不再带 region', async ({ page }) => {

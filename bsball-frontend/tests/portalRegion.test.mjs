@@ -3,6 +3,7 @@
 //   ② query 生成（ALL/空 → 不产生字段，既有调用方无感）
 //   ③ 序列化 / 反序列化（localStorage 兜底，绝不抛错）
 //   ④ 初始选区推导 resolveInitialRegion：URL 优先、缺省回落持久值、脏值回退 ALL
+//   ⑤ 「仅大区/省份变化」判定 sameQueryExceptRegion（统计页去重口径，评审 M4）
 // 运行：node --test tests/portalRegion.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +17,8 @@ import {
   parseRegionQuery,
   resolveInitialRegion,
   serializeRegionState,
-  parseRegionState
+  parseRegionState,
+  sameQueryExceptRegion
 } from '../src/utils/portalRegionQuery.js';
 
 test('七大区固定顺序与后端目录一致', () => {
@@ -131,4 +133,50 @@ test('resolveInitialRegion：URL 有合法 region 时优先，URL 缺省用 stor
   // 5) 没有持久值 → 全区
   assert.deepEqual(resolveInitialRegion({}, null), { region: 'ALL', provinceAdcode: '' });
   assert.deepEqual(resolveInitialRegion(null, undefined), { region: 'ALL', provinceAdcode: '' });
+});
+
+test('sameQueryExceptRegion：仅大区/省份变化才算「仅大区切换」（M4 去重口径）', () => {
+  // 1) 仅 region 变 → true（Scope bar 写入，统计页应早退）
+  assert.equal(sameQueryExceptRegion({ region: 'SOUTH', tab: 'batting' }, { region: 'EAST', tab: 'batting' }), true);
+  // 清除大区（有 → 无）同样属于「仅大区变化」
+  assert.equal(sameQueryExceptRegion({ region: 'SOUTH', tab: 'batting' }, { tab: 'batting' }), true);
+
+  // 2) 仅 provinceAdcode 变（省份下钻 / 回全省）→ true
+  assert.equal(
+    sameQueryExceptRegion({ region: 'SOUTH', provinceAdcode: '440000' }, { region: 'SOUTH', provinceAdcode: '' }),
+    true
+  );
+  assert.equal(
+    sameQueryExceptRegion({ region: 'SOUTH' }, { region: 'SOUTH', provinceAdcode: '440000' }),
+    true
+  );
+
+  // 3) 年份同时变 → false（不只是大区变化，不能吞掉这次重取）
+  assert.equal(sameQueryExceptRegion({ region: 'SOUTH', years: '2024' }, { region: 'EAST', years: '2025' }), false);
+
+  // 4) 数组型 query：数组按 join(',') 语义比较；纯数字列表乱序视为相同
+  assert.equal(
+    sameQueryExceptRegion({ region: ['SOUTH'], years: ['2024', '2025'] }, { region: 'EAST', years: '2025,2024' }),
+    true
+  );
+  assert.equal(sameQueryExceptRegion({ region: ['SOUTH'] }, { region: ['EAST'] }), true);
+  assert.equal(
+    sameQueryExceptRegion({ region: 'SOUTH', years: '2024,2025' }, { region: 'EAST', years: '2024,2026' }),
+    false
+  );
+
+  // 5) 无 region：两侧都没有大区参数且其余一致 → true
+  assert.equal(sameQueryExceptRegion({ tab: 'standings' }, { tab: 'standings' }), true);
+  assert.equal(sameQueryExceptRegion({}, {}), true);
+  assert.equal(sameQueryExceptRegion(null, undefined), true);
+
+  // 6) 其余参数增删（翻页/换 tab）→ false，不能被当作「仅大区变化」吞掉
+  assert.equal(sameQueryExceptRegion({ tab: 'batting' }, { tab: 'batting', page: '2' }), false);
+  assert.equal(sameQueryExceptRegion({ tab: 'batting' }, { tab: 'standings' }), false);
+
+  // 7) 键顺序不影响判定
+  assert.equal(
+    sameQueryExceptRegion({ region: 'SOUTH', tab: 'x', page: '1' }, { page: '1', tab: 'x', region: 'EAST' }),
+    true
+  );
 });
