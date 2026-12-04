@@ -1,0 +1,1212 @@
+package com.bsball.service;
+
+import com.bsball.exception.BusinessException;
+import com.bsball.mapper.StatsLeadersMapper;
+import com.bsball.model.dto.BattingLeaderDTO;
+import com.bsball.model.dto.EventHonorsAwardDto;
+import com.bsball.model.dto.EventHonorsDto;
+import com.bsball.model.dto.EventHonorsPlayerDto;
+import com.bsball.model.dto.EventHonorsSaveRequest;
+import com.bsball.model.dto.EventHonorsSlotDto;
+import com.bsball.model.dto.FieldingLeaderDTO;
+import com.bsball.model.dto.PitchingLeaderDTO;
+import com.bsball.model.entity.Event;
+import com.bsball.model.entity.EventAward;
+import com.bsball.model.entity.EventBestLineupSlot;
+import com.bsball.model.entity.Player;
+import com.bsball.model.entity.Team;
+import com.bsball.repository.EventAwardRepository;
+import com.bsball.repository.EventBestLineupSlotRepository;
+import com.bsball.repository.EventRepository;
+import com.bsball.repository.GamePlayerStatRepository;
+import com.bsball.repository.PlayerRepository;
+import com.bsball.repository.TeamRepository;
+import com.bsball.utils.LeaderQualification;
+import com.bsball.utils.StatsFormatUtil;
+import com.bsball.utils.StatsLeadersOrderBy;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 赛事荣誉（Issue #307）：赛事结束后计算系统推荐的最佳阵容与四项个人奖项，并叠加主办方人工调整。
+ * <p>评选口径（赛事整体）：位置只决定候选资格（该球员在该守位出赛），OPS/打席/本垒打等一律取
+ * 该球员本赛事全部比赛的整体数据；投手按整体 ERA 升序、整体投球局数门槛。
+ * <p>最佳阵容：击球员优先取打席达标者（{@code ceil(场次 × 1.3)}），投手优先取投球局数达标者
+ * （{@code 场次 × 1 局}）；无人达标时回落榜首并标记 {@code qualified=false}。
+ * <p>个人奖项：MVP（整体 OPS 达标的榜首）、最佳投手（同 P 位逻辑）、金手套（按位置守备榜，
+ * 门槛 {@code 场次 × 3 局 × 3 出局}，老赛事无逐位置数据时回落球员级守备榜）、银棒奖
+ * （各守位整体 OPS 达标榜首，不含投手、含 DH）。
+ * <p>持久化：仅保存人工调整行（最佳阵容 {@code bs_event_best_lineup_slot}、个人奖项
+ * {@code bs_event_award}）；无行=系统推荐。
+ */
+@Service
+@RequiredArgsConstructor
+public class EventHonorsService {
+    private static final int CANDIDATE_LIMIT = 30;
+    private static final int POOL_LIMIT = 500;
+    private static final String STATUS_ENDED = "ended";
+    private static final String MODE_SOFTBALL = "SOFTBALL";
+    private static final String POSITION_PITCHER = "P";
+    private static final String POSITION_CATCHER = "C";
+    private static final String POSITION_XF = "XF";
+    static final String AWARD_MVP = "MVP";
+    static final String AWARD_BEST_PITCHER = "BEST_PITCHER";
+    static final String AWARD_GOLD_GLOVE = "GOLD_GLOVE";
+    static final String AWARD_SILVER_SLUGGER = "SILVER_SLUGGER";
+    private static final Set<String> AWARD_TYPES = Set.of(
+            AWARD_MVP, AWARD_BEST_PITCHER, AWARD_GOLD_GLOVE, AWARD_SILVER_SLUGGER);
+    private static final List<String> BASEBALL_POSITIONS = List.of(
+            "C", "P", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH");
+    private static final List<String> SOFTBALL_POSITIONS = List.of(
+            "C", "P", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "XF", "DH");
+    private static final List<String> BASEBALL_FIELDING_POSITIONS = List.of(
+            "C", "P", "1B", "2B", "3B", "SS", "LF", "CF", "RF");
+    private static final List<String> SOFTBALL_FIELDING_POSITIONS = List.of(
+            "C", "P", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "XF");
+    private static final List<String> BASEBALL_SILVER_POSITIONS = List.of(
+            "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH");
+    private static final List<String> SOFTBALL_SILVER_POSITIONS = List.of(
+            "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "XF", "DH");
+    /** 位置资格来源允许的守位码（XF1/XF2 由服务层归一为 XF；PH/PR/EP/OF/IF 等忽略）。 */
+    private static final Set<String> ELIGIBLE_POSITION_CODES = Set.of(
+            "C", "P", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "XF", "DH");
+
+    private final EventRepository eventRepository;
+    private final EventBestLineupSlotRepository slotRepository;
+    private final EventAwardRepository awardRepository;
+    private final StatsLeadersMapper statsLeadersMapper;
+    private final GamePlayerStatRepository gamePlayerStatRepository;
+    private final TeamRepository teamRepository;
+    private final PlayerRepository playerRepository;
+    private final ResourceGuard resourceGuard;
+    private final TenantQueryPolicyService tenantQueryPolicyService;
+
+    /** 读取赛事荣誉：系统推荐的最佳阵容与个人奖项叠加人工调整。 */
+    public EventHonorsDto get(Long eventId) {
+        return this.render(this.buildContext(this.requireEndedEvent(eventId, false)));
+    }
+
+    /** 保存人工调整（按类别全量替换，null=恢复推荐），返回与 get 相同结构的视图。 */
+    @Transactional(rollbackFor = Exception.class)
+    public EventHonorsDto save(Long eventId, EventHonorsSaveRequest request) {
+        Event event = this.requireEndedEvent(eventId, true);
+        HonorsContext context = this.buildContext(event);
+        SavePlan plan = this.normalizeSave(request, context);
+        this.validateParticipants(context, plan);
+        if (plan.lineup() != null) {
+            this.applyLineup(event, context, plan.lineup());
+        }
+        if (plan.awards() != null) {
+            this.applyAwards(event, context, plan.awards());
+        }
+        HonorsContext refreshed = context.withRows(this.slotRepository.findByEventId(eventId),
+                this.awardRepository.findByEventId(eventId));
+        return this.render(refreshed);
+    }
+
+    /** 存在/软删/租户/写守卫/已结束 五项校验（写路径对赛事行加悲观锁串行化）。 */
+    private Event requireEndedEvent(Long eventId, boolean forUpdate) {
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        Event event = eventId == null ? null
+                : (forUpdate ? this.eventRepository.findByIdForUpdate(eventId)
+                        : this.eventRepository.findById(eventId)).orElse(null);
+        if (event == null || event.getDeletedAt() != null) {
+            throw new BusinessException(404, "赛事不存在");
+        }
+        if (!this.tenantQueryPolicyService.isGlobalQueryMode()
+                && !Objects.equals(event.getTenantId(), Long.valueOf(tid))) {
+            throw new BusinessException(403, "无权管理该赛事");
+        }
+        this.resourceGuard.assertCanManageEvent(eventId);
+        if (!STATUS_ENDED.equals(event.getStatus())) {
+            throw new BusinessException(400, "赛事结束后才能评选赛事荣誉");
+        }
+        return event;
+    }
+
+    /** 汇总评选上下文：门槛、整体池、位置资格、归属队、人工行与出场池（一次查询供校验与渲染复用）。 */
+    private HonorsContext buildContext(Event event) {
+        String gameMode = normalizeGameMode(event.getGameMode());
+        Long tenantId = event.getTenantId();
+        int maxGames = this.statsLeadersMapper.selectMaxTeamScheduledGames(
+                tenantId, event.getId(), null, null, gameMode);
+        int minPa = LeaderQualification.minPlateAppearances(maxGames);
+        int minIp = LeaderQualification.minInningsPitched(maxGames);
+        List<BattingLeaderDTO> battingPool = this.battingRows(tenantId, event.getId(), gameMode,
+                StatsLeadersOrderBy.batting("ops", "desc"), POOL_LIMIT);
+        List<PitchingLeaderDTO> pitchingPool = this.pitchingRows(tenantId, event.getId(), gameMode,
+                StatsLeadersOrderBy.pitching("era", "asc"), POOL_LIMIT);
+        List<FieldingLeaderDTO> fieldingPool = this.fieldingRows(tenantId, event.getId(), null, gameMode,
+                StatsLeadersOrderBy.fielding("inn", "desc"), POOL_LIMIT);
+        Map<Long, Long> teamByPlayer = this.attributionByPlayer(event.getId());
+        List<EventBestLineupSlot> lineupRows = this.slotRepository.findByEventId(event.getId());
+        List<EventAward> awardRows = this.awardRepository.findByEventId(event.getId());
+        Map<Long, Team> teams = this.loadTeams(this.collectTeamIds(
+                battingPool, pitchingPool, fieldingPool, teamByPlayer, lineupRows, awardRows));
+        return new HonorsContext(event, gameMode, this.positionsFor(gameMode), maxGames, minPa, minIp,
+                Math.max(maxGames, 0) * 9, battingPool, pitchingPool, fieldingPool,
+                this.loadPositionEligibility(event.getId()), teamByPlayer, teams, this.numberIndex(battingPool, pitchingPool),
+                lineupRows, awardRows, this.collectParticipantIds(battingPool, pitchingPool, fieldingPool));
+    }
+
+    /** 组装最终视图：最佳阵容按固定位置顺序，个人奖项固定为 MVP/最佳投手/金手套/银棒奖。 */
+    private EventHonorsDto render(HonorsContext context) {
+        Map<String, EventBestLineupSlot> lineupByPosition = this.indexLineup(context.lineupRows());
+        Map<String, EventAward> awardByKey = this.indexAwards(context.awardRows());
+        List<EventHonorsSlotDto> slots = new ArrayList<>(context.positions().size());
+        for (String position : context.positions()) {
+            slots.add(this.buildSlot(context, position, lineupByPosition.get(position)));
+        }
+        Event event = context.event();
+        return new EventHonorsDto(event.getId(), event.getName(), context.gameMode(), event.getStatus(),
+                Integer.valueOf(context.maxGames()), Integer.valueOf(context.minPa()),
+                Integer.valueOf(context.minIp()), Integer.valueOf(context.goldGloveMinOuts()),
+                slots, this.buildAwards(context, awardByKey), this.toParticipants(context));
+    }
+
+    /** 单个最佳阵容位置：P 用整体投球榜，其余位置用整体打击榜按位置资格过滤。 */
+    private EventHonorsSlotDto buildSlot(HonorsContext context, String position, EventBestLineupSlot manualRow) {
+        boolean pitcher = POSITION_PITCHER.equals(position);
+        SlotView view = pitcher ? this.pitcherView(context) : this.battingView(context, position);
+        EventHonorsPlayerDto selected = view.recommended();
+        boolean manual = manualRow != null;
+        if (manual) {
+            selected = this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
+                    view.candidates(), pitcher);
+        }
+        return new EventHonorsSlotDto(position, view.recommended(), selected, Boolean.valueOf(manual),
+                qualifiedFlag(view.recommended()), view.candidates());
+    }
+
+    /** 击球员位置候选：整体榜按位置资格过滤后保留 OPS 降序前 30；推荐优先打席达标。 */
+    private SlotView battingView(HonorsContext context, String position) {
+        List<BattingLeaderDTO> eligible = new ArrayList<>();
+        List<EventHonorsPlayerDto> candidates = new ArrayList<>();
+        for (BattingLeaderDTO row : context.battingPool()) {
+            if (!this.eligibleFor(context, row.getPlayerId(), position)) {
+                continue;
+            }
+            eligible.add(row);
+            if (candidates.size() < CANDIDATE_LIMIT) {
+                candidates.add(this.toBattingPlayer(row, context));
+            }
+        }
+        Pick<BattingLeaderDTO> pick = chooseBatting(eligible, context.minPa());
+        EventHonorsPlayerDto recommended = pick == null ? null
+                : this.toBattingPlayer(pick.row(), context, pick.qualified());
+        return new SlotView(recommended, candidates);
+    }
+
+    /** 投手候选与推荐：整体投球榜（ERA 升序）前 30；推荐优先投球局数达标。 */
+    private SlotView pitcherView(HonorsContext context) {
+        List<PitchingLeaderDTO> rows = context.pitchingPool();
+        List<EventHonorsPlayerDto> candidates = new ArrayList<>();
+        for (int i = 0; i < rows.size() && i < CANDIDATE_LIMIT; i++) {
+            candidates.add(this.toPitchingPlayer(rows.get(i), context));
+        }
+        Pick<PitchingLeaderDTO> pick = choosePitching(rows, context.minIp());
+        EventHonorsPlayerDto recommended = pick == null ? null
+                : this.toPitchingPlayer(pick.row(), context, pick.qualified());
+        return new SlotView(recommended, candidates);
+    }
+
+    /** 四项个人奖项：MVP、最佳投手、金手套各守位、银棒奖各守位。 */
+    private List<EventHonorsAwardDto> buildAwards(HonorsContext context, Map<String, EventAward> manualByKey) {
+        List<EventHonorsAwardDto> awards = new ArrayList<>();
+        awards.add(this.toAwardDto(AWARD_MVP, "", this.mvpView(context),
+                manualByKey.get(awardKey(AWARD_MVP, "")), context, false));
+        awards.add(this.toAwardDto(AWARD_BEST_PITCHER, "", this.pitcherView(context),
+                manualByKey.get(awardKey(AWARD_BEST_PITCHER, "")), context, true));
+        for (String position : this.goldGlovePositions(context.gameMode())) {
+            awards.add(this.toAwardDto(AWARD_GOLD_GLOVE, position, this.goldGloveView(context, position),
+                    manualByKey.get(awardKey(AWARD_GOLD_GLOVE, position)), context, false));
+        }
+        for (String position : this.silverSluggerPositions(context.gameMode())) {
+            awards.add(this.toAwardDto(AWARD_SILVER_SLUGGER, position, this.battingView(context, position),
+                    manualByKey.get(awardKey(AWARD_SILVER_SLUGGER, position)), context, false));
+        }
+        return awards;
+    }
+
+    /** 奖项视图：人工行存在时覆盖 selected（球队归属优先取保存快照）。 */
+    private EventHonorsAwardDto toAwardDto(String awardType, String position, SlotView view,
+            EventAward manualRow, HonorsContext context, boolean preferPitching) {
+        EventHonorsPlayerDto selected = view.recommended();
+        boolean manual = manualRow != null;
+        if (manual) {
+            selected = this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
+                    view.candidates(), preferPitching);
+        }
+        return new EventHonorsAwardDto(awardType, position, view.recommended(), selected,
+                Boolean.valueOf(manual), qualifiedFlag(view.recommended()), view.candidates());
+    }
+
+    /** MVP 候选=整体打击榜前 30；推荐=整体 OPS 降序第一个打席达标者，无人达标回落榜首。 */
+    private SlotView mvpView(HonorsContext context) {
+        List<EventHonorsPlayerDto> candidates = new ArrayList<>();
+        List<BattingLeaderDTO> pool = context.battingPool();
+        for (int i = 0; i < pool.size() && i < CANDIDATE_LIMIT; i++) {
+            candidates.add(this.toBattingPlayer(pool.get(i), context));
+        }
+        Pick<BattingLeaderDTO> pick = chooseBatting(pool, context.minPa());
+        EventHonorsPlayerDto recommended = pick == null ? null
+                : this.toBattingPlayer(pick.row(), context, pick.qualified());
+        return new SlotView(recommended, candidates);
+    }
+
+    /** 金手套：按位置守备榜（守备率降序），门槛=场次×3局×3出局；无逐位置数据时回落球员级守备榜。 */
+    private SlotView goldGloveView(HonorsContext context, String position) {
+        List<FieldingCandidate> rows = this.goldGloveCandidates(context, position);
+        List<EventHonorsPlayerDto> candidates = new ArrayList<>();
+        for (int i = 0; i < rows.size() && i < CANDIDATE_LIMIT; i++) {
+            candidates.add(this.toFieldingPlayer(rows.get(i), context,
+                    rows.get(i).outs() >= context.goldGloveMinOuts()));
+        }
+        Pick<FieldingCandidate> pick = chooseFielding(rows, context.goldGloveMinOuts());
+        EventHonorsPlayerDto recommended = pick == null ? null
+                : this.toFieldingPlayer(pick.row(), context, pick.qualified());
+        return new SlotView(recommended, candidates);
+    }
+
+    /** 金手套候选来源：逐位置守备统计（XF 合并 XF/XF1/XF2），为空时回落球员级守备榜。 */
+    private List<FieldingCandidate> goldGloveCandidates(HonorsContext context, String position) {
+        List<FieldingCandidate> rows = POSITION_XF.equals(position)
+                ? this.xfFieldingRows(context) : this.positionFieldingRows(context, position);
+        return rows.isEmpty() ? this.playerFieldingRows(context, position) : rows;
+    }
+
+    /** 单守位逐位置守备榜（守备率降序、最多 30 人）。 */
+    private List<FieldingCandidate> positionFieldingRows(HonorsContext context, String positionCode) {
+        List<FieldingCandidate> rows = new ArrayList<>();
+        for (Map<String, Object> row : this.queryPositionFielding(context, positionCode)) {
+            FieldingCandidate candidate = this.toFieldingCandidate(row);
+            if (candidate.playerId() != null) {
+                rows.add(candidate);
+            }
+        }
+        return rows;
+    }
+
+    /** 垒球 XF：分别查询 XF/XF1/XF2 后按球员合并求和（守备率按合计 PO/A/E 重算）。 */
+    private List<FieldingCandidate> xfFieldingRows(HonorsContext context) {
+        Map<Long, FieldingCandidate> merged = new LinkedHashMap<>();
+        for (String code : List.of(POSITION_XF, "XF1", "XF2")) {
+            for (Map<String, Object> row : this.queryPositionFielding(context, code)) {
+                FieldingCandidate candidate = this.toFieldingCandidate(row);
+                if (candidate.playerId() != null) {
+                    merged.merge(candidate.playerId(), candidate, FieldingCandidate::merge);
+                }
+            }
+        }
+        List<FieldingCandidate> rows = new ArrayList<>(merged.values());
+        rows.sort(Comparator.<FieldingCandidate>comparingDouble(FieldingCandidate::tcPct).reversed()
+                .thenComparing(Comparator.<FieldingCandidate>comparingInt(FieldingCandidate::gp).reversed())
+                .thenComparing(FieldingCandidate::playerId));
+        return rows.size() > CANDIDATE_LIMIT ? new ArrayList<>(rows.subList(0, CANDIDATE_LIMIT)) : rows;
+    }
+
+    /** 老赛事回落：球员级守备榜按位置筛选（按 inn 换算局数门槛、tcPct 降序）。 */
+    private List<FieldingCandidate> playerFieldingRows(HonorsContext context, String positionCode) {
+        List<FieldingLeaderDTO> rows = this.statsLeadersMapper.selectFieldingLeadersPage(
+                context.event().getTenantId(), context.event().getId(), null, null, null, null,
+                positionCode, null, null, null, context.gameMode(),
+                StatsLeadersOrderBy.fielding("tcPct", "desc"), CANDIDATE_LIMIT, 0L);
+        List<FieldingCandidate> out = new ArrayList<>();
+        for (FieldingLeaderDTO row : rows) {
+            if (row.getPlayerId() != null) {
+                out.add(FieldingCandidate.from(row));
+            }
+        }
+        return out;
+    }
+
+    private List<Map<String, Object>> queryPositionFielding(HonorsContext context, String positionCode) {
+        return this.statsLeadersMapper.selectFieldingPositionLeadersPage(context.event().getTenantId(),
+                context.event().getId(), null, null, null, null, positionCode, null, context.gameMode(),
+                Integer.valueOf(0), StatsLeadersOrderBy.fieldingPositions("tcPct", "desc"),
+                CANDIDATE_LIMIT, 0L);
+    }
+
+    /** 人工球员解析：候选 → 整体出场池 → 球员档案兜底；球队归属优先取人工行保存快照。 */
+    private EventHonorsPlayerDto resolveManual(HonorsContext context, Long playerId, Long manualTeamId,
+            List<EventHonorsPlayerDto> candidates, boolean preferPitching) {
+        EventHonorsPlayerDto base = findCandidate(candidates, playerId);
+        if (base == null) {
+            base = this.poolPlayer(context, playerId, preferPitching);
+        }
+        Long teamId = this.resolveManualTeamId(context, playerId, manualTeamId);
+        String teamName = this.resolveTeamName(teamId, base == null ? null : base.teamName(), context);
+        if (base == null) {
+            Player player = this.playerRepository.findById(playerId).orElse(null);
+            return new EventHonorsPlayerDto(playerId, player == null ? null : player.getName(),
+                    player == null ? null : player.getNumber(), teamId, teamName, null, null, null);
+        }
+        return new EventHonorsPlayerDto(base.playerId(), base.playerName(), base.number(), teamId,
+                teamName, base.score(), base.qualified(), base.stats());
+    }
+
+    /** 出场池取球员：优先指定口径（投手位优先投球数据），其次另一口径，最后球员级守备数据。 */
+    private EventHonorsPlayerDto poolPlayer(HonorsContext context, Long playerId, boolean preferPitching) {
+        EventHonorsPlayerDto pitching = this.pitchingPoolPlayer(context, playerId);
+        EventHonorsPlayerDto batting = this.battingPoolPlayer(context, playerId);
+        EventHonorsPlayerDto chosen = preferPitching
+                ? (pitching != null ? pitching : batting) : (batting != null ? batting : pitching);
+        return chosen != null ? chosen : this.fieldingPoolPlayer(context, playerId);
+    }
+
+    private EventHonorsPlayerDto battingPoolPlayer(HonorsContext context, Long playerId) {
+        for (BattingLeaderDTO row : context.battingPool()) {
+            if (Objects.equals(row.getPlayerId(), playerId)) {
+                return this.toBattingPlayer(row, context);
+            }
+        }
+        return null;
+    }
+
+    private EventHonorsPlayerDto pitchingPoolPlayer(HonorsContext context, Long playerId) {
+        for (PitchingLeaderDTO row : context.pitchingPool()) {
+            if (Objects.equals(row.getPlayerId(), playerId)) {
+                return this.toPitchingPlayer(row, context);
+            }
+        }
+        return null;
+    }
+
+    private EventHonorsPlayerDto fieldingPoolPlayer(HonorsContext context, Long playerId) {
+        for (FieldingLeaderDTO row : context.fieldingPool()) {
+            if (Objects.equals(row.getPlayerId(), playerId)) {
+                FieldingCandidate candidate = FieldingCandidate.from(row);
+                return this.toFieldingPlayer(candidate, context,
+                        candidate.outs() >= context.goldGloveMinOuts());
+            }
+        }
+        return null;
+    }
+
+    /** 人工球员球队归属优先级：保存快照 → 赛事出场队 → 球员当前所属队。 */
+    private Long resolveManualTeamId(HonorsContext context, Long playerId, Long manualTeamId) {
+        if (manualTeamId != null) {
+            return manualTeamId;
+        }
+        Long attribution = context.teamByPlayer().get(playerId);
+        if (attribution != null) {
+            return attribution;
+        }
+        Player player = this.playerRepository.findById(playerId).orElse(null);
+        return player == null ? null : player.getTeamId();
+    }
+
+    /** 保存时快照球队（无既有同球员行时使用）：赛事出场队优先，其次球员当前所属队。 */
+    private Long resolveSnapshotTeam(HonorsContext context, Long playerId) {
+        Long attribution = context.teamByPlayer().get(playerId);
+        if (attribution != null) {
+            return attribution;
+        }
+        Player player = this.playerRepository.findById(playerId).orElse(null);
+        return player == null ? null : player.getTeamId();
+    }
+
+    /** 出场球员池：打击/投球/守备三榜按球员去重，携带各自关键数据分组。 */
+    private List<EventHonorsPlayerDto> toParticipants(HonorsContext context) {
+        Map<Long, ParticipantBuilder> builders = new LinkedHashMap<>();
+        for (BattingLeaderDTO row : context.battingPool()) {
+            ParticipantBuilder builder = this.participant(builders, context, row.getPlayerId(),
+                    row.getPlayerName(), row.getNumber(), row.getTeamId(), row.getTeamName());
+            if (builder != null) {
+                builder.batting = this.battingStats(row);
+            }
+        }
+        for (PitchingLeaderDTO row : context.pitchingPool()) {
+            ParticipantBuilder builder = this.participant(builders, context, row.getPlayerId(),
+                    row.getPlayerName(), row.getNumber(), row.getTeamId(), row.getTeamName());
+            if (builder != null) {
+                builder.pitching = this.pitchingStats(row);
+            }
+        }
+        for (FieldingLeaderDTO row : context.fieldingPool()) {
+            ParticipantBuilder builder = this.participant(builders, context, row.getPlayerId(),
+                    row.getPlayerName(), row.getNumber(), row.getTeamId(), row.getTeamName());
+            if (builder != null) {
+                builder.fielding = this.fieldingStats(row);
+            }
+        }
+        return builders.values().stream().map(ParticipantBuilder::toDto).toList();
+    }
+
+    private ParticipantBuilder participant(Map<Long, ParticipantBuilder> builders, HonorsContext context,
+            Long playerId, String playerName, String number, Long fallbackTeamId, String fallbackTeamName) {
+        if (playerId == null) {
+            return null;
+        }
+        return builders.computeIfAbsent(playerId, id -> {
+            Long teamId = this.resolveTeamId(id, fallbackTeamId, context);
+            return new ParticipantBuilder(id, playerName, number, teamId,
+                    this.resolveTeamName(teamId, fallbackTeamName, context));
+        });
+    }
+
+    /** 击球员 DTO：score=OPS（3 位小数），stats 含打击关键数据。 */
+    private EventHonorsPlayerDto toBattingPlayer(BattingLeaderDTO row, HonorsContext context) {
+        return this.toBattingPlayer(row, context, intValue(row.getPa()) >= context.minPa());
+    }
+
+    private EventHonorsPlayerDto toBattingPlayer(BattingLeaderDTO row, HonorsContext context, boolean qualified) {
+        Long teamId = this.resolveTeamId(row.getPlayerId(), row.getTeamId(), context);
+        Map<String, Object> stats = this.battingStats(row);
+        double ops = doubleValue(row.getObp()) + doubleValue(row.getSlg());
+        return new EventHonorsPlayerDto(row.getPlayerId(), row.getPlayerName(), row.getNumber(), teamId,
+                this.resolveTeamName(teamId, row.getTeamName(), context), Double.valueOf(round(ops, 3)),
+                Boolean.valueOf(qualified), stats);
+    }
+
+    /** 投手 DTO：score=ERA（2 位小数），stats 含投球关键数据（ip 为 12.2 形式数字）。 */
+    private EventHonorsPlayerDto toPitchingPlayer(PitchingLeaderDTO row, HonorsContext context) {
+        return this.toPitchingPlayer(row, context, pitchQualified(row, context));
+    }
+
+    private EventHonorsPlayerDto toPitchingPlayer(PitchingLeaderDTO row, HonorsContext context,
+            boolean qualified) {
+        Long teamId = this.resolveTeamId(row.getPlayerId(), row.getTeamId(), context);
+        return new EventHonorsPlayerDto(row.getPlayerId(), row.getPlayerName(), row.getNumber(), teamId,
+                this.resolveTeamName(teamId, row.getTeamName(), context),
+                Double.valueOf(round(doubleValue(row.getEra()), 2)), Boolean.valueOf(qualified),
+                this.pitchingStats(row));
+    }
+
+    /** 守备 DTO：score=守备率（百分数，1 位小数），stats 含守备关键数据与换算局数。 */
+    private EventHonorsPlayerDto toFieldingPlayer(FieldingCandidate candidate, HonorsContext context,
+            boolean qualified) {
+        Long teamId = this.resolveTeamId(candidate.playerId(), candidate.teamId(), context);
+        String number = candidate.number() != null ? candidate.number()
+                : context.numberByPlayer().get(candidate.playerId());
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("gp", Integer.valueOf(candidate.gp()));
+        stats.put("gs", Integer.valueOf(candidate.gs()));
+        stats.put("inn", Double.valueOf(StatsFormatUtil.baseballOutsToIp(candidate.outs())));
+        stats.put("po", Integer.valueOf(candidate.po()));
+        stats.put("a", Integer.valueOf(candidate.a()));
+        stats.put("e", Integer.valueOf(candidate.e()));
+        stats.put("dp", Integer.valueOf(candidate.dp()));
+        stats.put("pb", Integer.valueOf(candidate.pb()));
+        stats.put("catcherCs", Integer.valueOf(candidate.catcherCs()));
+        stats.put("tcPct", StatsFormatUtil.fmtPct(Double.valueOf(candidate.tcPct())));
+        return new EventHonorsPlayerDto(candidate.playerId(), candidate.playerName(), number, teamId,
+                this.resolveTeamName(teamId, candidate.teamName(), context),
+                Double.valueOf(round(candidate.tcPct(), 1)), Boolean.valueOf(qualified), stats);
+    }
+
+    private Map<String, Object> battingStats(BattingLeaderDTO row) {
+        double obp = doubleValue(row.getObp());
+        double slg = doubleValue(row.getSlg());
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("gp", Integer.valueOf(intValue(row.getGp())));
+        stats.put("pa", Integer.valueOf(intValue(row.getPa())));
+        stats.put("ab", Integer.valueOf(intValue(row.getAb())));
+        stats.put("h", Integer.valueOf(intValue(row.getH())));
+        stats.put("hr", Integer.valueOf(intValue(row.getHr())));
+        stats.put("rbi", Integer.valueOf(intValue(row.getRbi())));
+        stats.put("sb", Integer.valueOf(intValue(row.getSb())));
+        stats.put("avg", StatsFormatUtil.fmtAvg(doubleValue(row.getAvg())));
+        stats.put("obp", StatsFormatUtil.fmtAvg(obp));
+        stats.put("slg", StatsFormatUtil.fmtAvg(slg));
+        stats.put("ops", StatsFormatUtil.fmtDecimal(obp + slg, 3));
+        return stats;
+    }
+
+    private Map<String, Object> pitchingStats(PitchingLeaderDTO row) {
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("gp", Integer.valueOf(intValue(row.getGp())));
+        stats.put("gs", Integer.valueOf(intValue(row.getGs())));
+        stats.put("w", Integer.valueOf(intValue(row.getW())));
+        stats.put("l", Integer.valueOf(intValue(row.getL())));
+        stats.put("sv", Integer.valueOf(intValue(row.getSv())));
+        stats.put("hld", Integer.valueOf(intValue(row.getHld())));
+        stats.put("ip", Double.valueOf(doubleValue(row.getIp())));
+        stats.put("era", StatsFormatUtil.fmtDecimal(doubleValue(row.getEra()), 2));
+        stats.put("whip", StatsFormatUtil.fmtDecimal(doubleValue(row.getWhip()), 2));
+        stats.put("so", Integer.valueOf(intValue(row.getPitchSo())));
+        return stats;
+    }
+
+    private Map<String, Object> fieldingStats(FieldingLeaderDTO row) {
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("gp", Integer.valueOf(intValue(row.getGp())));
+        stats.put("gs", Integer.valueOf(intValue(row.getGs())));
+        stats.put("inn", Double.valueOf(doubleValue(row.getInn())));
+        stats.put("po", Integer.valueOf(intValue(row.getPo())));
+        stats.put("a", Integer.valueOf(intValue(row.getA())));
+        stats.put("e", Integer.valueOf(intValue(row.getE())));
+        stats.put("dp", Integer.valueOf(intValue(row.getDp())));
+        stats.put("pb", Integer.valueOf(intValue(row.getPb())));
+        stats.put("catcherCs", Integer.valueOf(intValue(row.getCatcherCs())));
+        stats.put("tcPct", StatsFormatUtil.fmtPct(row.getTcPct()));
+        return stats;
+    }
+
+    private EventHonorsPlayerDto findCandidate(List<EventHonorsPlayerDto> candidates, Long playerId) {
+        for (EventHonorsPlayerDto candidate : candidates) {
+            if (Objects.equals(candidate.playerId(), playerId)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /** 击球员推荐：按传入顺序取第一个打席数达标者；无人达标取第一名并标记未达标。 */
+    static Pick<BattingLeaderDTO> chooseBatting(List<BattingLeaderDTO> rows, int minPa) {
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        for (BattingLeaderDTO row : rows) {
+            if (intValue(row.getPa()) >= minPa) {
+                return new Pick<>(row, true);
+            }
+        }
+        return new Pick<>(rows.get(0), false);
+    }
+
+    /** 投手推荐：按传入顺序取第一个投球局数达标者（棒球局数换算出局数）；无人达标取第一名。 */
+    static Pick<PitchingLeaderDTO> choosePitching(List<PitchingLeaderDTO> rows, int minIp) {
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        int thresholdOuts = minIp * 3;
+        for (PitchingLeaderDTO row : rows) {
+            if (StatsFormatUtil.baseballIpToOuts(doubleValue(row.getIp())) >= thresholdOuts) {
+                return new Pick<>(row, true);
+            }
+        }
+        return new Pick<>(rows.get(0), false);
+    }
+
+    /** 金手套推荐：按传入顺序取第一个守备出局数达标者；无人达标取第一名并标记未达标。 */
+    static Pick<FieldingCandidate> chooseFielding(List<FieldingCandidate> rows, int minOuts) {
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        for (FieldingCandidate row : rows) {
+            if (row.outs() >= minOuts) {
+                return new Pick<>(row, true);
+            }
+        }
+        return new Pick<>(rows.get(0), false);
+    }
+
+    private boolean eligibleFor(HonorsContext context, Long playerId, String position) {
+        if (playerId == null) {
+            return false;
+        }
+        Set<String> positions = context.positionsByPlayer().get(playerId);
+        return positions != null && positions.contains(position);
+    }
+
+    private List<BattingLeaderDTO> battingRows(Long tenantId, Long eventId, String gameMode,
+            String orderBy, int limit) {
+        return this.statsLeadersMapper.selectBattingLeadersPage(tenantId, eventId, null, null, null, null,
+                null, null, null, null, gameMode, Boolean.FALSE, orderBy, limit, 0L);
+    }
+
+    private List<PitchingLeaderDTO> pitchingRows(Long tenantId, Long eventId, String gameMode,
+            String orderBy, int limit) {
+        return this.statsLeadersMapper.selectPitchingLeadersPage(tenantId, eventId, null, null, null, null,
+                null, null, null, null, gameMode, Boolean.FALSE, orderBy, limit, 0L);
+    }
+
+    private List<FieldingLeaderDTO> fieldingRows(Long tenantId, Long eventId, String positionCode,
+            String gameMode, String orderBy, int limit) {
+        return this.statsLeadersMapper.selectFieldingLeadersPage(tenantId, eventId, null, null, null, null,
+                positionCode, null, null, null, gameMode, orderBy, limit, 0L);
+    }
+
+    /** 本赛事「球员×守位」资格集（位置只决定候选资格，不参与统计口径）。 */
+    private Map<Long, Set<String>> loadPositionEligibility(Long eventId) {
+        Map<Long, Set<String>> eligibility = new HashMap<>();
+        for (Object[] row : this.gamePlayerStatRepository.selectEventPlayerPositions(eventId)) {
+            if (row == null || row.length < 2 || row[0] == null || row[1] == null) {
+                continue;
+            }
+            Long playerId = Long.valueOf(((Number) row[0]).longValue());
+            String position = normalizeEligiblePosition(String.valueOf(row[1]));
+            if (position != null) {
+                eligibility.computeIfAbsent(playerId, id -> new HashSet<>()).add(position);
+            }
+        }
+        return eligibility;
+    }
+
+    /** 守位码归一：去空格转大写，XF1/XF2 归为 XF，非守位码返回 null。 */
+    static String normalizeEligiblePosition(String raw) {
+        String value = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+        if ("XF1".equals(value) || "XF2".equals(value)) {
+            return POSITION_XF;
+        }
+        return ELIGIBLE_POSITION_CODES.contains(value) ? value : null;
+    }
+
+    /** 本赛事「球员×球队」场次最多的球队（并列取 teamId 小者）。 */
+    private Map<Long, Long> attributionByPlayer(Long eventId) {
+        Map<Long, Long> bestTeam = new HashMap<>();
+        Map<Long, Long> bestGames = new HashMap<>();
+        for (Object[] row : this.gamePlayerStatRepository.countEventPlayerTeamGames(eventId)) {
+            if (row == null || row.length < 3 || row[0] == null || row[1] == null || row[2] == null) {
+                continue;
+            }
+            Long playerId = Long.valueOf(((Number) row[0]).longValue());
+            Long teamId = Long.valueOf(((Number) row[1]).longValue());
+            long games = ((Number) row[2]).longValue();
+            Long currentGames = bestGames.get(playerId);
+            boolean better = currentGames == null || games > currentGames.longValue()
+                    || (games == currentGames.longValue() && teamId.compareTo(bestTeam.get(playerId)) < 0);
+            if (better) {
+                bestTeam.put(playerId, teamId);
+                bestGames.put(playerId, Long.valueOf(games));
+            }
+        }
+        return bestTeam;
+    }
+
+    private Map<Long, String> numberIndex(List<BattingLeaderDTO> battingPool, List<PitchingLeaderDTO> pitchingPool) {
+        Map<Long, String> numbers = new HashMap<>();
+        for (BattingLeaderDTO row : battingPool) {
+            if (row.getPlayerId() != null && row.getNumber() != null) {
+                numbers.putIfAbsent(row.getPlayerId(), row.getNumber());
+            }
+        }
+        for (PitchingLeaderDTO row : pitchingPool) {
+            if (row.getPlayerId() != null && row.getNumber() != null) {
+                numbers.putIfAbsent(row.getPlayerId(), row.getNumber());
+            }
+        }
+        return numbers;
+    }
+
+    private Set<Long> collectTeamIds(List<BattingLeaderDTO> battingPool, List<PitchingLeaderDTO> pitchingPool,
+            List<FieldingLeaderDTO> fieldingPool, Map<Long, Long> teamByPlayer,
+            List<EventBestLineupSlot> lineupRows, List<EventAward> awardRows) {
+        Set<Long> ids = new LinkedHashSet<>(teamByPlayer.values());
+        for (BattingLeaderDTO row : battingPool) {
+            addIfNotNull(ids, row.getTeamId());
+        }
+        for (PitchingLeaderDTO row : pitchingPool) {
+            addIfNotNull(ids, row.getTeamId());
+        }
+        for (FieldingLeaderDTO row : fieldingPool) {
+            addIfNotNull(ids, row.getTeamId());
+        }
+        for (EventBestLineupSlot row : lineupRows) {
+            addIfNotNull(ids, row.getTeamId());
+        }
+        for (EventAward row : awardRows) {
+            addIfNotNull(ids, row.getTeamId());
+        }
+        return ids;
+    }
+
+    private Set<Long> collectParticipantIds(List<BattingLeaderDTO> battingPool,
+            List<PitchingLeaderDTO> pitchingPool, List<FieldingLeaderDTO> fieldingPool) {
+        Set<Long> ids = new HashSet<>();
+        for (BattingLeaderDTO row : battingPool) {
+            addIfNotNull(ids, row.getPlayerId());
+        }
+        for (PitchingLeaderDTO row : pitchingPool) {
+            addIfNotNull(ids, row.getPlayerId());
+        }
+        for (FieldingLeaderDTO row : fieldingPool) {
+            addIfNotNull(ids, row.getPlayerId());
+        }
+        return ids;
+    }
+
+    /** 球队名解析含已软删球队（findAllById 不过滤删除标记）。 */
+    private Map<Long, Team> loadTeams(Set<Long> teamIds) {
+        if (teamIds.isEmpty()) {
+            return Map.of();
+        }
+        return this.teamRepository.findAllById(teamIds).stream()
+                .collect(java.util.stream.Collectors.toMap(Team::getId, team -> team, (a, b) -> a));
+    }
+
+    private Long resolveTeamId(Long playerId, Long fallbackTeamId, HonorsContext context) {
+        Long teamId = context.teamByPlayer().get(playerId);
+        return teamId != null ? teamId : fallbackTeamId;
+    }
+
+    private String resolveTeamName(Long teamId, String fallbackName, HonorsContext context) {
+        Team team = teamId == null ? null : context.teams().get(teamId);
+        return team != null && team.getName() != null ? team.getName() : fallbackName;
+    }
+
+    private Map<String, EventBestLineupSlot> indexLineup(List<EventBestLineupSlot> rows) {
+        Map<String, EventBestLineupSlot> index = new HashMap<>();
+        for (EventBestLineupSlot row : rows) {
+            index.putIfAbsent(row.getPosition(), row);
+        }
+        return index;
+    }
+
+    private Map<String, EventAward> indexAwards(List<EventAward> rows) {
+        Map<String, EventAward> index = new HashMap<>();
+        for (EventAward row : rows) {
+            index.putIfAbsent(awardKey(row.getAwardType(), row.getPosition()), row);
+        }
+        return index;
+    }
+
+    /** 保存请求归一化：类别为 null 表示不修改该类，非 null 时按全量替换语义处理。 */
+    private SavePlan normalizeSave(EventHonorsSaveRequest request, HonorsContext context) {
+        List<NormalizedLineup> lineup = request == null || request.selections() == null ? null
+                : this.normalizeLineup(request.selections(), context.positions());
+        List<NormalizedAward> awards = request == null || request.awards() == null ? null
+                : this.normalizeAwards(request.awards(), context.gameMode());
+        return new SavePlan(lineup, awards);
+    }
+
+    /** 位置去空格转大写并校验合法/不重复；同一球员不得占据多个位置。 */
+    private List<NormalizedLineup> normalizeLineup(List<EventHonorsSaveRequest.Selection> items,
+            List<String> positions) {
+        List<NormalizedLineup> out = new ArrayList<>(items.size());
+        Set<String> seenPositions = new HashSet<>();
+        Set<Long> seenPlayers = new HashSet<>();
+        for (EventHonorsSaveRequest.Selection item : items) {
+            String display = item == null || item.position() == null ? "" : item.position().trim();
+            String position = display.toUpperCase(Locale.ROOT);
+            if (!positions.contains(position)) {
+                throw new BusinessException(400, "无效的位置：" + display);
+            }
+            if (!seenPositions.add(position)) {
+                throw new BusinessException(400, "位置重复：" + position);
+            }
+            Long playerId = item.playerId();
+            if (playerId != null && !seenPlayers.add(playerId)) {
+                throw new BusinessException(400, "同一球员不能占据多个位置");
+            }
+            out.add(new NormalizedLineup(position, playerId));
+        }
+        return out;
+    }
+
+    /** 奖项类型与位置校验：MVP/最佳投手为空位；金手套/银棒奖按运动类型守位白名单。 */
+    private List<NormalizedAward> normalizeAwards(List<EventHonorsSaveRequest.AwardSelection> items,
+            String gameMode) {
+        List<NormalizedAward> out = new ArrayList<>(items.size());
+        Set<String> seen = new HashSet<>();
+        for (EventHonorsSaveRequest.AwardSelection item : items) {
+            String display = item == null || item.awardType() == null ? "" : item.awardType().trim();
+            String type = display.toUpperCase(Locale.ROOT);
+            if (!AWARD_TYPES.contains(type)) {
+                throw new BusinessException(400, "无效的奖项类型：" + display);
+            }
+            String position = this.normalizeAwardPosition(type, item == null ? null : item.position(), gameMode);
+            if (!seen.add(awardKey(type, position))) {
+                throw new BusinessException(400, "奖项重复：" + type + (position.isEmpty() ? "" : " " + position));
+            }
+            out.add(new NormalizedAward(type, position, item.playerId()));
+        }
+        return out;
+    }
+
+    private String normalizeAwardPosition(String type, String raw, String gameMode) {
+        String position = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+        if (AWARD_MVP.equals(type) || AWARD_BEST_PITCHER.equals(type)) {
+            if (!position.isEmpty()) {
+                throw new BusinessException(400, "该奖项无需指定位置：" + position);
+            }
+            return "";
+        }
+        List<String> allowed = AWARD_GOLD_GLOVE.equals(type)
+                ? this.goldGlovePositions(gameMode) : this.silverSluggerPositions(gameMode);
+        if (!allowed.contains(position)) {
+            throw new BusinessException(400, "无效的奖项位置：" + position);
+        }
+        return position;
+    }
+
+    /** 非空选择须为本赛事出场球员；已软删球员的既有手工行（同键同人）放行以保留快照。 */
+    private void validateParticipants(HonorsContext context, SavePlan plan) {
+        if (plan.lineup() != null) {
+            for (NormalizedLineup item : plan.lineup()) {
+                this.validatePlayer(context, item.playerId(), item.position(), null);
+            }
+        }
+        if (plan.awards() != null) {
+            for (NormalizedAward item : plan.awards()) {
+                this.validatePlayer(context, item.playerId(), null, awardKey(item.awardType(), item.position()));
+            }
+        }
+    }
+
+    private void validatePlayer(HonorsContext context, Long playerId, String lineupPosition, String awardKey) {
+        if (playerId == null || context.participantIds().contains(playerId)) {
+            return;
+        }
+        boolean kept = lineupPosition != null
+                ? this.hasExistingLineupRow(context, lineupPosition, playerId)
+                : this.hasExistingAwardRow(context, awardKey, playerId);
+        if (!kept) {
+            throw new BusinessException(400, "该球员未在本赛事出场");
+        }
+    }
+
+    private boolean hasExistingLineupRow(HonorsContext context, String position, Long playerId) {
+        for (EventBestLineupSlot row : context.lineupRows()) {
+            if (position.equals(row.getPosition()) && playerId.equals(row.getPlayerId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasExistingAwardRow(HonorsContext context, String key, Long playerId) {
+        for (EventAward row : context.awardRows()) {
+            if (key.equals(awardKey(row.getAwardType(), row.getPosition())) && playerId.equals(row.getPlayerId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 最佳阵容全量替换：请求内 null 删除该位置，非空 upsert；请求未出现的位置清除既有行。 */
+    private void applyLineup(Event event, HonorsContext context, List<NormalizedLineup> selections) {
+        Map<String, EventBestLineupSlot> existing = this.indexLineup(context.lineupRows());
+        Set<String> requested = new HashSet<>();
+        for (NormalizedLineup item : selections) {
+            requested.add(item.position());
+            EventBestLineupSlot row = existing.get(item.position());
+            if (item.playerId() == null) {
+                if (row != null) {
+                    this.slotRepository.delete(row);
+                }
+                continue;
+            }
+            if (row == null) {
+                row = new EventBestLineupSlot();
+                row.setEventId(event.getId());
+                row.setPosition(item.position());
+            }
+            row.setTenantId(event.getTenantId());
+            Long keep = this.keepSnapshot(row, item.playerId());
+            Long teamId = keep != null ? keep : this.resolveSnapshotTeam(context, item.playerId());
+            row.setPlayerId(item.playerId());
+            row.setTeamId(teamId);
+            this.slotRepository.save(row);
+        }
+        for (EventBestLineupSlot row : context.lineupRows()) {
+            if (!requested.contains(row.getPosition())) {
+                this.slotRepository.delete(row);
+            }
+        }
+    }
+
+    /** 个人奖项全量替换：请求内 null 删除该奖项，非空 upsert；未出现奖项清除既有行。 */
+    private void applyAwards(Event event, HonorsContext context, List<NormalizedAward> selections) {
+        Map<String, EventAward> existing = this.indexAwards(context.awardRows());
+        Set<String> requested = new HashSet<>();
+        for (NormalizedAward item : selections) {
+            String key = awardKey(item.awardType(), item.position());
+            requested.add(key);
+            EventAward row = existing.get(key);
+            if (item.playerId() == null) {
+                if (row != null) {
+                    this.awardRepository.delete(row);
+                }
+                continue;
+            }
+            if (row == null) {
+                row = new EventAward();
+                row.setEventId(event.getId());
+                row.setAwardType(item.awardType());
+                row.setPosition(item.position());
+            }
+            row.setTenantId(event.getTenantId());
+            Long keep = this.keepAwardSnapshot(row, item.playerId());
+            Long teamId = keep != null ? keep : this.resolveSnapshotTeam(context, item.playerId());
+            row.setPlayerId(item.playerId());
+            row.setTeamId(teamId);
+            this.awardRepository.save(row);
+        }
+        for (EventAward row : context.awardRows()) {
+            if (!requested.contains(awardKey(row.getAwardType(), row.getPosition()))) {
+                this.awardRepository.delete(row);
+            }
+        }
+    }
+
+    /** 同球员既有行的球队快照（保存优先级最高，与展示口径一致；已软删球员据此保留旧快照）。 */
+    private Long keepSnapshot(EventBestLineupSlot row, Long playerId) {
+        return playerId.equals(row.getPlayerId()) ? row.getTeamId() : null;
+    }
+
+    /** 同球员既有奖项行的球队快照（保存优先级最高，与展示口径一致）。 */
+    private Long keepAwardSnapshot(EventAward row, Long playerId) {
+        return playerId.equals(row.getPlayerId()) ? row.getTeamId() : null;
+    }
+
+    static String awardKey(String awardType, String position) {
+        return awardType + "|" + (position == null ? "" : position);
+    }
+
+    private List<String> positionsFor(String gameMode) {
+        return MODE_SOFTBALL.equals(normalizeGameMode(gameMode)) ? SOFTBALL_POSITIONS : BASEBALL_POSITIONS;
+    }
+
+    private List<String> goldGlovePositions(String gameMode) {
+        return MODE_SOFTBALL.equals(normalizeGameMode(gameMode))
+                ? SOFTBALL_FIELDING_POSITIONS : BASEBALL_FIELDING_POSITIONS;
+    }
+
+    private List<String> silverSluggerPositions(String gameMode) {
+        return MODE_SOFTBALL.equals(normalizeGameMode(gameMode))
+                ? SOFTBALL_SILVER_POSITIONS : BASEBALL_SILVER_POSITIONS;
+    }
+
+    /** 事件 gameMode 空值/非法值按 BASEBALL 处理。 */
+    static String normalizeGameMode(String gameMode) {
+        String value = gameMode == null ? "" : gameMode.trim();
+        return MODE_SOFTBALL.equalsIgnoreCase(value) ? MODE_SOFTBALL : "BASEBALL";
+    }
+
+    private static Boolean qualifiedFlag(EventHonorsPlayerDto player) {
+        return player == null || player.qualified() == null ? Boolean.FALSE : player.qualified();
+    }
+
+    private boolean pitchQualified(PitchingLeaderDTO row, HonorsContext context) {
+        return StatsFormatUtil.baseballIpToOuts(doubleValue(row.getIp())) >= context.minIp() * 3;
+    }
+
+    private FieldingCandidate toFieldingCandidate(Map<String, Object> row) {
+        return new FieldingCandidate(
+                toLongOrNull(mapGet(row, "playerId")),
+                stringValue(mapGet(row, "playerName")),
+                null,
+                toLongOrNull(mapGet(row, "teamId")),
+                stringValue(mapGet(row, "teamName")),
+                toInt(mapGet(row, "outs")),
+                toInt(mapGet(row, "gp")),
+                toInt(mapGet(row, "gs")),
+                toInt(mapGet(row, "po")),
+                toInt(mapGet(row, "a")),
+                toInt(mapGet(row, "e")),
+                toInt(mapGet(row, "dp")),
+                toInt(mapGet(row, "pb")),
+                toInt(mapGet(row, "catcherCs")),
+                toDouble(mapGet(row, "tcPct")));
+    }
+
+    /** MyBatis map 结果键名可能被数据库折叠为小写，按去符号小写归一匹配。 */
+    private static Object mapGet(Map<String, Object> map, String key) {
+        if (map == null || key == null) {
+            return null;
+        }
+        if (map.containsKey(key)) {
+            return map.get(key);
+        }
+        String target = normalizeKey(key);
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            if (entry.getKey() != null && target.equals(normalizeKey(entry.getKey()))) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static String normalizeKey(String key) {
+        return key.replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+    }
+
+    private static int toInt(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        try {
+            return value == null ? 0 : Integer.parseInt(value.toString());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private static Long toLongOrNull(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number) {
+            return Long.valueOf(((Number) value).longValue());
+        }
+        try {
+            return Long.valueOf(Long.parseLong(value.toString().trim()));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static double toDouble(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue();
+        }
+        try {
+            return value == null ? 0.0 : Double.parseDouble(value.toString());
+        } catch (NumberFormatException e) {
+            return 0.0;
+        }
+    }
+
+    private static String stringValue(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    private static int intValue(Integer value) {
+        return value == null ? 0 : value.intValue();
+    }
+
+    private static double doubleValue(Double value) {
+        if (value == null || value.isNaN() || value.isInfinite()) {
+            return 0.0;
+        }
+        return value.doubleValue();
+    }
+
+    private static double round(double value, int scale) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) {
+            return 0.0;
+        }
+        return BigDecimal.valueOf(value).setScale(scale, RoundingMode.HALF_UP).doubleValue();
+    }
+
+    private static void addIfNotNull(Set<Long> ids, Long value) {
+        if (value != null) {
+            ids.add(value);
+        }
+    }
+
+    /** 内部选择结果：row=被选球员行，qualified=是否达到评选门槛。 */
+    record Pick<T>(T row, boolean qualified) {
+    }
+
+    /** 单个位置/奖项的候选与推荐。 */
+    private record SlotView(EventHonorsPlayerDto recommended, List<EventHonorsPlayerDto> candidates) {
+    }
+
+    /** 归一化后的最佳阵容选择。 */
+    private record NormalizedLineup(String position, Long playerId) {
+    }
+
+    /** 归一化后的奖项选择。 */
+    private record NormalizedAward(String awardType, String position, Long playerId) {
+    }
+
+    /** 归一化保存计划：列表为 null 表示该类别不修改。 */
+    private record SavePlan(List<NormalizedLineup> lineup, List<NormalizedAward> awards) {
+    }
+
+    /** 守备候选（逐位置或球员级）；XF 系列合并时按合计 PO/A/E 重算守备率。 */
+    record FieldingCandidate(
+            Long playerId,
+            String playerName,
+            String number,
+            Long teamId,
+            String teamName,
+            int outs,
+            int gp,
+            int gs,
+            int po,
+            int a,
+            int e,
+            int dp,
+            int pb,
+            int catcherCs,
+            double tcPct) {
+        static FieldingCandidate merge(FieldingCandidate left, FieldingCandidate right) {
+            int po = left.po() + right.po();
+            int a = left.a() + right.a();
+            int e = left.e() + right.e();
+            int tc = po + a + e;
+            double pct = tc > 0 ? 100.0 * (po + a) / tc : 0.0;
+            return new FieldingCandidate(left.playerId(),
+                    left.playerName() != null ? left.playerName() : right.playerName(),
+                    left.number() != null ? left.number() : right.number(),
+                    left.teamId() != null ? left.teamId() : right.teamId(),
+                    left.teamName() != null ? left.teamName() : right.teamName(),
+                    left.outs() + right.outs(), left.gp() + right.gp(), left.gs() + right.gs(),
+                    po, a, e, left.dp() + right.dp(), left.pb() + right.pb(),
+                    left.catcherCs() + right.catcherCs(), pct);
+        }
+
+        static FieldingCandidate from(FieldingLeaderDTO row) {
+            return new FieldingCandidate(row.getPlayerId(), row.getPlayerName(), row.getNumber(),
+                    row.getTeamId(), row.getTeamName(),
+                    StatsFormatUtil.baseballIpToOuts(doubleValue(row.getInn())),
+                    intValue(row.getGp()), intValue(row.getGs()), intValue(row.getPo()),
+                    intValue(row.getA()), intValue(row.getE()), intValue(row.getDp()),
+                    intValue(row.getPb()), intValue(row.getCatcherCs()), doubleValue(row.getTcPct()));
+        }
+    }
+
+    /** 出场球员池聚合器：同一球员的打击/投球/守备数据分组。 */
+    private static final class ParticipantBuilder {
+        private final Long playerId;
+        private final String playerName;
+        private final String number;
+        private final Long teamId;
+        private final String teamName;
+        private Map<String, Object> batting;
+        private Map<String, Object> pitching;
+        private Map<String, Object> fielding;
+
+        private ParticipantBuilder(Long playerId, String playerName, String number, Long teamId, String teamName) {
+            this.playerId = playerId;
+            this.playerName = playerName;
+            this.number = number;
+            this.teamId = teamId;
+            this.teamName = teamName;
+        }
+
+        private EventHonorsPlayerDto toDto() {
+            Map<String, Object> stats = new LinkedHashMap<>();
+            stats.put("batting", this.batting);
+            stats.put("pitching", this.pitching);
+            stats.put("fielding", this.fielding);
+            return new EventHonorsPlayerDto(this.playerId, this.playerName, this.number, this.teamId,
+                    this.teamName, null, null, stats);
+        }
+    }
+
+    /** 一次评选的查询上下文（供保存校验与渲染复用，避免重复统计查询）。 */
+    private record HonorsContext(
+            Event event,
+            String gameMode,
+            List<String> positions,
+            int maxGames,
+            int minPa,
+            int minIp,
+            int goldGloveMinOuts,
+            List<BattingLeaderDTO> battingPool,
+            List<PitchingLeaderDTO> pitchingPool,
+            List<FieldingLeaderDTO> fieldingPool,
+            Map<Long, Set<String>> positionsByPlayer,
+            Map<Long, Long> teamByPlayer,
+            Map<Long, Team> teams,
+            Map<Long, String> numberByPlayer,
+            List<EventBestLineupSlot> lineupRows,
+            List<EventAward> awardRows,
+            Set<Long> participantIds) {
+        private HonorsContext withRows(List<EventBestLineupSlot> lineup, List<EventAward> awards) {
+            return new HonorsContext(this.event, this.gameMode, this.positions, this.maxGames, this.minPa,
+                    this.minIp, this.goldGloveMinOuts, this.battingPool, this.pitchingPool, this.fieldingPool,
+                    this.positionsByPlayer, this.teamByPlayer, this.teams, this.numberByPlayer, lineup, awards,
+                    this.participantIds);
+        }
+    }
+}
