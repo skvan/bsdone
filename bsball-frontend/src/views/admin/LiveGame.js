@@ -7596,53 +7596,24 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           }});
           f.earnedRunReconstruction=result?.data??result??null;
           f.applyEarnedRunTotals(f.earnedRunReconstruction);
-          // 半局定案会把该半局责任投手的人工 R/ER 覆写作废（后端 invalidateActiveOverrides），
-          // 这事以前只记在后端 log 里——记录员只看见数字变了，不知道是自己按过的覆写没了。
-          // 后端两种口径都回传名单（定案＝已作废，预览＝一旦定案就作废），这里只在定案时提一次，
-          // 局中每个打席都弹就成噪音了。
+          // #733：半局定案可能作废该半局责任投手的人工 R/ER 覆写（后端 invalidateActiveOverrides）。
+          // 这是引擎结算的副作用诊断，记录员现场无法处理，不再弹窗打扰；仅 console 留痕供排查，
+          // 赛后「自责分复核」能看到覆写状态。
           const invalidated=f.earnedRunReconstruction?.overrideInvalidationPitcherIds;
           if(halfComplete&&Array.isArray(invalidated)&&invalidated.length){
-            // 走 ElMessage 而不是 J（局面提示）：那是个单格位，下一个打席 / 下一句提示就把
-            // 这条盖掉，记录员实际看不到。作废覆写是一次性事件，必须自己占一条弹提示。
-            noticeOverrideInvalidation(lgText(event.half==="top"?"liveGame.settle.overrideVoidTop":"liveGame.settle.overrideVoidBottom",{inning:event.inning,count:invalidated.length}));
+            console.warn("[LiveGame] manual pitcher R/ER overrides invalidated",{inning:event.inning,half:event.half,pitcherIds:[...invalidated]});
           }
-          // 这一发重建成了：之前那句「判定没更新」已经不再成立，清掉去重位，真再坏一次还能看见
-          noticeEarnedRunIssue.reset();
         }catch(error){
           console.warn('[LiveGame] earned-run reconstruction pending',error);
           succeeded=!1;
-          // 后端拒写（推上来的逐分没涵盖记分）或引擎整批拒收时，判定层就此与记分栏脱勾。
-          // 只写 console 会让缺笔拖到赛后复盘才发现（线上实测 game 261），必须让记录员看见；
-          // 同样不能走 J（单格局面提示），否则马上被后续提示盖掉，等于没提示。
-          // 服务器 msg 已按请求语言本地化（#736），直接抬出来；不再由前端按 reason 查 5 语表。
-          noticeEarnedRunIssue(lgText(event.half==="top"?"liveGame.settle.erIssueTop":"liveGame.settle.erIssueBottom",{inning:event.inning,msg:error?.message||String(error)}));
+          // #733：判定层异常（后端原始长文/场次编号/重建说明）不再弹给记录员，仅 console 留痕；
+          // 记分与判定的缺口由后端守门、赛后自责分复核与稽核兜底。
         }
         return succeeded
       });
       return earnedRunSyncPending;
     }
     let earnedRunSyncPending=Promise.resolve();
-    // 这两条都是 ElMessage（不能走 J：单格局面提示会被下一句盖掉），所以得自己防刷屏：
-    // 判定层出问题时几乎每次保存/定案都会撞上同一条（守门看的是状态：判定少于记分，修好
-    // 之前每次成立），而第三出局那一拍本来就是「定案推送＋换局自动保存对账」连发两回。
-    // 按句去重：同一句只弹一次，换了半局/换了原因（文字不同）重新弹。两条各自一个格子：
-    // 判定失败那条在重建成功后清零（真再坏一次要重新看得见），覆写作废那条不清零（同一
-    // 半局同一批作废再说一遍没意义，而它偏偏是在成功路径上发的）。
-    function makeNoticeOnce(){
-      let shown=null;
-      const notice=(text)=>{
-        // 预设 3 秒读不完那串后端原文（它带着该怎么做），所以给到 8 秒
-        shown===text||(shown=text,Fe.warning({
-          message:text,
-          duration:8000
-        }))
-      };
-      notice.reset=()=>{
-        shown=null
-      };
-      return notice
-    }
-    const noticeEarnedRunIssue=makeNoticeOnce(),noticeOverrideInvalidation=makeNoticeOnce();
     // #449：手动进垒/垒况纠偏只写台账，通常等下一打席 Qr 才进 playEvents。
     // 若比赛在下一打席前保存（含结束比赛、换人提交、保存离开），台账会被丢弃导致
     // ER 引擎绝对重算漏掉这一分（比分与投手 R 不等）。保存/强制换局前补一条独立
@@ -7668,17 +7639,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     function resyncEarnedRunHalfInningForSave(){
       if(!F.value||!R.value)return null;
       if(!earnedRunPlayEventsTrusted){
-        // #712 可见性：这里过去静默 return null，记录员看到的是「保存成功」，实际上这个半局
-        // 从没做定案重建，判定层会一直比记分栏少几笔（261 型缺笔的温床）。
-        // 只在本地确实有逐棒记录时提一次：那种记录本来可以直接定案，只是因为证书（
-        // playEventsComplete）缺失而被当成不可信，不说就等于把缺口留给赛后。全新导入、
-        // 本地一条事件都没有的场次，定案本来就没有输入，不提，免得变成每次自动保存的噪音。
-        // 走 ElMessage 而不是 J：J 是单格的局面提示，forceHalf 结尾马上会用「强制换局完成」
-        // 把它盖掉（实测），而现场没有把这批记录变可信的开关，唯一出路是赛后人工复核。
-        f.playEvents.length&&!settleSkipNoticed&&(settleSkipNoticed=!0,Fe.warning({
-          message:lgText("liveGame.settle.untrustedSkipped",{count:f.playEvents.length}),
-          duration:8000
-        }));
+        // #733：逐棒记录不可信导致定案跳过，属于数据完整性诊断，不再弹窗打扰记录员；
+        // 仅在本地确有逐棒记录时 console 留痕一次，缺口由赛后自责分复核/稽核兜底。
+        f.playEvents.length&&!settleSkipNoticed&&(settleSkipNoticed=!0,console.warn("[LiveGame] half-inning settlement skipped: local play-by-play marked untrusted",{count:f.playEvents.length}));
         return null
       }
       const event={
@@ -7687,7 +7650,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       syncEarnedRunHalfInning(event,{allowEmpty:!0});
       return event
     }
-    // 整个入场只提一次上面那条（保存/换局/强制换局都会走 resync）
+    // 整个入场只 console 留痕一次上面那条（保存/换局/强制换局都会走 resync）
     let settleSkipNoticed=!1;
     // #712：重进加载后用云端已落库的定案打席键校验本地快照是否覆盖完整。
     // 证书（playEventsComplete）缺失时后端不认这份 playEvents 可信，半局定案会整个 no-op；
@@ -7793,7 +7756,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         if(!settled)return;
         allowEvidenceShrink=!0;
         earnedRunKeyGap=null;
-        // 局部定案已经替当前半局做了决定：本条「半局定案没有执行」的通用告警本轮不该再弹。
+        // 局部定案已经替当前半局做了决定：本条「半局定案没有执行」的通用 console 留痕本轮不再打印。
         settleSkipNoticed=!0;
         Fe.info({
           message:lgText("liveGame.snapshotKeys.partialDone"),duration:8000

@@ -269,9 +269,13 @@ test('台账里有未落地得分时，强制换局先补记再定案（#449 同
   expect(JSON.parse(snapshotPosts.at(-1)).playEvents).toHaveLength(body.plays.length);
 });
 
-test('本地记录不可信（缺证书）时强制换局无法定案：当场提示而不是静默跳过（#712）', async ({ page }) => {
+test('本地记录不可信（缺证书）时强制换局无法定案：不弹提示，仅 console 留痕（#712/#733）', async ({ page }) => {
   const reconstructBodies = [];
   const snapshotPosts = [];
+  const consoleWarns = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'warning') consoleWarns.push(msg.text());
+  });
   await installMock(page, {
     snapshotJson: JSON.stringify(snapshot({ complete: false })),
     reconstructBodies,
@@ -282,8 +286,10 @@ test('本地记录不可信（缺证书）时强制换局无法定案：当场�
   await expect(page.getByRole('button', { name: '保存比赛' })).toBeVisible();
 
   await clickForceHalf(page);
-  await expect(page.getByText('半局定案没有执行')).toBeVisible();
-  // 缺口本身（本轮只让它可见，不改变行为）：没有可信证书就不送重建
+  // #733：换局时不再向记录员弹技术诊断，只保留 console 留痕
+  await expect(page.getByText('半局定案没有执行')).toHaveCount(0);
+  await expect.poll(() => consoleWarns.some((text) => text.includes('half-inning settlement skipped'))).toBe(true);
+  // 缺口本身（不改变行为）：没有可信证书就不送重建
   await page.waitForTimeout(500);
   expect(reconstructBodies).toHaveLength(0);
   // 证书不在场就得推 false（不是推 true 后期待别人担着）：重进时靠这一位判定可不可信
