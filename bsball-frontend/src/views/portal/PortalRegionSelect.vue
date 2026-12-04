@@ -90,15 +90,14 @@
 // #751 P2 —— 分区地图页（门户外壳内：/:tenantCode/region）
 // 决策：地图是增强，七区按钮始终存在；选中后停留本页，展示当前大区 + 入口卡；详情页不受影响。
 import { computed, markRaw, onMounted, ref } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { usePortalRegion } from '../../composables/usePortalRegion';
 import { useTenantRouter } from '../../composables/useTenantRouter';
 
 const { t, te } = useI18n();
-const router = useRouter();
 const { portalPath } = useTenantRouter();
-const { store, regionLabel, isFiltered, fetchGroups, parseRegionQuery, writeRoute } = usePortalRegion();
+const { store, regionLabel, isFiltered, fetchGroups, applyInitial, writeRoute } = usePortalRegion();
 
 // 地图按需懒加载（echarts ~1.1MB 只在地图页拉）；加载失败时七区按钮仍可用
 const mapComponent = ref(null);
@@ -154,16 +153,13 @@ function onSelectProvince(adcode) {
 }
 
 function onClear() {
-  store.clear();
-  store.persist();
-  void router.replace({ path: portalPath('') });
+  // 评审 n8：只清除 region/provinceAdcode，其余 query（eventId/years/…）保留——复用 writeRoute
+  void writeRoute({ region: 'ALL' });
 }
 
 onMounted(async () => {
-  // URL 优先（脏值归一化）；无 URL 参数时取 Welcome 入口的持久化默认值
-  const fromQuery = parseRegionQuery(router.currentRoute.value.query);
-  if (fromQuery.region === 'ALL' && !fromQuery.provinceAdcode) store.hydrateFromStorage();
-  else store.applyFromRoute(router.currentRoute.value.query);
+  // 评审 m7：初始大区推导收敛到纯函数 resolveInitialRegion（URL 优先，缺省用本地默认值）
+  applyInitial();
   try {
     const mod = await import('../../components/portal/PortalRegionMap.vue');
     mapComponent.value = markRaw(mod.default);

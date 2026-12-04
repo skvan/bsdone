@@ -14,6 +14,7 @@ import {
   normalizeRegionCode,
   parseRegionQuery,
   parseRegionState,
+  resolveInitialRegion,
   serializeRegionState
 } from '../utils/portalRegionQuery';
 
@@ -39,7 +40,8 @@ export const usePortalRegionStore = defineStore('portalRegion', () => {
 
   // 请求过滤参数：ALL/空 → 不产生字段（withQuery 也会跳过 undefined/空串）
   const query = computed(() => buildRegionQuery(region.value, provinceAdcode.value));
-  const isFiltered = computed(() => query.value.region !== undefined);
+  // 评审 n9：以「空对象判定」为准（只选省份时也要显示清除入口）
+  const isFiltered = computed(() => Object.keys(query.value).length > 0);
   // 展示名：优先 i18n region.<code 小写>，缺键回退后端 name（中文简体目录名）
   const regionLabel = computed(() => {
     const code = normalizeRegionCode(region.value);
@@ -92,6 +94,14 @@ export const usePortalRegionStore = defineStore('portalRegion', () => {
     return stored;
   }
 
+  // 初始选区推导：URL 优先，URL 缺省才用本地默认值（纯函数见 utils/portalRegionQuery）
+  function applyInitial(routeQuery) {
+    const next = resolveInitialRegion(routeQuery, readStoredRegion());
+    region.value = next.region;
+    provinceAdcode.value = next.provinceAdcode;
+    return next;
+  }
+
   // URL query 是运行时真相：缺省即回到 ALL（不读 storage，避免「静默筛选」）
   function applyFromRoute(routeQuery) {
     const parsed = parseRegionQuery(routeQuery);
@@ -104,27 +114,34 @@ export const usePortalRegionStore = defineStore('portalRegion', () => {
     if (loaded.value) return groups.value;
     if (inflight) return inflight;
     inflight = (async () => {
-      const [groupRes, provinceRes] = await Promise.allSettled([
-        regionApi.chinaGroups(),
-        regionApi.chinaChildren()
-      ]);
-      const rows = groupRes.status === 'fulfilled' && Array.isArray(groupRes.value) ? groupRes.value : [];
-      // 只保留目录内七大区（后端顺序为准，缺失项按固定顺序补齐空壳，避免下拉缺项）
-      const byCode = new Map(rows.map((g) => [String(g?.code || '').toUpperCase(), g]));
-      groups.value = PORTAL_REGION_CODES.map(
-        (code) => byCode.get(code) ?? { code, name: code, provinceAdcodes: [] }
-      );
-      const provinces = provinceRes.status === 'fulfilled' && Array.isArray(provinceRes.value) ? provinceRes.value : [];
-      const names = {};
-      for (const row of provinces) {
-        const adcode = String(row?.adcode || '').trim();
-        const name = String(row?.name || '').trim();
-        if (/^\d{6}$/.test(adcode) && name) names[adcode] = name;
+      try {
+        const [groupRes, provinceRes] = await Promise.allSettled([
+          regionApi.chinaGroups(),
+          regionApi.chinaChildren()
+        ]);
+        // 只有目录真正拿到才算加载成功：拉取失败不置 loaded，会话内下次仍可重试
+        const groupsOk = groupRes.status === 'fulfilled' && Array.isArray(groupRes.value);
+        const rows = groupsOk ? groupRes.value : [];
+        // 只保留目录内七大区（后端顺序为准，缺失项按固定顺序补齐空壳，避免下拉缺项）
+        const byCode = new Map(rows.map((g) => [String(g?.code || '').toUpperCase(), g]));
+        groups.value = PORTAL_REGION_CODES.map(
+          (code) => byCode.get(code) ?? { code, name: code, provinceAdcodes: [] }
+        );
+        const provinces = provinceRes.status === 'fulfilled' && Array.isArray(provinceRes.value) ? provinceRes.value : [];
+        const names = {};
+        for (const row of provinces) {
+          const adcode = String(row?.adcode || '').trim();
+          const name = String(row?.name || '').trim();
+          if (/^\d{6}$/.test(adcode) && name) names[adcode] = name;
+        }
+        provinceNames.value = names;
+        if (groupsOk) loaded.value = true;
+        return groups.value;
+      } finally {
+        // 单飞闸门必须在失败路径也释放，否则一次失败会永久复用已 reject 的 Promise
+        inflight = null;
       }
-      provinceNames.value = names;
-      loaded.value = true;
-      inflight = null;
-      return groups.value;
+
     })();
     return inflight;
   }
@@ -142,6 +159,7 @@ export const usePortalRegionStore = defineStore('portalRegion', () => {
     setProvince,
     clear,
     hydrateFromStorage,
+    applyInitial,
     applyFromRoute,
     persist,
     fetchGroups

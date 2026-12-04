@@ -2,7 +2,7 @@
 //   ① 默认值 / 脏值归一（ALL 哨兵、大小写、数组形态的 URL query）
 //   ② query 生成（ALL/空 → 不产生字段，既有调用方无感）
 //   ③ 序列化 / 反序列化（localStorage 兜底，绝不抛错）
-//   ④ URL 优先于本地默认值（Welcome 入口只读持久值）
+//   ④ 初始选区推导 resolveInitialRegion：URL 优先、缺省回落持久值、脏值回退 ALL
 // 运行：node --test tests/portalRegion.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +14,7 @@ import {
   regionCodeFromProvinceAdcode,
   buildRegionQuery,
   parseRegionQuery,
+  resolveInitialRegion,
   serializeRegionState,
   parseRegionState
 } from '../src/utils/portalRegionQuery.js';
@@ -102,16 +103,32 @@ test('序列化 / 反序列化：roundtrip 与坏值兜底', () => {
   assert.deepEqual(parseRegionState(serializeRegionState('ALL', '')), { region: 'ALL', provinceAdcode: '' });
 });
 
-test('URL 优先于本地默认值：URL 有参数时以 URL 为准，无参数才回落持久值', () => {
-  // Welcome 入口的默认值（持久化）
-  const stored = parseRegionState(serializeRegionState('SOUTH', ''));
-  // 运行时真相：直接访问 ?region=EAST
-  const fromRoute = parseRegionQuery({ region: 'EAST' });
-  const winner = fromRoute.region !== 'ALL' || fromRoute.provinceAdcode ? fromRoute : stored;
-  assert.deepEqual(winner, { region: 'EAST', provinceAdcode: '' });
+test('resolveInitialRegion：URL 有合法 region 时优先，URL 缺省用 stored，非法值回退 ALL', () => {
+  // Welcome 入口的默认值（持久化）：华南
+  const stored = serializeRegionState('SOUTH', '');
 
-  // 反向：URL 无大区参数时才采用持久值（分区页 hydrateFromStorage 分支）
-  const emptyRoute = parseRegionQuery({});
-  const fallback = emptyRoute.region !== 'ALL' || emptyRoute.provinceAdcode ? emptyRoute : stored;
-  assert.deepEqual(fallback, stored);
+  // 1) URL 显式给出合法大区 → 以 URL 为准（即使持久值是华南）
+  assert.deepEqual(resolveInitialRegion({ region: 'east' }, stored), { region: 'EAST', provinceAdcode: '' });
+
+  // 2) URL 带省份 → 省份优先并反推所属大区
+  assert.deepEqual(resolveInitialRegion({ provinceAdcode: '440000' }, stored), {
+    region: 'SOUTH',
+    provinceAdcode: '440000'
+  });
+
+  // 3) URL 完全没有大区参数 → 回落持久值（分区页 Welcome 入口）
+  assert.deepEqual(resolveInitialRegion({}, stored), { region: 'SOUTH', provinceAdcode: '' });
+  assert.deepEqual(resolveInitialRegion(undefined, stored), { region: 'SOUTH', provinceAdcode: '' });
+  // stored 也接受选区对象形态
+  assert.deepEqual(resolveInitialRegion({ tab: 'x' }, { region: 'CENTRAL' }), {
+    region: 'CENTRAL',
+    provinceAdcode: ''
+  });
+
+  // 4) URL 为非法值 → 归一为 ALL，不静默套用持久值（避免「以为清掉了其实还在筛」）
+  assert.deepEqual(resolveInitialRegion({ region: 'BOGUS' }, stored), { region: 'ALL', provinceAdcode: '' });
+
+  // 5) 没有持久值 → 全区
+  assert.deepEqual(resolveInitialRegion({}, null), { region: 'ALL', provinceAdcode: '' });
+  assert.deepEqual(resolveInitialRegion(null, undefined), { region: 'ALL', provinceAdcode: '' });
 });

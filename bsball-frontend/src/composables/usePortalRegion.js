@@ -24,6 +24,11 @@ export function usePortalRegion() {
     return store.applyFromRoute(route?.query);
   }
 
+  // 初始选区推导：URL 优先，URL 缺省才用本地默认值（分区页首屏用；纯函数在 utils）
+  function applyInitial(routeQuery) {
+    return store.applyInitial(routeQuery ?? route?.query);
+  }
+
   // 变更时写 URL（保留其它 query）+ 持久化为 Welcome 入口默认值
   // nextQuery 形如 { region: 'SOUTH' } / { region: 'ALL' }（后者等于清除）
   function writeRoute(nextQuery) {
@@ -67,6 +72,7 @@ export function usePortalRegion() {
     isFiltered,
     regionQuery,
     syncFromRoute,
+    applyInitial,
     writeRoute,
     setRegion,
     setProvince,

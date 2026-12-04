@@ -530,6 +530,8 @@
     "mapLoading": "地图加载中…",
     "mapTip": "点击地图上的省份即可整区选择（港澳台及海域不在分区范围内）。",
     "barHint": "本页已按所选大区筛选。",
+    "eventsScopeHint": "赛事与赛程已按所选大区筛选，仅列出该大区内有比赛的赛事。",
+    "teamsScopeHint": "首页球队区块已按所选大区筛选，赛事与资讯仍展示全区。",
     "entriesTitle": "进入分区内容",
     "entriesSub": "当前大区：{region}",
     "entryEvents": "查看该大区赛事与赛程",

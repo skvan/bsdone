@@ -530,6 +530,8 @@
     "mapLoading": "Loading map…",
     "mapTip": "Click a province to select its whole region (Hong Kong, Macao, Taiwan and sea areas are out of scope).",
     "barHint": "This page is filtered by the selected region.",
+    "eventsScopeHint": "Events and schedules are filtered by the selected region; only events with games in this region are listed.",
+    "teamsScopeHint": "The home teams section is filtered by the selected region; events and news still show nationwide.",
     "entriesTitle": "Explore this region",
     "entriesSub": "Current region: {region}",
     "entryEvents": "Browse events and schedules in this region",

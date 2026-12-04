@@ -45,6 +45,8 @@ let echarts = null;
 let features = [];
 let selected = props.region || 'ALL';
 let disposed = false;
+// onMounted 已执行（init 的异步后续只有在此为 true 时才允许建图/改图）
+let mounted = false;
 
 function withTimeout(promise, ms, label) {
   return Promise.race([
@@ -103,7 +105,8 @@ async function init() {
     const geoJson = await res.json();
     features = Array.isArray(geoJson?.features) ? geoJson.features : [];
     if (!features.length) throw new Error('geo empty');
-    if (disposed || !host.value) return;
+    // 评审 m5：初始化未完成就被卸载（disposed）或已不在挂载态（!mounted）时一律放弃，不建实例
+    if (disposed || !mounted || !host.value) return;
     echarts.registerMap('china', geoJson);
     chart = echarts.init(host.value, null, { renderer: 'canvas' });
     chart.setOption(buildOption(), true);
@@ -125,23 +128,31 @@ function onResize() {
   chart?.resize();
 }
 
-onMounted(async () => {
-  await init();
+onMounted(() => {
+  mounted = true;
+  // 评审 m5：resize 监听必须与 init 的 await 解耦——先同步注册，避免 init 未完成就卸载时泄漏
   if (typeof window !== 'undefined') window.addEventListener('resize', onResize, { passive: true });
+  void init();
 });
 
 onBeforeUnmount(() => {
+  mounted = false;
   disposed = true;
   if (typeof window !== 'undefined') window.removeEventListener('resize', onResize);
-  chart?.dispose();
-  chart = null;
+  // echarts 实例必须显式 dispose（否则 canvas/事件处理器随路由切换累积）
+  if (chart) {
+    chart.dispose();
+    chart = null;
+  }
+  echarts = null;
+  features = [];
 });
 
 watch(
   () => props.region,
   (next) => {
     selected = String(next || 'ALL');
-    if (!ready.value || !chart) return;
+    if (!mounted || !ready.value || !chart) return;
     chart.setOption(buildOption(), true);
   }
 );

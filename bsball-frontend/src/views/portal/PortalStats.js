@@ -42,6 +42,7 @@ import '../../styles/legacy/portal-stats.css';
 // #751 P2 region：门户外壳大区筛选（勿手改文件的登记性偏离）
 import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
 import { usePortalRegion as Ur } from '../../composables/usePortalRegion';
+import { parseRegionQuery as parseRegionScope } from '../../utils/portalRegionQuery';
 var ha=["tab","years","eventIds","teamIds","position","homeAway","gameMode","player","scope","sort","order","row","rank","col","page","pageSize","hscroll","region","provinceAdcode"],_n=new Set(["batRow","pitRow","fldRow","stdRow","batCol","pitCol","fldCol","batRank","pitRank","fldRank","stdPage","batPage","pitPage","fldPage","batSort","batOrder","pitSort","pitOrder","fldSort","fldOrder"]),bn=new Set(["gp","pa","ab","r","h","doubles","triples","hr","gdp","sh","sf","insideParkHr","rbi","bb","ibb","hbp","io","so","sb","cs","avg","obp","slg","ops","tb"]),wn=new Set(["w","l","era","gp","gs","cg","sv","svo","ip","pitchH","pitchDoubles","pitchTriples","pitchR","er","unearnedR","pendingR","pitchHr","pitchInsideParkHr","pitchSh","pitchSf","pitchHbp","pitchBb","pitchIbb","pitchIo","pitchSo","whip","pitchPa","pitchBf","np"]),kn=new Set(["gp","gs","inn","tc","po","a","e","dp","pb","catcherCs","catcherSb","tcPct"]),Qe={
   prop:"avg",order:"descending"
 }
@@ -135,6 +136,17 @@ function Rt(u,v){
   o<p.length;
   o++)if(p[o][0]!==R[o][0]||p[o][1]!==R[o][1])return!1;
   return!0
+}
+// #751 P2 评审 M4：除大区/省份外其余 query 完全一致 = 「仅大区切换」（Scope bar 写入）
+function regionOnlyQuery(u,v){
+  const strip=w=>{
+    const p={
+      ...(w||{})
+    };
+    return delete p.region,delete p.provinceAdcode,p
+  }
+  ;
+  return Rt(strip(u),strip(v))
 }
 function Rn(u){
   if(!Number.isFinite(u)||u===0)return"—";
@@ -430,10 +442,22 @@ var En={
         }
         );
         const c=new Set(Qa(ct.value,It.value,X.value).map(g=>g.id));
-        V.value=V.value.filter(g=>c.has(g)),Ta.value=[...t].filter(g=>!isNaN(g)).sort((g,S)=>S-g)
+        // 评审 M4：V 的写回是「随大区联动」的程序化同步，复用既有 We 抑制旗标，
+        // 避免「筛选 ref 变化 → h()+ea()」自触发第二轮请求（本轮刷新由下方 al() 负责）
+        We.value=!0;
+        try{
+          V.value=V.value.filter(g=>c.has(g)),Ta.value=[...t].filter(g=>!isNaN(g)).sort((g,S)=>S-g)
+        }
+        finally{
+          N(()=>{
+            We.value=!1
+          }
+          )
+        }
       }
-      catch{
-        
+      catch(e){
+        // 评审 n11：不再静默吞错（正常路径不变，仍继续刷新当前榜）
+        console.warn("[PortalStats] 大区切换后重取比赛样本失败，已保留原年份候选",e)
       }
       al()
     }
@@ -909,8 +933,13 @@ var En={
       }
       ,400))
     }
-    ),z(()=>Be.query,e=>{
+    ),z(()=>Be.query,(e,oy)=>{
       if(Be.name!=="PortalStats"||!Q.value||Rt(e,ut()))return;
+      // #751 P2 评审 M4：Scope bar 触发的「仅大区/省份变化」由 Rg() 负责刷新（writeRoute 已同步 store），
+      // 本 watcher 只接管外部 URL 变更（前进/后退/外链），否则一次切换会发两轮请求。
+      const py=parseRegionScope(e);
+      const fromScopeBar=!!oy&&regionOnlyQuery(oy,e)&&py.region===Rst.region&&py.provinceAdcode===Rst.provinceAdcode;
+      if(fromScopeBar)return;
       // #751 P2 region：URL 为准（浏览器前进/后退时同步大区）
       Rst.applyFromRoute(e);
       const t=e,l=ut(),b=An(t,l)&&!Rt(t,l);

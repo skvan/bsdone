@@ -66,6 +66,25 @@ export function parseRegionQuery(query) {
   return { region, provinceAdcode: province };
 }
 
+/**
+ * 初始选区推导（分区页/Welcome 入口共用）：URL 是运行时真相，localStorage 只作缺省值。
+ * - URL 显式给出 region/provinceAdcode（哪怕是脏值）→ 一律以 URL 归一化结果为准；
+ *   脏值经 normalize* 回退 ALL，不静默套用本地默认值（避免「以为清掉了其实还在筛」）。
+ * - URL 完全没有大区参数 → 采用 stored（可传 JSON 串或选区态对象）。
+ *
+ * @param {object|null|undefined} query 路由 query
+ * @param {string|object|null|undefined} stored localStorage 原始串或 {region, provinceAdcode}
+ * @returns {{region: string, provinceAdcode: string}}
+ */
+export function resolveInitialRegion(query, stored) {
+  const source = query && typeof query === 'object' ? query : {};
+  const pick = (value) => String(Array.isArray(value) ? value[0] ?? '' : value ?? '').trim();
+  const urlHasScope = pick(source.region) !== '' || pick(source.provinceAdcode) !== '';
+  if (urlHasScope) return parseRegionQuery(source);
+  const fallback = typeof stored === 'string' ? parseRegionState(stored) : parseRegionQuery(stored);
+  return { region: fallback.region, provinceAdcode: fallback.provinceAdcode };
+}
+
 /** 选区态 → localStorage JSON 串。 */
 export function serializeRegionState(region, provinceAdcode) {
   const parsed = parseRegionQuery({ region, provinceAdcode });

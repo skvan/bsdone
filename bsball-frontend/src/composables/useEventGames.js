@@ -1,5 +1,5 @@
 // 门户赛事数据组合式 —— 行为移植自编译产物 useEventGames chunk（逐字）
-import { computed, ref, onMounted } from 'vue';
+import { computed, ref, onMounted, watch } from 'vue';
 import { fetchResult, fetchAllPages } from '../api/request';
 // #751 P2 region：门户赛程按大区收窄（仅比赛列表带 region；队伍/赛事选项仍全区）
 import { usePortalRegion } from './usePortalRegion';
@@ -28,7 +28,7 @@ export function useEventGames() {
   const gamesWithMeta = ref([]);
   const teamsFull = ref([]);
   // #751 P2 region：URL 是运行时真相（进入页面先同步，避免跨页脏态）
-  const { regionQuery, syncFromRoute } = usePortalRegion();
+  const { regionQuery, syncFromRoute, store: regionStore } = usePortalRegion();
   syncFromRoute();
   async function load() {
     loading.value = true;
@@ -48,7 +48,8 @@ export function useEventGames() {
       const teamNameById = Object.fromEntries(teams.map((t) => [t.id, t.name]));
       gamesWithMeta.value = gamesRes.list.map((g) => ({ ...g, homeName: teamNameById[g.homeTeamId], awayName: teamNameById[g.awayTeamId] }));
       // #751 P2 region：选区内没有比赛的赛事不展示（赛事目录本身仍全区拉取，不影响其他调用方）
-      const scoped = regionQuery().region !== undefined;
+      // 评审 n9：作用域判定统一用「参数对象非空」而不是单看 region 字段（只选省份同样算收窄）
+      const scoped = Object.keys(regionQuery()).length > 0;
       const eventsWithGames = scoped
         ? (() => {
             const activeEventIds = new Set(gamesRes.list.map((g) => g.eventId));
@@ -66,7 +67,16 @@ export function useEventGames() {
     }
   }
   onMounted(load);
-  return { loading, error, events, gamesWithMeta, teamsFull, retry: load };
+  // #751 P2 评审 M1：大区/省份变更（含 Scope bar 的「查看全部大区」）立即回退/重取全量
+  // —— 本文件为行为保真移植件，此处是按区接线的登记性偏离，除 region 外不改变原有语义。
+  watch(
+    () => [regionStore.region, regionStore.provinceAdcode],
+    () => {
+      if (loading.value) return;
+      void load();
+    }
+  );
+  return { loading, error, events, gamesWithMeta, teamsFull, retry: load, isFiltered: computed(() => regionStore.isFiltered) };
 }
 
 // 按赛事分组 + 多维过滤（入口 T）
