@@ -485,6 +485,7 @@
   },
   "region": {
     "all": "전체 권역",
+    "allShort": "전체 권역",
     "north": "화북",
     "northeast": "동북",
     "east": "화동",

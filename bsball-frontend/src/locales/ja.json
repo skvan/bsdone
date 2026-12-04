@@ -485,6 +485,7 @@
   },
   "region": {
     "all": "すべての地区",
+    "allShort": "全地域",
     "north": "華北",
     "northeast": "東北",
     "east": "華東",

@@ -510,6 +510,7 @@
   },
   "region": {
     "all": "All regions",
+    "allShort": "All",
     "north": "North China",
     "northeast": "Northeast China",
     "east": "East China",

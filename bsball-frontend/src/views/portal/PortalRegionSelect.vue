@@ -18,6 +18,17 @@
     </section>
 
     <section class="bs-region-buttons" role="group" :aria-label="t('region.selectTitle')">
+      <!-- 全区：语义等同“未筛选”（'ALL' 不进 PORTAL_REGION_CODES，仅作为 region 值） -->
+      <button
+        type="button"
+        class="bs-region-btn"
+        :class="{ 'is-active': store.region === 'ALL' }"
+        :aria-pressed="store.region === 'ALL'"
+        data-region="ALL"
+        @click="onSelect('ALL')"
+      >
+        {{ t('region.allShort') }}
+      </button>
       <button
         v-for="group in store.groups"
         :key="group.code"
@@ -55,7 +66,7 @@
       </button>
     </section>
 
-    <section v-if="isFiltered" class="bs-region-entries" data-testid="region-entries">
+    <section class="bs-region-entries" data-testid="region-entries">
       <header class="bs-region-entries__head">
         <h2 class="bs-region-entries__title">{{ t('region.entriesTitle') }}</h2>
         <p class="bs-region-entries__sub">
@@ -75,7 +86,7 @@
           <span class="bs-region-entry__desc">{{ t(entry.descKey) }}</span>
         </RouterLink>
       </div>
-      <button type="button" class="bs-region-entries__clear" data-testid="region-clear" @click="onClear">
+      <button v-if="isFiltered" type="button" class="bs-region-entries__clear" data-testid="region-clear" @click="onClear">
         {{ t('region.clear') }}
       </button>
     </section>
@@ -176,11 +187,12 @@ onMounted(async () => {
   flex-direction: column;
   gap: 20px;
   padding: 20px 0 40px;
+  font-family: var(--bs-font-sans);
 }
 .bs-region-hero {
   position: relative;
   overflow: hidden;
-  padding: 28px 24px;
+  padding: 24px 24px;
   border-radius: var(--bs-radius-lg, 14px);
   background:
     radial-gradient(120% 120% at 88% -20%, rgba(201, 164, 91, 0.32), transparent 62%),
@@ -197,35 +209,36 @@ onMounted(async () => {
   pointer-events: none;
 }
 .bs-region-hero__eyebrow {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-size: 11px;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--bs-accent);
 }
 .bs-region-hero__title {
   margin: 0;
-  font-family: var(--bs-font-serif);
-  font-size: 30px;
+  font-family: var(--bs-font-sans);
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  line-height: 1.4;
+  letter-spacing: 0;
 }
 .bs-region-hero__hint {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   max-width: 62ch;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
   color: var(--bs-hero-muted);
 }
 .bs-region-hero__current {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  margin: 18px 0 0;
+  margin: 12px 0 0;
 }
 .bs-region-hero__current-label {
   font-size: 11px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.04em;
   color: var(--bs-hero-muted);
 }
 .bs-region-hero__current-value {
@@ -256,7 +269,7 @@ onMounted(async () => {
   color: var(--bs-text);
   font: inherit;
   font-size: 14px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.15s;
 }
@@ -290,7 +303,7 @@ onMounted(async () => {
 .bs-region-provinces__label {
   margin-right: 4px;
   font-size: 11px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.04em;
   color: var(--bs-accent-ink);
 }
 .bs-region-province {
@@ -322,8 +335,9 @@ onMounted(async () => {
 }
 .bs-region-entries__title {
   margin: 0;
-  font-family: var(--bs-font-serif);
+  font-family: var(--bs-font-sans);
   font-size: 20px;
+  font-weight: 600;
   color: var(--bs-ink);
 }
 .bs-region-entries__sub {
@@ -364,17 +378,18 @@ onMounted(async () => {
   border-radius: 50%;
   background: var(--bs-accent-soft);
   color: var(--bs-accent-ink);
-  font-family: var(--bs-font-serif);
+  font-family: var(--bs-font-num);
   font-size: 13px; /* 序号标记：语言中立（不硬编码中文） */
+  font-weight: 700;
   letter-spacing: 0.02em;
 }
 .bs-region-entry__name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--bs-ink);
 }
 .bs-region-entry__desc {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--bs-text-muted);
 }
 .bs-region-entries__clear {
@@ -404,8 +419,8 @@ onMounted(async () => {
 }
 @media (max-width: 640px) {
   .bs-region-page { gap: 16px; padding: 12px 0 32px; }
-  .bs-region-hero { padding: 22px 18px; }
-  .bs-region-hero__title { font-size: 24px; }
+  .bs-region-hero { padding: 16px 18px; }
+  .bs-region-hero__title { font-size: 18px; }
   .bs-region-buttons { gap: 8px; }
   .bs-region-btn { flex: 1 1 calc(50% - 8px); padding: 0 12px; font-size: 13px; }
   .bs-region-province { min-height: 44px; }

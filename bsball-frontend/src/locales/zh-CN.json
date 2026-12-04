@@ -510,6 +510,7 @@
   },
   "region": {
     "all": "全部大区",
+    "allShort": "全区",
     "north": "华北",
     "northeast": "东北",
     "east": "华东",

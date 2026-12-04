@@ -510,6 +510,7 @@
   },
   "region": {
     "all": "全部大區",
+    "allShort": "全區",
     "north": "華北",
     "northeast": "東北",
     "east": "華東",
