@@ -72,10 +72,10 @@ import { diffTeamState, summarizeTeamDiff, buildSubstitutionEvents, applyNetTeam
 import { strikeoutFieldingCredit } from '../../utils/liveGameStrikeoutFielding.js';
 import { accrueActiveFieldingOuts, accrueFieldingPlay, buildFieldingPositionRows, hasFieldingByPosBaseline, hasHistoricalFieldingStats, isStartingPlayer, mergeFieldingByPos, resolveFieldingCreditTarget, resolveStarterPitcherId } from '../../utils/liveGameFieldingByPos.js';
 import { assignPitcherOrder, seedPitcherOrders, orderPitcherRows } from '../../utils/liveGamePitcherOrder.js';
-import { advanceText as LgAdvance, outText as LgOut, fcGroup as LgFc, pickoffGroup as LgPickoff, catchBackDoublePlayGroup as LgCatchBackDp, caughtStealingText as LgCs, toNumCodes as LgNum, replaceNoteText as LgReplaceNote, resolveSingleOutChain as LgResolveOut, runCauseLabel as LgRunCauseLabel, sacrificeBackfillNote as LgSacrificeNote, pitchText as LgPitch, coachTimeoutText as LgCoach, subText as LgSub, setRunnerText as LgSetRunner, pickoffNoneText as LgPickoffNone, fpMissText as LgFpMiss, foulErrorText as LgFoulErr, sysText as LgSys, errorAdvanceText as LgErr, stealSingleText as LgSteal, staysOnBaseText as LgStay, errorNoteText as LgErrNote, fieldingIpNoteText as LgIpNote, positionEn as LgPosEn, appendOuts as LgAppendOuts, dpRunnerOutText as LgDpRunnerOut, dpMainText as LgDpMain, hitResultText as LgHitText, noAdvanceRunText as LgNoAdvance, noAdvanceThirdText as LgNoAdvanceThird, runOutNoScoreText as LgRunOutNoScore, setLogTextLocale } from '../../utils/liveGameLogTexts';
+import { advanceText as LgAdvance, outText as LgOut, fcGroup as LgFc, pickoffGroup as LgPickoff, catchBackDoublePlayGroup as LgCatchBackDp, caughtStealingText as LgCs, toNumCodes as LgNum, replaceNoteText as LgReplaceNote, resolveSingleOutChain as LgResolveOut, runCauseLabel as LgRunCauseLabel, sacrificeBackfillNote as LgSacrificeNote, sacrificeRevokeNote as LgSacrificeRevokeNote, pitchText as LgPitch, coachTimeoutText as LgCoach, subText as LgSub, setRunnerText as LgSetRunner, pickoffNoneText as LgPickoffNone, fpMissText as LgFpMiss, foulErrorText as LgFoulErr, sysText as LgSys, errorAdvanceText as LgErr, stealSingleText as LgSteal, staysOnBaseText as LgStay, errorNoteText as LgErrNote, fieldingIpNoteText as LgIpNote, positionEn as LgPosEn, appendOuts as LgAppendOuts, dpRunnerOutText as LgDpRunnerOut, dpMainText as LgDpMain, hitResultText as LgHitText, noAdvanceRunText as LgNoAdvance, noAdvanceThirdText as LgNoAdvanceThird, runOutNoScoreText as LgRunOutNoScore, setLogTextLocale } from '../../utils/liveGameLogTexts';
 import { computeErrorChainAssists, computeErrorChainPutout } from '../../utils/liveGameErrorChain';
 import { resolveBalkAction as LgBalkAction } from '../../utils/liveGameBalk';
-import { resolveSacrificeCredit as LgSacrificeCredit } from '../../utils/liveGameSacrifice';
+import { resolveSacrificeCredit as LgSacrificeCredit, resolveErrorSacrificeType as LgErrorSacType, isSafeSacrificeBunt as LgSafeSacBunt } from '../../utils/liveGameSacrifice';
 import { computeChainFieldingStats as LgChainStats, computeCatchBackFieldingStats as LgCatchBackStats, normalizeChainForDisplay as LgChainDisplay, chainReadyForSettle as LgChainReady, computeSingleOutChainStats as LgSingleOutStats, computeDoublePlayParticipants as LgDpParticipants } from '../../utils/liveGameChainStats';
 import { battedShapeColor, battedShapeOf as LgBattedShapeOf, isHomeRunBip as LgIsHomeRun } from '../../utils/battedBallFlight';
 import { projectHomeRunLanding as LgProjectHrLanding, playHomeRunFireworks as LgPlayHrFireworks, spawnHomeRunSideSparks as LgSpawnHrSparks, clearHomeRunFx as LgClearHrFx, HR_FIREWORK_HOLD_MS as LgHrHoldMs, HR_SIDE_SPARK_INTERVAL_MS as LgHrSparkMs, HR_TRAIL_STOPS as LgHrTrailStops, homeRunFieldPos as LgHrFieldPos } from '../../utils/homeRunEffect';
@@ -5955,6 +5955,8 @@ var sg={
       l.flow=null,de("击球结果"),beginPlayLedger();
       const a=be.value,s=Se.value;
       ue(a),ue(s??void 0);
+      // 本轮击球前的出局数：牺牲打必须 <2 出局，用于兜底拦掉旧「牺牲短打（安全）」子菜单在 2 出局时的误记（#735）
+      const outsBeforePlay=l.outs;
       const r={
         1:l.runners[1],2:l.runners[2],3:l.runners[3]
       }
@@ -5996,13 +5998,17 @@ var sg={
       }
       );
       let m="OTHER",y="";
-      const b=e.playType==="E"&&String(e.opts?.bipCode??"").includes(":sac:e");
+      // 「失误 + 牺牲打」：按击球类型补记 SF/SH 与投手 pitchSf/pitchSh，且不计 AB（#735）
+      // 官方规则 9.08(c)/(d)：被迫跑者本垒出局（或任一跑者因触击出局）时不记牺牲，改记打数；
+      // 牺牲高飞要求跑者得分。这里按被迫回本垒的结果统一判定（本 play 有跑者出局 → 不记）。
+      const homeRunnersSafe=!plan.homeRunners?.length||plan.homeRunners.every((home,index)=>(t[index]??"safe")==="safe");
+      const sacType=e.playType==="E"&&!dpException&&outsBeforePlay<2&&homeRunnersSafe?LgErrorSacType(e.opts?.bipCode):null;
       if(e.playType==="H1")a.stats.batting.h=(a.stats.batting.h??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchH=(s.stats.pitching.pitchH??0)+1),m="H1",y=g(`${a.name}: ${hn("H1")}`),D(y,p??void 0),p&&(y=`${y}，${p}`);
       else if(e.playType==="H2")a.stats.batting.h=(a.stats.batting.h??0)+1,a.stats.batting.doubles=(a.stats.batting.doubles??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchH=(s.stats.pitching.pitchH??0)+1,s.stats.pitching.pitchDoubles=(s.stats.pitching.pitchDoubles??0)+1),m="H2",y=g(`${a.name}: ${hn("H2")}`),D(y,p??void 0),p&&(y=`${y}，${p}`);
       else if(e.playType==="H3")a.stats.batting.h=(a.stats.batting.h??0)+1,a.stats.batting.triples=(a.stats.batting.triples??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchH=(s.stats.pitching.pitchH??0)+1,s.stats.pitching.pitchTriples=(s.stats.pitching.pitchTriples??0)+1),m="H3",y=g(`${a.name}: ${hn("H3")}`),D(y,p??void 0),p&&(y=`${y}，${p}`);
       else if(e.playType==="E"){
         const chain=Array.isArray(e.chain)?e.chain:[],chainText=chain.length>1?`${nu(chain)} `:"";
-        a.stats.batting.ab=(a.stats.batting.ab??0)+1;
+        sacType?sacType==="SF"?(a.stats.batting.sf=(a.stats.batting.sf??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSf=(s.stats.pitching.pitchSf??0)+1)):(a.stats.batting.sh=(a.stats.batting.sh??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSh=(s.stats.pitching.pitchSh??0)+1)):a.stats.batting.ab=(a.stats.batting.ab??0)+1;
         for(const w of dpException?[]:e.fielders)creditFieldingError(Vt(w));
         if(dpException){
           applyChainFieldingStats("FC",e.fielders),recordPlayOut(e.fielders,"batterContact"),m="FC",y=`${a.name}: 双杀机会传球失误，实际一出局，按野手选择记录（不计 E）`
@@ -6016,11 +6022,11 @@ var sg={
             const fielder=resolveFieldingCreditTarget(chainPutout,Vt(chainPutout),s);
             fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,chainPutout,{po:1}))
           }
-          m="E",y=g(b?`${a.name}: 失误 + 牺牲打 (Error + Sac)`:`${a.name}: ${chainText}${Un("E",e.fielders)||"失误 (E) 上垒"}`),y+=errorCreditNote(e.fielders)
+          m="E",y=g(sacType?`${a.name}: 失误 + 牺牲打 (Error + Sac)`:`${a.name}: ${chainText}${Un("E",e.fielders)||"失误 (E) 上垒"}`),y+=errorCreditNote(e.fielders)
         }
         D(y)
       }
-      l.balls=0,l.strikes=0,Je(m,y,dpException?{doublePlayThrowingErrorException:!0}:null),Qe()
+      l.balls=0,l.strikes=0,Je(m,y,dpException?{doublePlayThrowingErrorException:!0}:sacType?{sacrificeCredit:sacType}:null),Qe()
     }
     function La(e,t,a,s){
       const r=s??e.getBoundingClientRect(),p={
@@ -7434,9 +7440,10 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       const a=Ar.value.find(s=>Number(s.id)===Number(t.batterPlayerId))??null;
       if(!a)return null;
       // 牺牲打补记：只认上一棒已记的击球出局；补记 SF/SH 并回减 AB（PA 不变）。
-      const resultCode=String(t.resultCode??"").trim().toUpperCase(),credit=LgSacrificeCredit({resultCode,toBase:e});
+      // 「失误 + 牺牲打」（#735）已在击球结果记过 SF/SH（playEvent.options.sacrificeCredit），这里只补 RBI。
+      const resultCode=String(t.resultCode??"").trim().toUpperCase(),event=Array.isArray(f.playEvents)?f.playEvents.find(x=>x.id===t.id):null,precredited=String(event?.options?.sacrificeCredit??"").trim().toUpperCase(),sacrificeAlreadyCredited=resultCode==="SF"||resultCode==="SH"||precredited==="SF"||precredited==="SH",credit=LgSacrificeCredit({resultCode,toBase:e});
       if(!credit){
-        if(resultCode==="SF"||resultCode==="SH"){
+        if(sacrificeAlreadyCredited){
           // 击球员已在击球结果声明牺牲打：跑者得分时补打点，不重复改 SF/SH、AB 与投手统计
           return Number(e)===4?creditLastBatterRbi()||null:null
         }
@@ -7449,7 +7456,6 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       const note=LgSacrificeNote(credit.resultCode);
       yf(note,"")||(t.resultText=t.resultText?`${t.resultText}，${note}`:note);
       // playEvents：同步上一打席的结果码与文本，避免统计是 SF/SH、事件仍是普通出局。
-      const event=Array.isArray(f.playEvents)?f.playEvents.find(x=>x.id===t.id):null;
       event&&(event.resultCode=credit.resultCode,event.resultText=t.resultText);
       // 投手统计：按上一打席的投手（可能已被换下）记 pitchSf/pitchSh，不能记给当前投手。
       const pitcher=runnerPitcher({responsiblePitcherId:t.pitcherPlayerId},null),key=credit.resultCode==="SF"?"pitchSf":"pitchSh";
@@ -7467,6 +7473,38 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       ue(a),a.stats.batting.rbi=(a.stats.batting.rbi??0)+1,e.rbi=(e.rbi??0)+1;
       const event=Array.isArray(f.playEvents)?f.playEvents.find(x=>x.id===e.id):null;
       return event&&(event.rbi=e.rbi),a
+    }
+    // 跑者在本垒出局时回撤上一打席牺牲打（官方规则 9.08(c)/(d)：任一跑者出局不记 SH；牺牲高飞须跑者得分）。
+    // 仅处理「上一打席留在三垒的同名跑者」且本打席尚未投球的同一 play，避免把盗本垒等新 play 误判。
+    function revokeSacrificeOnRunnerOutAtHome(runner){
+      if(!runner||l.hasPitchThisAB)return!1;
+      const t=El.value;
+      if(!t)return!1;
+      const halfNow=l.isTop?"top":"bottom";
+      if(t.inning!==l.inning||t.half!==halfNow)return!1;
+      const event=Array.isArray(f.playEvents)?f.playEvents.find(x=>x.id===t.id):null,runnerId=runner.id!=null?String(runner.id):null,thirdId=event?.basesAfter?.[3]!=null?String(event.basesAfter[3]):null;
+      if(!runnerId||!thirdId||runnerId!==thirdId)return!1;
+      const resultCode=String(t.resultCode??"").trim().toUpperCase(),precredited=String(event?.options?.sacrificeCredit??"").trim().toUpperCase(),sacType=resultCode==="SF"||resultCode==="SH"?resultCode:precredited==="SF"||precredited==="SH"?precredited:null;
+      if(!sacType)return!1;
+      const a=Ar.value.find(s=>Number(s.id)===Number(t.batterPlayerId))??null;
+      if(!a)return!1;
+      ue(a);
+      const batting=a.stats.batting;
+      sacType==="SF"?batting.sf=Math.max(0,(batting.sf??0)-1):batting.sh=Math.max(0,(batting.sh??0)-1),batting.ab=(batting.ab??0)+1;
+      const pitcher=runnerPitcher({responsiblePitcherId:t.pitcherPlayerId},null);
+      if(pitcher?.stats?.pitching){
+        const key=sacType==="SF"?"pitchSf":"pitchSh";
+        pitcher.stats.pitching[key]=Math.max(0,(pitcher.stats.pitching[key]??0)-1)
+      }
+      // 普通 SF/SH 选项：结果码回退为普通出局；若打者当时安全上垒（牺牲短打安全上垒）则回退为野手选择
+      if(resultCode==="SF"||resultCode==="SH"){
+        const batterOn=!!event&&[1,2,3].some(base=>event.basesAfter?.[base]!=null&&String(event.basesAfter[base])===String(t.batterPlayerId)),plain=resultCode==="SF"?"F":batterOn?"FC":"G";
+        t.resultCode=plain,event&&(event.resultCode=plain)
+      }
+      event?.options&&(event.options.sacrificeCredit=null);
+      const note=LgSacrificeRevokeNote();
+      yf(note,"")||(t.resultText=t.resultText?`${t.resultText}，${note}`:note),event&&(event.resultText=t.resultText);
+      return!0
     }
     function Sf(){
       const e=ke.value[0];
@@ -7558,53 +7596,24 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           }});
           f.earnedRunReconstruction=result?.data??result??null;
           f.applyEarnedRunTotals(f.earnedRunReconstruction);
-          // 半局定案会把该半局责任投手的人工 R/ER 覆写作废（后端 invalidateActiveOverrides），
-          // 这事以前只记在后端 log 里——记录员只看见数字变了，不知道是自己按过的覆写没了。
-          // 后端两种口径都回传名单（定案＝已作废，预览＝一旦定案就作废），这里只在定案时提一次，
-          // 局中每个打席都弹就成噪音了。
+          // #733：半局定案可能作废该半局责任投手的人工 R/ER 覆写（后端 invalidateActiveOverrides）。
+          // 这是引擎结算的副作用诊断，记录员现场无法处理，不再弹窗打扰；仅 console 留痕供排查，
+          // 赛后「自责分复核」能看到覆写状态。
           const invalidated=f.earnedRunReconstruction?.overrideInvalidationPitcherIds;
           if(halfComplete&&Array.isArray(invalidated)&&invalidated.length){
-            // 走 ElMessage 而不是 J（局面提示）：那是个单格位，下一个打席 / 下一句提示就把
-            // 这条盖掉，记录员实际看不到。作废覆写是一次性事件，必须自己占一条弹提示。
-            noticeOverrideInvalidation(lgText(event.half==="top"?"liveGame.settle.overrideVoidTop":"liveGame.settle.overrideVoidBottom",{inning:event.inning,count:invalidated.length}));
+            console.warn("[LiveGame] manual pitcher R/ER overrides invalidated",{inning:event.inning,half:event.half,pitcherIds:[...invalidated]});
           }
-          // 这一发重建成了：之前那句「判定没更新」已经不再成立，清掉去重位，真再坏一次还能看见
-          noticeEarnedRunIssue.reset();
         }catch(error){
           console.warn('[LiveGame] earned-run reconstruction pending',error);
           succeeded=!1;
-          // 后端拒写（推上来的逐分没涵盖记分）或引擎整批拒收时，判定层就此与记分栏脱勾。
-          // 只写 console 会让缺笔拖到赛后复盘才发现（线上实测 game 261），必须让记录员看见；
-          // 同样不能走 J（单格局面提示），否则马上被后续提示盖掉，等于没提示。
-          // 服务器 msg 已按请求语言本地化（#736），直接抬出来；不再由前端按 reason 查 5 语表。
-          noticeEarnedRunIssue(lgText(event.half==="top"?"liveGame.settle.erIssueTop":"liveGame.settle.erIssueBottom",{inning:event.inning,msg:error?.message||String(error)}));
+          // #733：判定层异常（后端原始长文/场次编号/重建说明）不再弹给记录员，仅 console 留痕；
+          // 记分与判定的缺口由后端守门、赛后自责分复核与稽核兜底。
         }
         return succeeded
       });
       return earnedRunSyncPending;
     }
     let earnedRunSyncPending=Promise.resolve();
-    // 这两条都是 ElMessage（不能走 J：单格局面提示会被下一句盖掉），所以得自己防刷屏：
-    // 判定层出问题时几乎每次保存/定案都会撞上同一条（守门看的是状态：判定少于记分，修好
-    // 之前每次成立），而第三出局那一拍本来就是「定案推送＋换局自动保存对账」连发两回。
-    // 按句去重：同一句只弹一次，换了半局/换了原因（文字不同）重新弹。两条各自一个格子：
-    // 判定失败那条在重建成功后清零（真再坏一次要重新看得见），覆写作废那条不清零（同一
-    // 半局同一批作废再说一遍没意义，而它偏偏是在成功路径上发的）。
-    function makeNoticeOnce(){
-      let shown=null;
-      const notice=(text)=>{
-        // 预设 3 秒读不完那串后端原文（它带着该怎么做），所以给到 8 秒
-        shown===text||(shown=text,Fe.warning({
-          message:text,
-          duration:8000
-        }))
-      };
-      notice.reset=()=>{
-        shown=null
-      };
-      return notice
-    }
-    const noticeEarnedRunIssue=makeNoticeOnce(),noticeOverrideInvalidation=makeNoticeOnce();
     // #449：手动进垒/垒况纠偏只写台账，通常等下一打席 Qr 才进 playEvents。
     // 若比赛在下一打席前保存（含结束比赛、换人提交、保存离开），台账会被丢弃导致
     // ER 引擎绝对重算漏掉这一分（比分与投手 R 不等）。保存/强制换局前补一条独立
@@ -7630,17 +7639,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     function resyncEarnedRunHalfInningForSave(){
       if(!F.value||!R.value)return null;
       if(!earnedRunPlayEventsTrusted){
-        // #712 可见性：这里过去静默 return null，记录员看到的是「保存成功」，实际上这个半局
-        // 从没做定案重建，判定层会一直比记分栏少几笔（261 型缺笔的温床）。
-        // 只在本地确实有逐棒记录时提一次：那种记录本来可以直接定案，只是因为证书（
-        // playEventsComplete）缺失而被当成不可信，不说就等于把缺口留给赛后。全新导入、
-        // 本地一条事件都没有的场次，定案本来就没有输入，不提，免得变成每次自动保存的噪音。
-        // 走 ElMessage 而不是 J：J 是单格的局面提示，forceHalf 结尾马上会用「强制换局完成」
-        // 把它盖掉（实测），而现场没有把这批记录变可信的开关，唯一出路是赛后人工复核。
-        f.playEvents.length&&!settleSkipNoticed&&(settleSkipNoticed=!0,Fe.warning({
-          message:lgText("liveGame.settle.untrustedSkipped",{count:f.playEvents.length}),
-          duration:8000
-        }));
+        // #733：逐棒记录不可信导致定案跳过，属于数据完整性诊断，不再弹窗打扰记录员；
+        // 仅在本地确有逐棒记录时 console 留痕一次，缺口由赛后自责分复核/稽核兜底。
+        f.playEvents.length&&!settleSkipNoticed&&(settleSkipNoticed=!0,console.warn("[LiveGame] half-inning settlement skipped: local play-by-play marked untrusted",{count:f.playEvents.length}));
         return null
       }
       const event={
@@ -7649,7 +7650,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       syncEarnedRunHalfInning(event,{allowEmpty:!0});
       return event
     }
-    // 整个入场只提一次上面那条（保存/换局/强制换局都会走 resync）
+    // 整个入场只 console 留痕一次上面那条（保存/换局/强制换局都会走 resync）
     let settleSkipNoticed=!1;
     // #712：重进加载后用云端已落库的定案打席键校验本地快照是否覆盖完整。
     // 证书（playEventsComplete）缺失时后端不认这份 playEvents 可信，半局定案会整个 no-op；
@@ -7755,7 +7756,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         if(!settled)return;
         allowEvidenceShrink=!0;
         earnedRunKeyGap=null;
-        // 局部定案已经替当前半局做了决定：本条「半局定案没有执行」的通用告警本轮不该再弹。
+        // 局部定案已经替当前半局做了决定：本条「半局定案没有执行」的通用 console 留痕本轮不再打印。
         settleSkipNoticed=!0;
         Fe.info({
           message:lgText("liveGame.snapshotKeys.partialDone"),duration:8000
@@ -9514,9 +9515,12 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       if(l.flow&&!settleChainIfReady())return warnFlowBusy(l.flow),!1;
       if(!Gf())return!1;
       // 击出失误上垒（#695）：先选失误责任守备员（可多选），下一步再选落点与传球链
+      // 击出代码随流程保存：`*:sac:e` 用于「失误 + 牺牲打」补记 SF/SH（#735）
       if(t==="E"){
         l.flow={
-          type:"E",steps:[],selectRunner:!1,multiError:!1,errorMode:"batted_error",phase:"pick_error"
+          type:"E",steps:[],selectRunner:!1,multiError:!1,errorMode:"batted_error",phase:"pick_error",...(e?{
+            bipCode:e
+          }:{})
         }
         ,J("失误上垒：请点击失误责任守备员（默认 1 人，确有多名失误请点「再记一名失误」），完成后点「下一步」","info");
         return!0
@@ -10228,15 +10232,15 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         return;
         case"bip:fly:sf":Yt(e,"SF");
         return;
-        case"bip:b:sh":Yt(e,"SH");
+        case"bip:b:sh":case"bip:g:sh":Yt(e,"SH");
         return;
         case"bip:g:fc":case"bip:hg:fc":case"bip:fly:fc":case"bip:ld:fc":case"bip:b:fc":case"bip:pop:fc":rt("FC");
         return;
-        case"bip:g:e":case"bip:hg:e":case"bip:fly:e":case"bip:ld:e":case"bip:b:e":case"bip:pop:e":case"bip:fly:sac:e":case"bip:ld:sac:e":case"bip:b:sac:e":case"bip:pop:sac:e":rt("E");
+        case"bip:g:e":case"bip:hg:e":case"bip:fly:e":case"bip:ld:e":case"bip:b:e":case"bip:pop:e":case"bip:g:sac:e":case"bip:fly:sac:e":case"bip:ld:sac:e":case"bip:b:sac:e":case"bip:pop:sac:e":Yt(e,"E");
         return;
         case"bip:g:f":case"bip:hg:f":case"bip:fly:f":case"bip:ld:f":case"bip:b:f":case"bip:pop:f":Wt("F");
         return;
-        case"bip:fly:fe":case"bip:ld:fe":case"bip:pop:fe":case"bip:b:fe":case"bip:b:pfe":a();
+        case"bip:ld:fe":case"bip:pop:fe":case"bip:b:fe":case"bip:b:pfe":a();
         return;
         case"bip:g:bi":case"bip:hg:bi":case"bip:fly:bi":case"bip:ld:bi":case"bip:b:bi":case"bip:pop:bi":s();
         return;
@@ -10264,7 +10268,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         return;
         case"bip:b:bo:pop":Yt(e,"F");
         return;
-        case"bip:b:sac:fc":rt("FC");
+        case"bip:b:sac:fc":Yt(e,"FC");
         return;
         case"bip:g:dp":case"bip:hg:dp":case"bip:b:dp":rt("DP");
         return;
@@ -10384,6 +10388,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     function settleRunnerOut(e){
       const a=e.runner,s=e.runnerBase,r=e.outAtBase??s,p=e.outType,g=a.id??a.name??"?",y=p==="tag"?"触杀":"封杀",C1=_i(e.steps??[]),m=Vt(C1[C1.length-1]),isCs=!!e.stealFail&&C1[0]==="C"&&C1.length>=1,catcherCsCredit=isCs&&C1.length>=2&&C1[C1.length-1]!=="C",reasonCn=isCs?"盗垒死 (CS)":`${y}出局`;
       l.flow=null,de(isCs?"盗垒死 (CS)":y+"出局"),beginPlayLedger(),pt(),l.runners[s]=null,yl(g,s,r),l.halfInningOuts.push(Gt(a,isCs?"盗垒死":y+"出局").trim()),l.outs++,Ipy(),Dn(C1),isCs&&(a.stats.batting.cs=(a.stats.batting.cs??0)+1),catcherCsCredit&&paceCatcherStat("catcherCs"),recordPlayOut(C1,e.stealFail?"steal":(p??"tag"));
+      // 本垒出局（同一 play、尚未投球、非盗垒/牵制）时按 9.08(c)/(d) 回撤上一打席的牺牲打
+      r===4&&!isCs&&!e.stealFail&&revokeSacrificeOnRunnerOutAtHome(a);
       const b=C1.length>1?LgOut({reasonCn,runner:a,from:s,to:r,chain:LgNum(C1),outsCum:1,total:l.outs}):LgOut({reasonCn,runner:a,from:s,to:r,fielderCode:C1[0],fielder:m,outsCum:1,total:l.outs});
       D(b),chainTrail.value=[],battedTrail.value=null,chainAnimSeq+=1,chainDone.value=ballTargetOf(C1[C1.length-1]),Xn.value=chainDone.value.x,Yn.value=chainDone.value.y,markChainHl(chainDone.value.x,chainDone.value.y,!0),l.outs>=3&&(is(void 0,{
         runnerForceOut:p==="force"
@@ -10462,7 +10468,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         return
       }
       l.flow={
-        type:"BIP_HIT_PENDING",resolveType:"E",errorSteps:[...e.steps],errorMulti:!!e.multiError
+        type:"BIP_HIT_PENDING",resolveType:"E",errorSteps:[...e.steps],errorMulti:!!e.multiError,...(e.bipCode?{
+          bipCode:e.bipCode
+        }:{})
       }
       ,pt(),J("请拖动或点击守备位置标示球的落点","info")
     }
@@ -10563,6 +10571,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
         const Q1=a.runner,Q2=a.runnerBase;
         l.flow=null,de("接杀回传"),beginPlayLedger(),pt(),l.runners[Q2]=null,yl(Q1.id??Q1.name??"?",Q2,a.outAtBase??Q2),l.halfInningOuts.push(Gt(Q1,"出局").trim()),l.outs++,Ipy();
+        // 接杀回传本垒出局：牺牲高飞未得分，按 9.08(d) 回撤
+        (a.outAtBase??Q2)===4&&revokeSacrificeOnRunnerOutAtHome(Q1);
         const cbChain=[a.catchPos??"P",e];
         creditDoublePlayFielders(cbChain),l.playOut=null;
         for(const fielding of LgCatchBackStats(cbChain[0],e)){
@@ -12052,7 +12062,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       ["BB","HBP"].includes(e)||(l.flow=null,de(e==="HR"?"击球结果-HR":e==="IPHR"?"击球结果-IPHR":"击球结果")),beginPlayLedger(),l.flow=null;
       const r=be.value,p=Se.value;
       ue(r),ue(p??void 0);
-      let g="OTHER",m="";
+      let g="OTHER",m="",sacType=null;
       const y=b=>au(b,{
         bipCode:a?.bipCode,sprayZone:a?.sprayZone,sprayFieldPos:a?.sprayFieldPos,sprayX:a?.sprayX,sprayY:a?.sprayY,sprayDepth:a?.sprayDepth
       }
@@ -12140,8 +12150,11 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       else if(e==="SH")l.outs++,Ipy(),r.stats.batting.sh=(r.stats.batting.sh??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSh=(p.stats.pitching.pitchSh??0)+1),Dn(t),recordPlayOut(t,"batterContact"),g="SH",m=`${r.name}: ${Un("SH",t)||"牺牲触击 (SH)"}`,m=Rt(m),s("SH",0);
       else if(e==="E"){
         const chain=Array.isArray(meta?.chain)?meta.chain:[],plan=resolveBatterForceAdvance({batterBase:1,runners:l.runners,batter:r});
+        // 「失误 + 牺牲打」：按击球类型补记 SF/SH 与投手 pitchSf/pitchSh，且不计 AB（#735）
+        // 牺牲打必须 <2 出局：兜底拦掉旧菜单在 2 出局时仍可点到的路径
+        sacType=l.outs<2?LgErrorSacType(a?.bipCode):null;
         applyForcePlanMoves(plan,{runCause:"ERROR",reasonCn:"失误推进",batter:r,pitcher:p}),fn.value||Ge(forcePlanAnimation(plan));
-        r.stats.batting.ab=(r.stats.batting.ab??0)+1;
+        sacType?sacType==="SF"?(r.stats.batting.sf=(r.stats.batting.sf??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSf=(p.stats.pitching.pitchSf??0)+1)):(r.stats.batting.sh=(r.stats.batting.sh??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSh=(p.stats.pitching.pitchSh??0)+1)):r.stats.batting.ab=(r.stats.batting.ab??0)+1;
         for(const b of t)creditFieldingError(Vt(b));
         // 失误传球链（#695）：链上除最后一人外记 A，失误责任者不计 A；链尾不是失误者时记 PO
         for(const pos of computeErrorChainAssists(t,chain)){
@@ -12154,7 +12167,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,chainPutout,{po:1}))
         }
         const chainText=chain.length>1?`${nu(chain)} `:"";
-        g="E",m=String(a?.bipCode??"").includes(":sac:e")?y(`${r.name}: 失误 + 牺牲打 (Error + Sac)`):`${r.name}: ${chainText}${Un("E",t)||"失误 (E) 上垒"}`,m+=errorCreditNote(t),D(m),s("E",0)
+        g="E",m=sacType?y(`${r.name}: 失误 + 牺牲打 (Error + Sac)`):`${r.name}: ${chainText}${Un("E",t)||"失误 (E) 上垒"}`,m+=errorCreditNote(t),D(m),s("E",0)
       }
       else if(e==="FC"){
         const fc_options=[];
@@ -12206,7 +12219,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
         ),r.stats.batting.ab=(r.stats.batting.ab??0)+1,applyChainFieldingStats("TP",t),g="DP",m=`${r.name}: 三杀 (TP)`,m=Rt(m),s("TP",0)
       }
-      l.balls=0,l.strikes=0,Je(g,m),is(e),Qe()
+      l.balls=0,l.strikes=0,Je(g,m,sacType?{sacrificeCredit:sacType}:null),is(e),Qe()
     }
     async function fcApply(fc_choice,r,t,a,meta){
       if(fc_choice==null)return;
@@ -12228,17 +12241,24 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         return
       }
       if(fc_choice==="safe"){
+        // 9.08(b)：牺牲短打中守备方无失误地选择杀前位跑者但未成功（无跑者出局）→ 打者因野手选择上垒仍记 SH、不计 AB；
+        // 若被迫跑者在本垒出局（9.08(c)）则不记 SH，按普通打数记录。
+        const safeSac=!!LgSafeSacBunt(a?.bipCode);
         pushHitSpray("FC",0,a);
         const fc_plan=resolveBatterForceAdvance({batterBase:1,runners:l.runners,batter:r});
-        applyForcePlanMoves(fc_plan,{runCause:"FC",reasonCn:"野手选择推进",batter:r,pitcher:Se.value}),ue(r),r.stats.batting.ab=(r.stats.batting.ab??0)+1;
-        const fc_safe_m=Rt(`${r.name}: 野手选择上垒 (FC)`),finish=()=>{
-          l.balls=0,l.strikes=0,Je("FC",fc_safe_m),is("FC"),Qe()
+        applyForcePlanMoves(fc_plan,{runCause:"FC",reasonCn:"野手选择推进",batter:r,pitcher:Se.value}),ue(r);
+        const finish=(allHomeSafe=!0)=>{
+          // 牺牲打必须在两出局前（9.08(b)）：2 出局时即使旧流程/快照带入也不记 SH
+          const credit=safeSac&&allHomeSafe&&l.outs<2;
+          credit?(r.stats.batting.sh=(r.stats.batting.sh??0)+1,Se.value?.stats?.pitching&&(Se.value.stats.pitching.pitchSh=(Se.value.stats.pitching.pitchSh??0)+1)):r.stats.batting.ab=(r.stats.batting.ab??0)+1;
+          const fc_safe_m=Rt(isEnglishUi.value?`${r.name}: ${credit?"Sacrifice bunt, safe on FC (SH)":"Fielder's choice (FC)"}`:`${r.name}: ${credit?"牺牲短打安全上垒 (SH)":"野手选择上垒 (FC)"}`);
+          l.balls=0,l.strikes=0,Je(credit?"SH":"FC",fc_safe_m),is(credit?"SH":"FC"),Qe()
         };
         if(startForceQueue(fc_plan,outcomes=>{
-          applyForcedHomeOutcomes(fc_plan,outcomes,{runCause:"FC",reasonCn:"野手选择推进",batter:r,pitcher:Se.value}),finish()
+          applyForcedHomeOutcomes(fc_plan,outcomes,{runCause:"FC",reasonCn:"野手选择推进",batter:r,pitcher:Se.value}),finish(outcomes.every(o=>(o??"safe")==="safe"))
         }
         ))return;
-        fn.value||Ge(forcePlanAnimation(fc_plan)),finish();
+        fn.value||Ge(forcePlanAnimation(fc_plan)),finish(!0);
         return
       }
       const fc_base=Number(fc_choice);
