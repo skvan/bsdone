@@ -121,10 +121,10 @@ const ENTRY_DEFS = [
 const entries = computed(() =>
   ENTRY_DEFS.map((def) => ({
     ...def,
-    // 联盟为跨区组织：入口不带 region（目标页只给提示条）
-    to: def.key === 'leagues'
-      ? { path: portalPath(def.path) }
-      : { path: portalPath(def.path), query: { ...store.query } }
+    // #751 P2 region：5 张入口卡统一携带当前大区/省份（ALL → store.query 为空对象，链接不带 region）。
+    // 联盟为跨区组织：落地页只用 URL 中的 region 决定是否显示「跨区提示条」，
+    // /league/list 请求本身不带 region（由 PortalLeagues 保证）。
+    to: { path: portalPath(def.path), query: { ...store.query } }
   }))
 );
 

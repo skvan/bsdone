@@ -122,16 +122,56 @@ test('分区页：地图成功不降级；选华南停留本页、持久化并�
   const stored = await page.evaluate(() => localStorage.getItem('bs-ball-portal-region'));
   expect(JSON.parse(stored)).toMatchObject({ region: 'SOUTH', provinceAdcode: '440000' });
 
-  // 入口卡：联盟不带 query（跨区组织），其余带 region
-  const leagueHref = await page.locator('[data-entry="leagues"]').getAttribute('href');
-  expect(leagueHref).not.toContain('region=');
-  const teamsHref = await page.locator('[data-entry="teams"]').getAttribute('href');
-  expect(teamsHref).toContain('region=SOUTH');
-  expect(teamsHref).toContain('provinceAdcode=440000');
+  // 入口卡：5 张卡统一携带当前大区/省份（联盟虽跨区，但落地页需要 URL 中的 region 才能显示提示条）
+  for (const entryKey of ['events', 'teams', 'leagues', 'stats', 'star-players']) {
+    const href = await page.locator(`[data-entry="${entryKey}"]`).getAttribute('href');
+    expect(href, `${entryKey} 入口卡应带 region`).toContain('region=SOUTH');
+    expect(href, `${entryKey} 入口卡应带 provinceAdcode`).toContain('provinceAdcode=440000');
+  }
 
   // 回到分区页（无 URL 参数）→ 读取持久化默认值
   await page.goto(`/bs-ball/${TENANT}/region`);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
+});
+
+test('联盟入口卡携带 region：落地显示跨区提示条，/league/list 仍为全区请求', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await page.locator('.bs-region-btn[data-region="SOUTH"]').click();
+  await expect(page).toHaveURL(/region=SOUTH/);
+  const leagueHref = await page.locator('[data-entry="leagues"]').getAttribute('href');
+  expect(leagueHref).toContain('region=SOUTH');
+
+  // 点击联盟入口卡 → 落地页展示「跨区组织」提示条（URL 带 region，请求不带）
+  await page.locator('[data-entry="leagues"]').click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANT}/leagues\\?region=SOUTH`));
+  const hint = page.getByTestId('leagues-region-hint');
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveAttribute('role', 'note');
+  await expect(hint).toContainText('联盟为跨区组织');
+
+  const leagueCalls = await pollEntry(captured, 'GET /league/list', () => true);
+  expect(leagueCalls.length).toBeGreaterThan(0);
+  expect(leagueCalls.every((entry) => !entry.includes('region='))).toBe(true);
+});
+
+test('全部大区：分区页不渲染入口卡；直访联盟页无跨区提示且请求不带 region', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
+  // 全部大区按设计不展示入口卡（入口链接只在选中大区后出现，故任何入口 href 都不会带 region）
+  await expect(page.locator('[data-testid="region-entries"]')).toHaveCount(0);
+  await expect(page.locator('[data-entry]')).toHaveCount(0);
+
+  // 直访联盟页（无 region）→ 无提示条，请求也不带 region
+  await page.goto(`/bs-ball/${TENANT}/leagues`);
+  await expect(page.getByTestId('leagues-region-hint')).toHaveCount(0);
+  const leagueCalls = await pollEntry(captured, 'GET /league/list', () => true);
+  expect(leagueCalls.every((entry) => !entry.includes('region='))).toBe(true);
 });
 
 test('分区页：地图失败时降级为提示文案，七区按钮仍可选择', async ({ page }) => {

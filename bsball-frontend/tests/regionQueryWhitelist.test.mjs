@@ -68,3 +68,19 @@ test('useEventGames：仅比赛列表带大区，队伍/赛事选项保持全区
   // 选区内过滤掉 0 场比赛的赛事（computeEventGroups 签名不变）
   assert.ok(src.includes('activeEventIds'), '选区内必须过滤 0 场比赛的赛事');
 });
+
+test('PortalRegionSelect：5 张入口卡统一携带 store.query；联盟落地只提示不筛请求', () => {
+  const select = fs.readFileSync(new URL('../src/views/portal/PortalRegionSelect.vue', import.meta.url), 'utf8');
+  // 不得再对 leagues 特判：特判会导致联盟入口落地无 region，跨区提示条（isFiltered 由 URL 推导）不显示
+  assert.ok(!/def\.key\s*===\s*'leagues'/.test(select), '入口卡不应再对 leagues 特判');
+  assert.match(
+    select,
+    /to:\s*\{\s*path:\s*portalPath\(def\.path\),\s*query:\s*\{\s*\.\.\.store\.query\s*\}\s*\}/,
+    '5 张入口卡 href 必须统一为 { path, query: { ...store.query } }（ALL → 空对象，不带 region）'
+  );
+  // 入口带 region 只影响落地页提示态；联盟请求保持全区口径
+  const leagues = fs.readFileSync(new URL('../src/views/portal/PortalLeagues.js', import.meta.url), 'utf8');
+  const listCall = leagues.match(/leagueApi\.list\([\s\S]{0,120}?\)/);
+  assert.ok(listCall, '未找到 /league/list 调用');
+  assert.ok(!listCall[0].includes('region'), '/league/list 不得带 region');
+});
