@@ -69,18 +69,50 @@ test('useEventGames：仅比赛列表带大区，队伍/赛事选项保持全区
   assert.ok(src.includes('activeEventIds'), '选区内必须过滤 0 场比赛的赛事');
 });
 
-test('PortalRegionSelect：5 张入口卡统一携带 store.query；联盟落地只提示不筛请求', () => {
+test('leagueApi.syncTeamRegions 指向 POST /league/{id}/sync-team-regions（P3）', () => {
+  const block = slice('export const leagueApi = {', 'export const teamManagerApi = {');
+  assert.match(
+    block,
+    /syncTeamRegions:\s*\(id\)\s*=>\s*post\(`\/api\/league\/\$\{id\}\/sync-team-regions`/,
+    '缺少 syncTeamRegions 封装'
+  );
+});
+
+test('PortalRegionSelect：5 张入口卡统一携带 store.query；联盟页按大区请求（P3）', () => {
   const select = fs.readFileSync(new URL('../src/views/portal/PortalRegionSelect.vue', import.meta.url), 'utf8');
-  // 不得再对 leagues 特判：特判会导致联盟入口落地无 region，跨区提示条（isFiltered 由 URL 推导）不显示
+  // 不得对 leagues 特判：5 张入口卡统一 { path, query: { ...store.query } }
   assert.ok(!/def\.key\s*===\s*'leagues'/.test(select), '入口卡不应再对 leagues 特判');
   assert.match(
     select,
     /to:\s*\{\s*path:\s*portalPath\(def\.path\),\s*query:\s*\{\s*\.\.\.store\.query\s*\}\s*\}/,
     '5 张入口卡 href 必须统一为 { path, query: { ...store.query } }（ALL → 空对象，不带 region）'
   );
-  // 入口带 region 只影响落地页提示态；联盟请求保持全区口径
+  // P3：联盟页与球队页同口径——/league/list 透传大区/省份（ALL 时 regionQuery() 为空对象）
   const leagues = fs.readFileSync(new URL('../src/views/portal/PortalLeagues.js', import.meta.url), 'utf8');
-  const listCall = leagues.match(/leagueApi\.list\([\s\S]{0,120}?\)/);
+  const listCall = leagues.match(/leagueApi\.list\(\{[\s\S]{0,200}?\}\)/);
   assert.ok(listCall, '未找到 /league/list 调用');
-  assert.ok(!listCall[0].includes('region'), '/league/list 不得带 region');
+  assert.ok(listCall[0].includes('regionQuery()'), '/league/list 必须展开 regionQuery()（大区/省份透传）');
+  // P2 的「跨区组织」提示块已退役：指示条由 PortalRegionBar indicator 承担
+  assert.ok(!leagues.includes('leagues-region-hint'), '旧 leagues-region-hint 提示块应已删除');
+  assert.ok(!leagues.includes('regionHint'), '旧 portalLeagues.regionHint 引用应已删除');
+  assert.ok(leagues.includes("mode: 'indicator'"), '已选大区时应显示 PortalRegionBar indicator 指示条');
+});
+
+test('Leagues 管理端：省市级联与参赛球队地区回填接线（P3）', () => {
+  const leagues = fs.readFileSync(new URL('../src/views/admin/Leagues.js', import.meta.url), 'utf8');
+  assert.ok(leagues.includes('ElCascader'), '缺少 ElCascader 省/市选择器');
+  assert.ok(leagues.includes('regionApi'), '缺少 regionApi（chinaChildren 懒加载）');
+  assert.match(leagues, /leaf:c\.level>=2/, '级联懒加载须以市级为叶子');
+  // 提交 payload 显式带省/市 adcode（不得整体展开带出 regionPath）
+  assert.match(
+    leagues,
+    /payload=\{name:o\.name,nameEn:o\.nameEn,description:o\.description,verified:o\.verified,sort:o\.sort,provinceAdcode:o\.provinceAdcode\|\|null,cityAdcode:o\.cityAdcode\|\|null\}/,
+    'payload 必须显式带 provinceAdcode/cityAdcode'
+  );
+  assert.ok(!/payload=\{\.\.\.o\}/.test(leagues), 'payload 不得整体展开（避免带出 regionPath）');
+  // 回填按钮：确认弹窗 + 结果摘要 + 无 adcode 禁用
+  assert.ok(leagues.includes('syncTeamRegions'), '缺少 syncTeamRegions 调用');
+  assert.ok(leagues.includes('回填参赛球队默认地区'), '缺少回填按钮文案');
+  assert.ok(leagues.includes('canSyncRegions'), '缺少联盟无 adcode 时的禁用判定');
+  assert.ok(leagues.includes('已回填'), '缺少回填结果摘要文案');
 });
