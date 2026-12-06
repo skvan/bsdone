@@ -7,7 +7,7 @@
  *
  * 语义铁律：
  *  - 审批开关按「当前租户」读取（tenantQueryPolicyService.requiredTenantId()）；
- *  - 审批通过：按申请回填 name / nameEn / description 落库，再把申请人授为 GRANT_SELF_CREATE 主办方；
+ *  - 审批通过：按申请回填 name / nameEn / description / 省市 adcode（Issue #751 P3）落库，再把申请人授为 GRANT_SELF_CREATE 主办方；
  *  - 写路径一律落 reviewedBy / reviewedAt；approve / reject 对「不存在 / 已处理（非 pending）」统一 404；
  *  - 审核者权限：仅超管 / 租户管理员（ApiPermissionService），否则 403；租户管理员限本租户（超管放行）；
  *  - 关系变更（assignInternal 内部已 evict）+ 本服务对申请人再 evict，双保险失效范围缓存；
@@ -74,6 +74,10 @@ public class LeagueProvisionService {
             req.setName(name);
             req.setNameEn(payload == null ? null : payload.getNameEn());
             req.setDescription(payload == null ? null : payload.getDescription());
+            // Issue #751 P3：省/市 adcode 随申请单透传，审批通过后回填联盟；
+            // 空串归一为 null（对齐 TeamService.normalizeBlankStringsToNull 口径，避免脏空串落库）。
+            req.setProvinceAdcode(payload == null ? null : blankToNull(payload.getProvinceAdcode()));
+            req.setCityAdcode(payload == null ? null : blankToNull(payload.getCityAdcode()));
             req.setStatus(LeagueCreateRequest.STATUS_PENDING);
             LeagueCreateRequest saved = this.leagueCreateRequestRepository.save(req);
             return Map.of("pending", true, "requestId", saved.getId());
@@ -97,6 +101,9 @@ public class LeagueProvisionService {
         payload.setName(req.getName());
         payload.setNameEn(req.getNameEn());
         payload.setDescription(req.getDescription());
+        // Issue #751 P3：申请单携带的省/市 adcode 回填联盟（null 安全：未填地区则保持为空）。
+        payload.setProvinceAdcode(req.getProvinceAdcode());
+        payload.setCityAdcode(req.getCityAdcode());
         // I1：联盟必须落在「申请租户」，而非审核者上下文租户（超管全局 token=0）。
         League created = this.leagueService.createInternalForTenant(payload, req.getTenantId());
         this.leagueOwnerAssignService.assignInternal(req.getApplicantUserId(), req.getTenantId(), created.getId(),
@@ -177,6 +184,11 @@ public class LeagueProvisionService {
             }
         }
         return req;
+    }
+
+    /** 空串/空白串归一为 null（Issue #751 P3：adcode 透传前清洗，口径对齐 LeagueService.isBlank）。 */
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     @Generated
