@@ -159,6 +159,7 @@
 | `V20261204120000__stats_region_indexes.sql` | 统计接口按区过滤索引（P2）：`idx_bs_player_team_id (team_id)`、`idx_bs_game_player_stat_team_game (team_id, game_id)`，均为 `WHERE deleted_at IS NULL` 部分索引 |
 | `V20261206100000__league_region_adcode.sql` | `bs_league` 新增 `province_adcode`/`city_adcode` `VARCHAR(12)` 可空（P3；不加索引——联盟表行数极少，按区过滤走「先查 id 集合再分页」路径，无下游 join 场景） |
 | `V20261206110000__league_sync_team_regions_api_grant.sql` | 登记 `sys_api`（`POST /league/:id/sync-team-regions`）并授权给所有已能调用 `PUT /league/update/:id` 的角色（P3） |
+| `V20261207100000__league_create_request_region_adcode.sql` | `bs_league_create_request` 新增 `province_adcode`/`city_adcode` `VARCHAR(12)` 可空（P3；门户申请建联盟走审批链路时随申请单透传省/市 adcode，审批通过后回填 `bs_league`；校验与 League/Team 同规） |
 
 ## 八、回归基线
 
@@ -175,7 +176,7 @@
 - `province_adcode`：省份行政区划代码（6 位，关联 `sys_china_region.adcode`），联盟分区归属真值来源，可回填参赛球队默认地区。
 - `city_adcode`：市行政区划代码（6 位，关联 `sys_china_region.adcode`）。
 
-「联盟按区过滤」以两列 coalesce 后的前两位判定（见第四节）；管理端 `PUT /league/update/{id}` 直接透传两字段（`@Valid` 触发 6~12 位数字校验）。
+「联盟按区过滤」以两列 coalesce 后的前两位判定（见第四节）；管理端 `PUT /league/update/{id}` 直接透传两字段（`@Valid` 触发 6~12 位数字校验）。门户申请建联盟走审批链路时省/市 adcode 随申请单（`bs_league_create_request`，`V20261207100000__league_create_request_region_adcode.sql`，空串归一为 null）透传，审批通过后由 `LeagueProvisionService.approve` 回填联盟（未填地区则保持为空）；免审批直建路径两 adcode 原样落库不变（单测 `LeagueProvisionServiceRegionAdcodeTest` 覆盖）。
 
 ### 9.2 POST /league/{id}/sync-team-regions
 

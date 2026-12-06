@@ -116,6 +116,7 @@ Note over S,H : "更新时会记录资料变更历史"
 - 地区字段（Issue #751 P3，`V20261206100000__league_region_adcode.sql`）
   - 省 provinceAdcode：可空，VARCHAR(12)，`@Pattern(regexp="\\d{6,12}")`（与 Team 同规），关联 `sys_china_region.adcode`；联盟分区归属真值来源，可回填参赛球队默认地区。
   - 市 cityAdcode：可空，VARCHAR(12)，校验同上；联盟按区过滤以 `substring(coalesce(provinceAdcode, cityAdcode), 1, 2)` 命中七大区前缀，无 adcode 的联盟自然不命中。
+  - 审批链路透传：门户申请建联盟走审批链路时省/市 adcode 随申请单（`bs_league_create_request`，`V20261207100000__league_create_request_region_adcode.sql`）透传，审批通过后落库。
 
 ```mermaid
 classDiagram
