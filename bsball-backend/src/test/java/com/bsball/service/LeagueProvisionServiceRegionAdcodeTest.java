@@ -2,11 +2,13 @@
  * Issue #751 P3：门户申请建联盟走审批链路时省/市 adcode 透传测试。
  *
  * 覆盖：
- *  - submitOrCreate 需审核：payload 两 adcode 随申请单落库；空串归一为 null；未填保持 null；
+ *  - submitOrCreate 需审核：payload 两 adcode 原样随申请单落库（未填保持 null）；空串归一已上提到
+ *    唯一收口点 LeagueService.createInternalForTenant，本类不再断言待审分支归一（见该类专项单测）；
  *  - approve：申请单两 adcode 回填 createInternalForTenant 的 League payload（null 安全）；
- *  - 免审核直建：payload 原样进 LeagueService.createInternal，两 adcode 不经申请单、正常落库；
+ *  - 免审核直建：payload 原样传给 LeagueService.createInternal（两 adcode 未被剥离）、不落申请单；
  *  - Bean Validation：League / LeagueCreateRequest 两 adcode 非法码（abc、5 位数字、超 12 位）
- *    被 @Valid 拒绝，合法 6 位码与 null 通过（校验注解与 League/Team 完全同规）。
+ *    被 @Valid 拒绝，合法 6 位码与 null 通过（校验同规：@Size/@Pattern 逐字一致；LeagueCreateRequest
+ *    另带 @Column(length=12)，League/Team 无，故仅称校验同规而非映射完全同规）。
  *
  * 风格：Mockito mock 全部依赖，手工 new LeagueProvisionService，不启动 Spring、不连库
  *       （对齐 LeagueServiceRegionFilterTest / LeagueServiceSyncTeamRegionsTest）。
@@ -131,8 +133,8 @@ class LeagueProvisionServiceRegionAdcodeTest {
     }
 
     @Test
-    @DisplayName("submitOrCreate 需审核：空串/空白串 adcode 归一为 null（对齐 normalizeBlankStringsToNull 口径）")
-    void submitOrCreate_needApproval_blankAdcodesNormalizedToNull() {
+    @DisplayName("submitOrCreate 需审核：adcode 原样落申请单（空串归一已上提到 createInternalForTenant）")
+    void submitOrCreate_needApproval_adcodesPassThroughToRequest() {
         stubNeedApproval(true);
         when(leagueCreateRequestRepository.save(any(LeagueCreateRequest.class))).thenAnswer(inv -> {
             LeagueCreateRequest r = inv.getArgument(0);
@@ -147,10 +149,12 @@ class LeagueProvisionServiceRegionAdcodeTest {
 
         service.submitOrCreate(7L, payload);
 
+        // 评审 Minor 2：待审分支不再各自归一，原值透传落申请单；blank→null 归一由 approve
+        // 回填时经唯一收口点 LeagueService.createInternalForTenant 统一完成（见 LeagueService 专项单测）。
         ArgumentCaptor<LeagueCreateRequest> captor = ArgumentCaptor.forClass(LeagueCreateRequest.class);
         verify(leagueCreateRequestRepository).save(captor.capture());
-        assertNull(captor.getValue().getProvinceAdcode());
-        assertNull(captor.getValue().getCityAdcode());
+        assertEquals("", captor.getValue().getProvinceAdcode());
+        assertEquals("   ", captor.getValue().getCityAdcode());
     }
 
     @Test
@@ -177,7 +181,7 @@ class LeagueProvisionServiceRegionAdcodeTest {
     // ------------------------------------------------------------- submitOrCreate（免审核直建）
 
     @Test
-    @DisplayName("submitOrCreate 免审核：payload 原样进 createInternal，两 adcode 正常落库、不落申请单")
+    @DisplayName("submitOrCreate 免审核：payload 原样传给 createInternal（两 adcode 未被剥离）、不落申请单")
     void submitOrCreate_noApproval_adcodesPassThrough() {
         stubNeedApproval(false);
         League payload = new League();
@@ -255,7 +259,7 @@ class LeagueProvisionServiceRegionAdcodeTest {
     }
 
     @Test
-    @DisplayName("LeagueCreateRequest：adcode 校验注解与 League/Team 完全同规")
+    @DisplayName("LeagueCreateRequest：adcode 校验同规（@Size/@Pattern 逐字一致）")
     void validation_leagueCreateRequest_rejectsInvalidAdcodes() {
         assertTrue(violationPathsOf(requestWithAdcodes("abc", null)).contains("provinceAdcode"));
         assertTrue(violationPathsOf(requestWithAdcodes(null, "12345")).contains("cityAdcode"));
