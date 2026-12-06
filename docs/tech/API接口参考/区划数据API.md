@@ -159,7 +159,7 @@
 | `V20261204120000__stats_region_indexes.sql` | 统计接口按区过滤索引（P2）：`idx_bs_player_team_id (team_id)`、`idx_bs_game_player_stat_team_game (team_id, game_id)`，均为 `WHERE deleted_at IS NULL` 部分索引 |
 | `V20261206100000__league_region_adcode.sql` | `bs_league` 新增 `province_adcode`/`city_adcode` `VARCHAR(12)` 可空（P3；不加索引——联盟表行数极少，按区过滤走「先查 id 集合再分页」路径，无下游 join 场景） |
 | `V20261206110000__league_sync_team_regions_api_grant.sql` | 登记 `sys_api`（`POST /league/:id/sync-team-regions`）并授权给所有已能调用 `PUT /league/update/:id` 的角色（P3） |
-| `V20261207100000__league_create_request_region_adcode.sql` | `bs_league_create_request` 新增 `province_adcode`/`city_adcode` `VARCHAR(12)` 可空（P3；门户申请建联盟走审批链路时随申请单透传省/市 adcode，审批通过后回填 `bs_league`；校验与 League/Team 同规） |
+| `V20261207100000__league_create_request_region_adcode.sql` | `bs_league_create_request` 新增 `province_adcode`/`city_adcode` `VARCHAR(12)` 可空（P3；门户申请建联盟走审批链路时随申请单透传省/市 adcode，审批通过后回填 `bs_league`；校验同规（@Size/@Pattern 逐字一致），详见 9.4） |
 
 ## 八、回归基线
 
@@ -176,7 +176,7 @@
 - `province_adcode`：省份行政区划代码（6 位，关联 `sys_china_region.adcode`），联盟分区归属真值来源，可回填参赛球队默认地区。
 - `city_adcode`：市行政区划代码（6 位，关联 `sys_china_region.adcode`）。
 
-「联盟按区过滤」以两列 coalesce 后的前两位判定（见第四节）；管理端 `PUT /league/update/{id}` 直接透传两字段（`@Valid` 触发 6~12 位数字校验）。门户申请建联盟走审批链路时省/市 adcode 随申请单（`bs_league_create_request`，`V20261207100000__league_create_request_region_adcode.sql`，空串归一为 null）透传，审批通过后由 `LeagueProvisionService.approve` 回填联盟（未填地区则保持为空）；免审批直建路径两 adcode 原样落库不变（单测 `LeagueProvisionServiceRegionAdcodeTest` 覆盖）。
+「联盟按区过滤」以两列 coalesce 后的前两位判定（见第四节）；管理端 `PUT /league/update/{id}` 直接透传两字段（`@Valid` 触发 6~12 位数字校验）。门户申请建联盟走审批链路时的省/市 adcode 透传与空串归一见 **9.4 审批链路透传（bs_league_create_request）**。
 
 ### 9.2 POST /league/{id}/sync-team-regions
 
@@ -215,3 +215,14 @@
 
 - **默认**：参赛球队两 adcode 均为空时，联盟的省/市 adcode 即为该队默认地区（sync 一次性回填，不改联盟）。
 - **覆盖**：球队自身 adcode 优先——球队已有任一 adcode（如因跨区参赛手改为异地）不会被联盟值覆盖；把该球队 adcode 改成异地即按新地区参与按区过滤，联盟设置不变，重复执行 sync 也不会改回。
+- **⚠️ 运营警示（跨大区参赛球队）**：给联盟归区时，若联盟内有跨大区参赛的球队，必须先到「球队管理」把该队 adcode 手填为正确地区，再执行「回填参赛球队默认地区」（sync-team-regions）。**正确顺序：① 先手填跨区队 adcode → ② 再给联盟设地区 → ③ 最后回填。** 顺序颠倒（先回填再改）会把跨区队写成联盟所在城市，且因回填遵循「绝不覆盖已有值」语义无法自动纠正，只能人工改回。
+
+### 9.4 审批链路透传（bs_league_create_request）
+
+门户申请建联盟走审批链路时，省/市 adcode 随申请单表 `bs_league_create_request`（`V20261207100000__league_create_request_region_adcode.sql`，两列 `VARCHAR(12)` 可空）透传，审批通过后才回填落库 `bs_league`：
+
+- **待审分支（submitOrCreate）**：payload 两 adcode 原样落申请单；空串/空白串→null 的归一不在本层做，而是上提到唯一收口点 `LeagueService.createInternalForTenant`（口径同 `TeamService.normalizeBlankStringsToNull`）。这样「审批回填」与「免审批直建」两条路径落库一致——否则按区过滤用 `substring(coalesce(province,city),1,2)`，coalesce 不跳空串，`''` 会让联盟在任何大区都不命中。
+- **审批通过（approve）**：申请单两 adcode 回填联盟 payload，经 `createInternalForTenant` 归一后落库 `bs_league`（未填地区则保持为空）。
+- **免审批直建**：payload 原样进 `createInternal`（→ `createInternalForTenant`），两 adcode 归一后落库、不落申请单。
+- **校验**：`LeagueCreateRequest` 两 adcode 与 `League`/`Team` **校验同规**（`@Size(max=12)` + `@Pattern("\\d{6,12}")` 逐字一致）；`LeagueCreateRequest` 另带 `@Column(length=12)`（`League`/`Team` 无），故仅称校验同规而非列映射完全同规。
+- **单测**：`LeagueProvisionServiceRegionAdcodeTest`（透传/回填/校验同规）、`LeagueServiceCreateForCurrentUserTest#createInternalForTenant_blankProvinceAdcodeNormalizedToNull`（直建收口点空串归一契约）。
