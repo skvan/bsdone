@@ -239,7 +239,7 @@ A-->>C : Result包装的响应
 - 说明
   - 七大区：NORTH 华北 / NORTHEAST 东北 / EAST 华东 / CENTRAL 华中 / SOUTH 华南 / SOUTHWEST 西南 / NORTHWEST 西北，覆盖 31 个省份 adcode；港澳台本期不纳入
   - team/game/player 列表的 region/provinceAdcode 过滤语义与错误码详见 `区划数据API.md`
-  - league/list 本期不支持 region（签名与行为不变）
+  - league/list（P3）同样支持 region/provinceAdcode，口径与 team/list 完全一致（substring(coalesce(provinceAdcode,cityAdcode),1,2) 命中大区前缀）；无 adcode 的联盟自然不命中，详见 `区划数据API.md` 第四节
 - 示例
   - 响应示例：{"code":200,"data":[{"code":"NORTH","name":"华北","provinceAdcodes":["110000",...]},...]}
 
@@ -272,8 +272,8 @@ A-->>C : Result包装的响应
 ### 联赛与赛事管理模块
 - 联赛
   - GET /league/list
-    - 查询参数：page, pageSize, sortProp, sortOrder
-    - 响应：Result<PageResult<League>>
+    - 查询参数：page, pageSize, sortProp, sortOrder, region(可选，大区 code，缺省/空串/ALL=不过滤), provinceAdcode(可选，6 位省份 adcode，在区内收窄)
+    - 响应：Result<PageResult<League>>；region 过滤口径与 team/list 一致（P3），未知 region/非法省码返回 400
   - GET /league/{id}
     - 路径参数：id
     - 响应：Result<League>
@@ -282,8 +282,11 @@ A-->>C : Result包装的响应
     - 响应：Result<Map>，返回id
   - PUT /league/update/{id}
     - 路径参数：id
-    - 请求体：League
+    - 请求体：League（P3 起可携带 provinceAdcode/cityAdcode，6~12 位数字，可空；非法格式返回 400）
     - 响应：Result<Object>
+  - POST /league/{id}/sync-team-regions
+    - 路径参数：id
+    - 响应：Result<LeagueTeamRegionSyncResultDto>，把联盟省/市 adcode 回填给「两 adcode 均为空」的参赛球队（默认值语义，绝不覆盖，幂等）；返回 leagueId、leagueAdcodes、updated[]（teamId/teamName/before/after）、skipped[]（teamId/teamName/reason）与计数；联盟不存在/已删 404，跨租户或受限身份 403，联盟两 adcode 任一为空 400（region.league.no-adcode）
   - DELETE /league/delete/{id}
     - 路径参数：id
     - 响应：Result<Object>
