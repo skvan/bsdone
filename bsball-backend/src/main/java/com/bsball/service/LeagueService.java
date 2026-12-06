@@ -191,6 +191,10 @@ public class LeagueService {
      * createInternal 保持原语义（上下文租户）；本方法仅新增显式租户入参，不改变原路径行为。
      * 批 3a 沉淀⑪硬化：直建路径补 name 长度守卫（len>200 → 400），与 submitOrCreate 待审分支同口径
      * （bs_league.name 列定义 length=200）。
+     * Issue #751 P3 评审 Minor 2：本方法是「审批回填」与「免审批直建」两条路径的唯一收口点，故在此对
+     * provinceAdcode/cityAdcode 做空串/空白串→null 归一（口径来源 TeamService.normalizeBlankStringsToNull），
+     * 保证同一份表单在两种租户开关下落库一致——否则按区过滤用 substring(coalesce(province,city),1,2)，
+     * coalesce 不跳空串，'' 会让联盟在任何大区都不命中。
      */
     public League createInternalForTenant(League entity, long tenantId) {
         entity.setTenantId(Long.valueOf(tenantId));
@@ -202,6 +206,13 @@ public class LeagueService {
             throw new BusinessException(400, "\u8054\u76df\u540d\u79f0\u8fc7\u957f");
         }
         entity.setName(name);
+        // Issue #751 P3：adcode 空串/空白串归一为 null（口径同 TeamService.normalizeBlankStringsToNull）。
+        if (LeagueService.isBlank(entity.getProvinceAdcode())) {
+            entity.setProvinceAdcode(null);
+        }
+        if (LeagueService.isBlank(entity.getCityAdcode())) {
+            entity.setCityAdcode(null);
+        }
         if (this.leagueRepository.existsByTenantIdAndNameIgnoreCaseAndDeletedAtIsNull(Long.valueOf(tenantId), name)) {
             throw new BusinessException(400, "\u8054\u76df\u540d\u79f0\u5df2\u5b58\u5728");
         }

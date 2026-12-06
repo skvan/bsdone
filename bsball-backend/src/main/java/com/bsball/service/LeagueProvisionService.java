@@ -74,10 +74,12 @@ public class LeagueProvisionService {
             req.setName(name);
             req.setNameEn(payload == null ? null : payload.getNameEn());
             req.setDescription(payload == null ? null : payload.getDescription());
-            // Issue #751 P3：省/市 adcode 随申请单透传，审批通过后回填联盟；
-            // 空串归一为 null（对齐 TeamService.normalizeBlankStringsToNull 口径，避免脏空串落库）。
-            req.setProvinceAdcode(payload == null ? null : blankToNull(payload.getProvinceAdcode()));
-            req.setCityAdcode(payload == null ? null : blankToNull(payload.getCityAdcode()));
+            // Issue #751 P3：省/市 adcode 随申请单透传，审批通过后回填联盟。
+            // 评审 Minor 2：空串归一已上提到唯一收口点 LeagueService.createInternalForTenant（口径同
+            // TeamService.normalizeBlankStringsToNull），approve 回填时统一清洗，故此处原值落申请单即可，
+            // 不再各自归一（避免两处口径分叉）。
+            req.setProvinceAdcode(payload == null ? null : payload.getProvinceAdcode());
+            req.setCityAdcode(payload == null ? null : payload.getCityAdcode());
             req.setStatus(LeagueCreateRequest.STATUS_PENDING);
             LeagueCreateRequest saved = this.leagueCreateRequestRepository.save(req);
             return Map.of("pending", true, "requestId", saved.getId());
@@ -184,11 +186,6 @@ public class LeagueProvisionService {
             }
         }
         return req;
-    }
-
-    /** 空串/空白串归一为 null（Issue #751 P3：adcode 透传前清洗，口径对齐 LeagueService.isBlank）。 */
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
     }
 
     @Generated
