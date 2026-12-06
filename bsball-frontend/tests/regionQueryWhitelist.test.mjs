@@ -115,4 +115,19 @@ test('Leagues 管理端：省市级联与参赛球队地区回填接线（P3）'
   assert.ok(leagues.includes('回填参赛球队默认地区'), '缺少回填按钮文案');
   assert.ok(leagues.includes('canSyncRegions'), '缺少联盟无 adcode 时的禁用判定');
   assert.ok(leagues.includes('已回填'), '缺少回填结果摘要文案');
+  // 评审 Minor 1/2 回归锁定：启用=编辑态取列表行库值（不读表单未保存态）且省、市均非空（对齐后端 400 守卫）
+  assert.match(
+    leagues,
+    /const row=\(T\.value\|\|\[\]\)\.find\([^)]*\.id===_\.value\)/,
+    'canSyncRegions 须取列表行库值，不得用表单未保存态判断'
+  );
+  assert.match(
+    leagues,
+    /row\?\.provinceAdcode&&row\?\.cityAdcode/,
+    '省与市均非空才允许回填（对齐 region.league.no-adcode 400 守卫）'
+  );
+  assert.ok(
+    leagues.includes('请先选择联盟所在省与市并保存后再回填'),
+    '回填 hint 须与省+市守卫同口径（评审 Minor 1）'
+  );
 });

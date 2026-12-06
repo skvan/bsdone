@@ -333,9 +333,13 @@ var Ae={
       o.regionPath=e2,o.provinceAdcode=e2[0]??null,o.cityAdcode=e2[1]??null;
     }
     // ---- Issue #751 P3：参赛球队地区回填（默认值语义，绝不覆盖；幂等可重复执行） ----
+    // 评审 Minor 1/2：启用判定=编辑态取列表行库值（该联盟在列表行数据中的省/市 adcode，不读表单未保存态），
+    //                 且省、市均非空才启用（对齐后端 syncTeamRegions 守卫：任一为空即 400 region.league.no-adcode）
     const syncBusy=f(!1);
     function canSyncRegions(){
-      return !!_.value&&!!(o.provinceAdcode||o.cityAdcode)
+      if(!_.value)return !1;
+      const row=(T.value||[]).find(r2=>r2.id===_.value);
+      return !!(row?.provinceAdcode&&row?.cityAdcode)
     }
     async function doSyncTeamRegions(){
       if(syncBusy.value||!_.value)return;
@@ -622,7 +626,7 @@ var Ae={
             ,8,["disabled","onClick"]),x("span",{
               class:"form-hint"
             }
-            ,canSyncRegions()?"把联盟已保存的省/市地区回填给未登记地区的参赛球队；已有地区的球队不会改动":"请先选择联盟所在地区并保存后再回填",-1)]),_:1
+            ,canSyncRegions()?"把联盟已保存的省/市地区回填给未登记地区的参赛球队；已有地区的球队不会改动":"请先选择联盟所在省与市并保存后再回填",-1)]),_:1
           }
           )):Ee("",!0),d(Ab)("business:league:specialRule")&&_.value?(C(),D(p,{
             key:0,label:"特殊规则能力"
