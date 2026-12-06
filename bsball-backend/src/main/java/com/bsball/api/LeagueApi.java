@@ -27,6 +27,7 @@ import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.LeagueOwnerDto;
 import com.bsball.model.dto.LeagueSpecialRulesUpdateRequest;
+import com.bsball.model.dto.LeagueTeamRegionSyncResultDto;
 import com.bsball.model.entity.League;
 import com.bsball.model.entity.LeagueCreateRequest;
 import com.bsball.model.entity.LeagueOwner;
@@ -56,9 +57,11 @@ public class LeagueApi {
     private final LeagueProvisionService leagueProvisionService;
     private final LeagueSpecialRuleService leagueSpecialRuleService;
 
+    /* Issue #751 P3：region/provinceAdcode 过滤参数，语义与 GET /team/list 逐字一致（详见区划数据API.md）。 */
+
     @GetMapping(value={"/list"})
-    public Result<PageResult<League>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
-        PageResult data = this.leagueService.list(page, pageSize, sortProp, sortOrder);
+    public Result<PageResult<League>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
+        PageResult data = this.leagueService.list(page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return Result.ok(data);
     }
 
@@ -106,6 +109,15 @@ public class LeagueApi {
     public Result<Object> delete(@PathVariable Long id) {
         this.leagueService.delete(id);
         return Result.ok(Map.of());
+    }
+
+    /**
+     * Issue #751 P3：把联盟的省/市 adcode 回填给「两 adcode 均为空」的参赛球队（默认值语义，绝不覆盖）。
+     * 守卫在服务内（不存在 404 / 跨租户或受限身份 403 / 联盟无 adcode 400）；幂等可重复执行。
+     */
+    @PostMapping(value={"/{id}/sync-team-regions"})
+    public Result<LeagueTeamRegionSyncResultDto> syncTeamRegions(@PathVariable Long id) {
+        return Result.ok(this.leagueService.syncTeamRegions(id));
     }
 
     /* 账号权限重构（批次 3a）：联盟主办方管理端点（操作者须超管 / 租户管理员，服务内校验）。 */
