@@ -533,11 +533,12 @@
     "barHint": "本页已按所选大区筛选。",
     "eventsScopeHint": "赛事与赛程已按所选大区筛选，仅列出该大区内有比赛的赛事。",
     "teamsScopeHint": "首页球队区块已按所选大区筛选，赛事与资讯仍展示全区。",
+    "leaguesScopeHint": "联盟列表已按所选大区筛选，仅显示注册在该大区内的联盟。",
     "entriesTitle": "进入分区内容",
     "entriesSub": "当前大区：{region}",
     "entryEvents": "查看该大区赛事与赛程",
     "entryTeams": "查看该大区球队",
-    "entryLeagues": "联盟为跨区组织，始终展示全部",
+    "entryLeagues": "查看该大区的联盟",
     "entryStats": "查看该大区数据排行",
     "entryStarPlayers": "查看该大区明星球员"
   },
@@ -553,8 +554,7 @@
     "created": "创建成功",
     "empty": "暂无联盟",
     "loginRequired": "请先登录后再申请创建联盟",
-    "failed": "提交失败",
-    "regionHint": "联盟为跨区组织，不随大区筛选。"
+    "failed": "提交失败"
   },
   "nav": {
     "leagues": "联盟",

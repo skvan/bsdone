@@ -1,12 +1,14 @@
 // Leagues —— 行为保真移植自编译产物 Leagues-BIaLS4-C（recon-gen-b3.mjs 生成，勿手改）
+// Issue #751 P3 登记性偏离：表单加省/市 adcode 级联（与 Teams.js 同模式）
+//               ＋「回填参赛球队默认地区」按钮（leagueApi.syncTeamRegions）
 // 别名身份经 recon-probe2.mjs 运行时探针实证；body 为编译产物正文原样
 import { nextTick as oe, withModifiers as ne, createElementBlock as ie, defineComponent as de, createTextVNode as s, computed as ue, toDisplayString as B, createElementVNode as x, unref as d, mergeProps as me, createBlock as D, ref as f, createVNode as t, withDirectives as fe, openBlock as C, withCtx as a, withKeys as _e, onMounted as ye, reactive as E, createCommentVNode as Ee, Fragment as Zz, renderList as Yy } from 'vue';
-import { ElInputNumber as se, ElDialog as re, ElTableColumn as pe, ElInput as ce, ElFormItem as ge, ElMessage as v, ElTable as ve, ElButton as be, ElCard as we, ElMessageBox as ke, vLoading as Ve, ElSwitch as Se, ElForm as Ce, ElSelect as ys, ElOption as yo } from 'element-plus';
+import { ElInputNumber as se, ElDialog as re, ElTableColumn as pe, ElInput as ce, ElFormItem as ge, ElMessage as v, ElTable as ve, ElButton as be, ElCard as we, ElMessageBox as ke, vLoading as Ve, ElSwitch as Se, ElForm as Ce, ElSelect as ys, ElOption as yo, ElCascader as Cc } from 'element-plus';
 import { useMediaQuery as xe } from '../../composables/useMediaQuery';
 import { formatDateYmd as Le } from '../../utils/dateExtras';
 import { useSettingsStore as Te } from '../../stores/settings';
 import { exportSfc as Me } from '../../utils/exportSfc';
-import { leagueApi as k } from '../../api/business';
+import { leagueApi as k, regionApi as rgApi } from '../../api/business';
 import { userApi as sn } from '../../api/system';
 import Ue from '../../components/admin/AdminListScaffold.js';
 import he from '../../components/admin/AdminPagination.js';
@@ -38,7 +40,7 @@ var Ae={
       hasPerm:Ab
     }
     =Aa(),N=Be(),O=ze(),R=De(),q=Te(),H=xe("(max-width: 768px)"),K=ue(()=>q.fillPageHeight&&!H.value),T=f([]),V=f(!1),g=f(!1),_=f(null),b=f(),o=E({
-      name:"",nameEn:"",description:"",verified:0,sort:0
+      name:"",nameEn:"",description:"",verified:0,sort:0,provinceAdcode:null,cityAdcode:null,regionPath:[]
     }
     ),Q={
       name:[{
@@ -63,15 +65,15 @@ var Ae={
       M.value=n||"id",U.value=e==="descending"?"desc":"asc",i.page=1,u()
     }
     function h(n){
-      applyMode.value=!1,_.value=n?.id??null,o.name=n?.name??"",o.nameEn=n?.nameEn??"",o.description=n?.description??"",o.verified=n?.verified?1:0,o.sort=n?.sort??0,g.value=!0,oe(()=>b.value?.clearValidate()),loadSpecialRules(_.value)
+      applyMode.value=!1,_.value=n?.id??null,o.name=n?.name??"",o.nameEn=n?.nameEn??"",o.description=n?.description??"",o.verified=n?.verified?1:0,o.sort=n?.sort??0,o.provinceAdcode=n?.provinceAdcode??null,o.cityAdcode=n?.cityAdcode??null,o.regionPath=n?.provinceAdcode&&n?.cityAdcode?[n.provinceAdcode,n.cityAdcode]:[],g.value=!0,oe(()=>b.value?.clearValidate()),loadSpecialRules(_.value)
     }
     async function j(){
       await A(async()=>{
         if(b.value)try{
-          const id=_.value,enabled=specialRulesEnabled.value,canWrite=Ab("business:league:specialRule")&&specialRulesLoaded.value,payload={...o};
+          const id=_.value,enabled=specialRulesEnabled.value,canWrite=Ab("business:league:specialRule")&&specialRulesLoaded.value,payload={name:o.name,nameEn:o.nameEn,description:o.description,verified:o.verified,sort:o.sort,provinceAdcode:o.provinceAdcode||null,cityAdcode:o.cityAdcode||null};
           await b.value.validate();
           if(applyMode.value){
-            const e=await k.portalCreate(o),a=e&&e.data||e||{};
+            const e=await k.portalCreate(payload),a=e&&e.data||e||{};
             a.pending?v.success("已提交申请，待上级审核"):v.success("创建成功"),applyMode.value=!1,g.value=!1
           }
           else if(id){
@@ -88,7 +90,7 @@ var Ae={
             rulesSaved&&v.success("修改成功"),_.value===id&&(g.value=!1)
           }
           else{
-            const e=await k.create(o),a=e&&e.data||e||{};
+            const e=await k.create(payload),a=e&&e.data||e||{};
             a.pending?v.success("已提交申请，待上级审核"):v.success("新增成功"),g.value=!1
           }
           u()
@@ -323,6 +325,43 @@ var Ae={
         specialRulesEnabled.value=t.rules.specialRulesEnabled===!0,specialRulesLoaded.value=!0
       }
       specialRulesLoading.value=!1;
+    }
+    // ---- Issue #751 P3：省/市 adcode 级联（复制 Teams.js 模式：懒加载 regionApi.chinaChildren） ----
+    const regionCascaderProps={lazy:!0,lazyLoad:async(n,e2)=>{try{const s2=0===n.level?void 0:String(n.value),r=await rgApi.chinaChildren(s2);e2(r.map(c=>({value:c.adcode,label:c.name,leaf:c.level>=2})))}catch{e2([])}}};
+    function onRegionChange(n){
+      const e2=Array.isArray(n)?n:[];
+      o.regionPath=e2,o.provinceAdcode=e2[0]??null,o.cityAdcode=e2[1]??null;
+    }
+    // ---- Issue #751 P3：参赛球队地区回填（默认值语义，绝不覆盖；幂等可重复执行） ----
+    const syncBusy=f(!1);
+    function canSyncRegions(){
+      return !!_.value&&!!(o.provinceAdcode||o.cityAdcode)
+    }
+    async function doSyncTeamRegions(){
+      if(syncBusy.value||!_.value)return;
+      try{
+        await ke.confirm("将把联盟已保存的省/市地区回填给「未登记地区」的参赛球队；已有地区的球队会跳过，不会被覆盖。确认执行？","回填确认",{
+          confirmButtonText:"确定",cancelButtonText:"取消",type:"warning"
+        }
+        )
+      }
+      catch{
+        return
+      }
+      syncBusy.value=!0;
+      try{
+        const r=await k.syncTeamRegions(_.value),uc=r?.updatedCount??(r?.updated?.length??0),sc=r?.skippedCount??(r?.skipped?.length??0);
+        await ke.alert(`已回填 ${uc} 支球队的默认地区，跳过 ${sc} 支已有地区的球队；可重复执行，不会覆盖已有地区。`,"回填完成",{
+          confirmButtonText:"知道了"
+        }
+        )
+      }
+      catch(e){
+        v.error(e?.message||"回填失败")
+      }
+      finally{
+        syncBusy.value=!1
+      }
     }
     function S(){
       i.page=1,u()
@@ -561,7 +600,31 @@ var Ae={
             }
             ,null,8,["modelValue"])]),_:1
           }
-          ),d(Ab)("business:league:specialRule")&&_.value?(C(),D(p,{
+          ),t(p,{
+            label:"所在地区"
+          }
+          ,{
+            default:a(()=>[t(Cc,{
+              modelValue:o.regionPath,"onUpdate:modelValue":onRegionChange,props:regionCascaderProps,clearable:"",placeholder:"请选择省、市"
+            }
+            ,null,8,["modelValue"])]),_:1
+          }
+          ),_.value?(C(),D(p,{
+            key:1,label:"参赛球队地区"
+          }
+          ,{
+            default:a(()=>[t(m,{
+              disabled:!canSyncRegions()||syncBusy.value,onClick:doSyncTeamRegions
+            }
+            ,{
+              default:a(()=>[s("回填参赛球队默认地区")]),_:1
+            }
+            ,8,["disabled","onClick"]),x("span",{
+              class:"form-hint"
+            }
+            ,canSyncRegions()?"把联盟已保存的省/市地区回填给未登记地区的参赛球队；已有地区的球队不会改动":"请先选择联盟所在地区并保存后再回填",-1)]),_:1
+          }
+          )):Ee("",!0),d(Ab)("business:league:specialRule")&&_.value?(C(),D(p,{
             key:0,label:"特殊规则能力"
           }
           ,{

@@ -19,7 +19,11 @@ export const leagueApi = {
   // ---- 联赛收费能力（Issue #275）：specialRulesEnabled 控制该联赛是否可配置赛事级特殊规则；
   //      extraBatter/forceHalf 旧键 deprecated（已迁移到赛事级）；GET 返回生效值（含默认兜底） ----
   specialRules: (id) => getData(`/api/league/${id}/special-rules`),
-  updateSpecialRules: (id, rules) => put(`/api/league/${id}/special-rules`, { rules })
+  updateSpecialRules: (id, rules) => put(`/api/league/${id}/special-rules`, { rules }),
+  // ---- Issue #751 P3：把联盟省/市 adcode 回填给「两 adcode 均为空」的参赛球队（默认值语义，
+  //      绝不覆盖；幂等可重复执行）。响应 data：{leagueId, leagueAdcodes, updated[], skipped[],
+  //      updatedCount, skippedCount}；联盟无 adcode 时后端 400（region.league.no-adcode） ----
+  syncTeamRegions: (id) => post(`/api/league/${id}/sync-team-regions`, {}).then((r) => r?.data ?? r)
 };
 
 // 球队负责人管理（建盟链路批次：指派球队管理员；受限角色仅本队；无主球队由超管/租管指派，Issue #318）
