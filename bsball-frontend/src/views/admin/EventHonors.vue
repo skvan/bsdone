@@ -21,6 +21,11 @@
         <el-button type="primary" @click="load">{{ t('common.retry') }}</el-button>
       </div>
 
+      <div v-else-if="notEnded" class="load-error" data-testid="honors-not-ended">
+        <p>{{ t('honors.errors.notEnded') }}</p>
+        <el-button type="primary" @click="goBack">{{ t('honors.back') }}</el-button>
+      </div>
+
       <template v-else-if="data">
         <el-alert v-if="!canEdit" type="warning" :closable="false" show-icon :title="t('honors.errors.notEnded')" />
 
@@ -510,6 +515,7 @@ const { submitting, withSubmitLock } = useSubmitLock();
 const eventId = computed(() => String(route.params.eventId ?? ''));
 const loading = ref(false);
 const loadError = ref(false);
+const notEnded = ref(false);
 const data = ref(null);
 const activeTab = ref('lineup');
 const lineupDraft = ref({});
@@ -640,16 +646,29 @@ function handleBeforeUnload(event) {
 async function load() {
   loading.value = true;
   loadError.value = false;
-  const result = await eventHonorsApi.get(eventId.value);
-  loading.value = false;
-  if (!result) {
-    loadError.value = true;
+  notEnded.value = false;
+  try {
+    const result = await eventHonorsApi.get(eventId.value);
+    if (!result) {
+      loadError.value = true;
+      data.value = null;
+      return false;
+    }
+    data.value = result;
+    resetDrafts();
+    return true;
+  } catch (e) {
     data.value = null;
+    if (e?.apiCode === 400 && String(e?.message || '').includes('赛事结束')) {
+      // GET /honors 的「未结束」400：展示专用提示而非通用加载失败（其余 400 仍走通用错误）
+      notEnded.value = true;
+    } else {
+      loadError.value = true;
+    }
     return false;
+  } finally {
+    loading.value = false;
   }
-  data.value = result;
-  resetDrafts();
-  return true;
 }
 
 function resetDrafts() {
@@ -689,12 +708,19 @@ async function save() {
   }
   await withSubmitLock(async () => {
     try {
-      const payload = buildHonorsPayload(slots.value, awards.value, lineupDraft.value, awardDraft.value);
+      const payload = {
+        ...buildHonorsPayload(slots.value, awards.value, lineupDraft.value, awardDraft.value),
+        // 并发校验：回传读取时的指纹；后端在赛事行锁内比对，不一致返回 409
+        expectedVersion: data.value?.version ?? null
+      };
       await eventHonorsApi.save(eventId.value, payload);
       ElMessage.success(t('honors.saved'));
       await load();
     } catch (e) {
-      if (e?.apiCode === 403) ElMessage.error(t('honors.errors.saveForbidden'));
+      if (e?.apiCode === 409) {
+        // 不自动 load：避免静默丢弃用户其他未保存修改；用户可用「刷新」按钮（有脏确认）获取最新内容
+        ElMessage.error(t('honors.errors.staleSave'));
+      } else if (e?.apiCode === 403) ElMessage.error(t('honors.errors.saveForbidden'));
       else if (e?.apiCode === 400) ElMessage.error(t('honors.errors.saveInvalid'));
       else ElMessage.error(e?.message || t('honors.saveFailed'));
     }

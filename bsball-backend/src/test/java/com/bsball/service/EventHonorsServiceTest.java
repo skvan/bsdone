@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -211,6 +212,33 @@ class EventHonorsServiceTest {
         EventHonorsAwardDto award = this.award(dto, "GOLD_GLOVE", "1B");
         assertEquals(6L, award.recommended().playerId());
         assertTrue(award.qualified());
+    }
+
+    @Test
+    @DisplayName("金手套人工替换：球员不在该守位候选时按守备榜展示（不混入打击数据）")
+    void get_manualGoldGloveOutsideCandidatesUsesFieldingStats() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        // 同一球员在打击池也有数据：修复前会按打击口径回落（stats 出现 ops），本用例钉住回归
+        this.stubBattingPool(event, List.of(this.batting(77L, "替补捕手", 30, 0.4, 0.6)));
+        // 该守位候选只有 88 号；人工选择的 77 号不在候选，但仍在球员级守备榜
+        this.stubPositionFielding(event, position -> "C".equals(position)
+                ? List.of(this.fieldingMap(88L, "候选捕手", 120, 50, 2, 1, 98.1)) : List.of());
+        lenient().when(this.statsLeadersMapper.selectFieldingLeadersPage(any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()))
+                .thenReturn(List.of(this.fielding(77L, "替补捕手", 40.0, 97.0)));
+        EventAward manual = this.awardRow("GOLD_GLOVE", "C", 77L, TEAM_A);
+        when(this.awardRepository.findByEventId(EVENT_ID)).thenReturn(List.of(manual));
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto award = this.award(dto, "GOLD_GLOVE", "C");
+        assertTrue(award.manual());
+        assertEquals(77L, award.selected().playerId());
+        assertEquals(97.0, award.selected().score());
+        assertNotNull(award.selected().stats().get("tcPct"));
+        assertNotNull(award.selected().stats().get("po"));
+        assertNull(award.selected().stats().get("ops"));
+        assertTrue(award.selected().qualified());
     }
 
     @Test
@@ -481,6 +509,75 @@ class EventHonorsServiceTest {
 
         verify(this.eventRepository).findByIdForUpdate(EVENT_ID);
         verify(this.eventRepository, never()).findById(EVENT_ID);
+    }
+
+    @Test
+    @DisplayName("save：expectedVersion 与当前人工行指纹一致时允许保存")
+    void save_acceptsMatchingVersion() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        EventBestLineupSlot existing = this.lineupRow("C", 77L, 88L);
+        when(this.slotRepository.findByEventId(EVENT_ID)).thenReturn(List.of(existing));
+        String version = EventHonorsService.versionOf(List.of(existing), List.of());
+
+        this.service.save(event.getId(), new EventHonorsSaveRequest(
+                List.of(new EventHonorsSaveRequest.Selection("C", 77L)), null, version));
+
+        ArgumentCaptor<EventBestLineupSlot> captor = ArgumentCaptor.forClass(EventBestLineupSlot.class);
+        verify(this.slotRepository).save(captor.capture());
+        assertEquals(77L, captor.getValue().getPlayerId());
+    }
+
+    @Test
+    @DisplayName("save：expectedVersion 过期时返回 409 且不写入")
+    void save_rejectsStaleVersion() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        when(this.slotRepository.findByEventId(EVENT_ID)).thenReturn(List.of());
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> this.service.save(event.getId(),
+                new EventHonorsSaveRequest(List.of(new EventHonorsSaveRequest.Selection("C", 77L)), null,
+                        "stale-version")));
+
+        assertEquals(409, ex.getCode());
+        verify(this.slotRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("save：expectedVersion 指纹包含奖项行（奖项变更同样触发 409）")
+    void save_staleVersionDetectsAwardChanges() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        EventAward existing = this.awardRow("MVP", "", 1L, TEAM_A);
+        when(this.awardRepository.findByEventId(EVENT_ID)).thenReturn(List.of(existing));
+        String stale = EventHonorsService.versionOf(List.of(), List.of());
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> this.service.save(event.getId(),
+                new EventHonorsSaveRequest(null, List.of(), stale)));
+
+        assertEquals(409, ex.getCode());
+        verify(this.awardRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("save：expectedVersion 为空白时跳过并发校验（兼容旧客户端）")
+    void save_blankExpectedVersionSkipsVersionCheck() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+
+        assertDoesNotThrow(() -> this.service.save(event.getId(),
+                new EventHonorsSaveRequest(List.of(), List.of(), "   ")));
+    }
+
+    @Test
+    @DisplayName("get：version 随人工行变化，系统推荐不参与指纹")
+    void get_versionReflectsManualRows() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        EventHonorsDto empty = this.service.get(EVENT_ID);
+        EventBestLineupSlot row = this.lineupRow("C", 77L, 88L);
+        when(this.slotRepository.findByEventId(EVENT_ID)).thenReturn(List.of(row));
+
+        EventHonorsDto withManual = this.service.get(EVENT_ID);
+
+        assertNotNull(empty.version());
+        assertNotEquals(empty.version(), withManual.version());
+        assertEquals(EventHonorsService.versionOf(List.of(row), List.of()), withManual.version());
     }
 
     // ---------- 保存：个人奖项 ----------

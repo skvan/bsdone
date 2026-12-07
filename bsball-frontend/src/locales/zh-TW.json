@@ -3570,7 +3570,8 @@
       "notEnded": "賽事結束後才能評選賽事榮譽",
       "conflict": "該球員已在 {position}，同一球員不能佔據多個位置",
       "saveForbidden": "沒有儲存賽事榮譽的權限",
-      "saveInvalid": "儲存內容不符合評選規則，請檢查後重試"
+      "saveInvalid": "儲存內容不符合評選規則，請檢查後重試",
+      "staleSave": "賽事榮譽已被他人修改，重新整理後將顯示最新內容"
     }
   },
   "awards": {

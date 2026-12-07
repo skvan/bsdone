@@ -251,7 +251,9 @@ export const eventRegistrationApi = {
 
 // 赛事荣誉（Issue #307）：赛事结束后读取系统推荐/保存最佳阵容与个人奖项
 export const eventHonorsApi = {
-  get: (eventId) => getData(`/api/event/${eventId}/honors`),
+  // 用原始 get（抛错）而非 getData：需在页面区分「赛事未结束 400」与通用加载失败，
+  // 且避免 getData 的全局「加载失败」toast 抢占页面的专用提示。
+  get: async (eventId) => (await get(`/api/event/${eventId}/honors`)).data ?? null,
   save: (eventId, data) => put(`/api/event/${eventId}/honors`, data)
 };
 

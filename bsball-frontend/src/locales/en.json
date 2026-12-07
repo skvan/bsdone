@@ -3569,7 +3569,8 @@
       "notEnded": "Event honors can only be selected after the event ends",
       "conflict": "This player is already at {position}; a player cannot occupy multiple positions",
       "saveForbidden": "You do not have permission to save event honors",
-      "saveInvalid": "The submitted selections violate the selection rules. Please review and try again."
+      "saveInvalid": "The submitted selections violate the selection rules. Please review and try again.",
+      "staleSave": "Event honors were modified by someone else. The latest version will be shown after refresh."
     }
   },
   "awards": {
