@@ -52,8 +52,8 @@ public class TeamApi {
     }
 
     @GetMapping(value={"/list"})
-    public Result<PageResult<Team>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
-        PageResult data = this.teamService.list(page, pageSize, sortProp, sortOrder);
+    public Result<PageResult<Team>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
+        PageResult data = this.teamService.list(page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return Result.ok(data);
     }
 
