@@ -67,6 +67,21 @@ export function parseRegionQuery(query) {
 }
 
 /**
+ * 用户主动点击大区按钮时的选区调和：省份优先级高于大区（见 parseRegionQuery），
+ * 若沿用旧省份会把刚点的大区解析回去，表现为「切换无反应」。
+ * 因此省份不属于新大区时清掉省份，以用户刚点的大区为准；同区则保留省份。
+ * 新大区为 ALL 时不动省份（由调用方显式清省份，保持既有行为）。
+ * @returns {{region: string, provinceAdcode: string}}
+ */
+export function reconcileRegionSelection(region, provinceAdcode) {
+  const code = normalizeRegionCode(region);
+  const province = normalizeProvinceAdcode(provinceAdcode);
+  if (!province || code === REGION_ALL) return { region: code, provinceAdcode: province };
+  if (regionCodeFromProvinceAdcode(province) !== code) return { region: code, provinceAdcode: '' };
+  return { region: code, provinceAdcode: province };
+}
+
+/**
  * 初始选区推导（分区页/Welcome 入口共用）：URL 是运行时真相，localStorage 只作缺省值。
  * - URL 显式给出 region/provinceAdcode（哪怕是脏值）→ 一律以 URL 归一化结果为准；
  *   脏值经 normalize* 回退 ALL，不静默套用本地默认值（避免「以为清掉了其实还在筛」）。
