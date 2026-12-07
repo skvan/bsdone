@@ -136,7 +136,7 @@
 3. 不传 `region`/`provinceAdcode`（或传 `ALL`/空串/纯空格）时，九条统计接口结果与改动前逐行、`total` 完全一致。
 4. 未知大区 / 非法省码 / 省份不属于所给大区仍复用既有三条 messageKey（业务码 400，同时映射 HTTP 400），未新增消息键。
 
-**索引**：`V20261204120000__stats_region_indexes.sql` 新增 `bs_player(team_id)`、`bs_game_player_stat(team_id, game_id)` 部分索引（`WHERE deleted_at IS NULL`）。
+**索引**：`V20261204120000__stats_region_indexes.sql` 新增 `bs_player(team_id)` 部分索引（`WHERE deleted_at IS NULL`，个人榜内连接可下推）、`bs_game_player_stat(team_id, game_id)` 与 `bs_game_fielding_pos_stat(team_id, game_id)` 非部分索引（球队榜查询不含软删谓词，部分索引不会被 planner 选用；位置榜与之统一口径）。
 
 ## 六、权限
 
@@ -156,7 +156,7 @@
 |---|---|
 | `V20261204100000__region_china_groups_api_grant.sql` | 登记 `sys_api`（`GET /region/china/groups`）并按 children 授权集合同步 `sys_role_api` |
 | `V20261204110000__region_filter_indexes.sql` | 按区过滤索引：`idx_bs_game_home_team_id`、`idx_bs_game_away_team_id`、`idx_player_team_player_current (player_id, is_current)`，均为 `WHERE deleted_at IS NULL` 部分索引 |
-| `V20261204120000__stats_region_indexes.sql` | 统计接口按区过滤索引（P2）：`idx_bs_player_team_id (team_id)`、`idx_bs_game_player_stat_team_game (team_id, game_id)`，均为 `WHERE deleted_at IS NULL` 部分索引 |
+| `V20261204120000__stats_region_indexes.sql` | 统计接口按区过滤索引（P2）：`idx_bs_player_team_id (team_id)` 为 `WHERE deleted_at IS NULL` 部分索引；`idx_bs_game_player_stat_team_game (team_id, game_id)`、`idx_bs_game_fielding_pos_stat_team_game (team_id, game_id)` 为非部分索引 |
 | `V20261206100000__league_region_adcode.sql` | `bs_league` 新增 `province_adcode`/`city_adcode` `VARCHAR(12)` 可空（P3；不加索引——联盟表行数极少，按区过滤走「先查 id 集合再分页」路径，无下游 join 场景） |
 | `V20261206110000__league_sync_team_regions_api_grant.sql` | 登记 `sys_api`（`POST /league/:id/sync-team-regions`）并授权给所有已能调用 `PUT /league/update/:id` 的角色（P3） |
 | `V20261207100000__league_create_request_region_adcode.sql` | `bs_league_create_request` 新增 `province_adcode`/`city_adcode` `VARCHAR(12)` 可空（P3；门户申请建联盟走审批链路时随申请单透传省/市 adcode，审批通过后回填 `bs_league`；校验同规（@Size/@Pattern 逐字一致），详见 9.4） |

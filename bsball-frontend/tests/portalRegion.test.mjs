@@ -15,6 +15,7 @@ import {
   regionCodeFromProvinceAdcode,
   buildRegionQuery,
   parseRegionQuery,
+  reconcileRegionSelection,
   resolveInitialRegion,
   serializeRegionState,
   parseRegionState,
@@ -179,4 +180,16 @@ test('sameQueryExceptRegion：仅大区/省份变化才算「仅大区切换」�
     sameQueryExceptRegion({ region: 'SOUTH', tab: 'x', page: '1' }, { page: '1', tab: 'x', region: 'EAST' }),
     true
   );
+});
+
+test('reconcileRegionSelection：切换大区清掉跨区省份，同区保留，ALL 不动省份', () => {
+  // 已下钻广东（SOUTH），点华东 → 省份清空并落到 EAST（修复「切换大区无反应」）
+  assert.deepEqual(reconcileRegionSelection('EAST', '440000'), { region: 'EAST', provinceAdcode: '' });
+  // 点本区（华南）→ 保留省份
+  assert.deepEqual(reconcileRegionSelection('SOUTH', '440000'), { region: 'SOUTH', provinceAdcode: '440000' });
+  // 点全区 → 不擅自清省份（由调用方显式清，保持既有行为）
+  assert.deepEqual(reconcileRegionSelection('ALL', '440000'), { region: 'ALL', provinceAdcode: '440000' });
+  // 无省份 / 脏省份 → 归一后返回
+  assert.deepEqual(reconcileRegionSelection('northwest', ''), { region: 'NORTHWEST', provinceAdcode: '' });
+  assert.deepEqual(reconcileRegionSelection('EAST', '44000'), { region: 'EAST', provinceAdcode: '' });
 });

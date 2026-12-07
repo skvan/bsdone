@@ -14,6 +14,7 @@ import {
   normalizeRegionCode,
   parseRegionQuery,
   parseRegionState,
+  reconcileRegionSelection,
   resolveInitialRegion,
   serializeRegionState
 } from '../utils/portalRegionQuery';
@@ -66,13 +67,10 @@ export const usePortalRegionStore = defineStore('portalRegion', () => {
 
   // 只改内存态（不写 storage / 不改 URL）—— URL 由 router.replace 负责
   function setRegion(next) {
-    const code = normalizeRegionCode(next);
-    region.value = code;
-    // 省份与大区冲突时清掉省份（后端两者同时给出会 400）
-    if (provinceAdcode.value && code !== REGION_ALL) {
-      const parsed = parseRegionQuery({ region: code, provinceAdcode: provinceAdcode.value });
-      provinceAdcode.value = parsed.provinceAdcode;
-    }
+    // 评审修复：省份优先级高于大区，切换大区时必须清掉不属新区的省份，否则点击会被解析回原大区（no-op）
+    const selection = reconcileRegionSelection(next, provinceAdcode.value);
+    region.value = selection.region;
+    provinceAdcode.value = selection.provinceAdcode;
   }
 
   function setProvince(next) {
