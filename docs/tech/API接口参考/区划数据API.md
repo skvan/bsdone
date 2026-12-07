@@ -5,6 +5,7 @@
 - `GET /region/china/children`：行政区划级联（读库 `sys_china_region`，P0 已有）。
 - `GET /region/china/groups`：中国大陆七大区静态分组目录（P1 新增，不查库）。
 - `region` / `provinceAdcode` 过滤参数：作用于 `GET /team/list`、`GET /game/list`、`GET /player/list`，详见 `球队球员API.md`、`比赛管理API.md`。
+- **统计接口按区过滤（P2 新增）**：`GET /stats/leaders/batting`、`/stats/leaders/pitching`、`/stats/leaders/fielding`、`/stats/leaders/fielding-positions`、`/stats/leaders/team-batting`、`/stats/leaders/team-pitching`、`/stats/leaders/team-fielding`、`/stats/standings`、`/stats/star/toplist` 也支持 `region` / `provinceAdcode`，详见 `统计分析API.md` 与下文第五节。
 
 > **League 本期不接区划过滤**：`GET /league/list` 的签名与行为完全不变，「联盟按区过滤」另行处理。
 
@@ -118,7 +119,25 @@
 
 四条 `region.*` 均为参数校验错误：业务码 400，同时由 `GlobalExceptionHandler` 映射为 HTTP 400；`msg` 按 `X-UI-Locale` / `Accept-Language` 解析。
 
-## 五、权限
+## 五、统计接口按区过滤（Issue #751 P2）
+
+九个统计端点新增可选 `region` / `provinceAdcode`，参数语义、校验与错误文案与列表接口完全一致（见上文「四、列表按区过滤参数」第 1–4 条）：
+
+- 个人榜：`GET /stats/leaders/batting`、`GET /stats/leaders/pitching`、`GET /stats/leaders/fielding`、`GET /stats/leaders/fielding-positions`
+- 球队榜：`GET /stats/leaders/team-batting`、`GET /stats/leaders/team-pitching`、`GET /stats/leaders/team-fielding`
+- 积分榜：`GET /stats/standings`（行级过滤：战绩仍按全部比赛计算，只保留本区球队行后再分页，`total` 为过滤后行数）
+- 明星球员榜：`GET /stats/star/toplist`（已支持；区域队集作为内部击球/投球榜的 `teamIds`）
+
+**与 teamIds 的交集规则**
+
+1. `region`/`provinceAdcode` 解析出区域球队集合后，与既有 `teamIds`/`teamId` 取交集，再交给统计 SQL；任一侧缺省表示不限制。
+2. 交集为空（或区域内没有球队）→ 直接返回空页/空列表，不会生成 `IN ()`，也不会退化为不过滤。
+3. 不传 `region`/`provinceAdcode`（或传 `ALL`/空串/纯空格）时，九条统计接口结果与改动前逐行、`total` 完全一致。
+4. 未知大区 / 非法省码 / 省份不属于所给大区仍复用既有三条 messageKey（业务码 400，同时映射 HTTP 400），未新增消息键。
+
+**索引**：`V20261204120000__stats_region_indexes.sql` 新增 `bs_player(team_id)` 部分索引（`WHERE deleted_at IS NULL`，个人榜内连接可下推）、`bs_game_player_stat(team_id, game_id)` 与 `bs_game_fielding_pos_stat(team_id, game_id)` 非部分索引（球队榜查询不含软删谓词，部分索引不会被 planner 选用；位置榜与之统一口径）。
+
+## 六、权限
 
 | 接口 | sys_api 登记 | 授权对象 |
 |---|---|---|
@@ -129,14 +148,16 @@
 - guest（匿名门户）：`isGuestRolePublicGetApi` 默认只放行 stadium/league/team/event/game/stats/player/coach 等前缀，`/region/china/*` 不在默认集合内；groups 与 children 口径一致，不存在 groups 比 children 更严格导致的 403。
 - 管理员角色启动时自动补绑全部 API；门户受限角色（team_manager / league_organizer / member）与 children 现状一致，不额外授予。
 
-## 六、数据库迁移
+## 七、数据库迁移
 
 | 版本 | 内容 |
 |---|---|
 | `V20261204100000__region_china_groups_api_grant.sql` | 登记 `sys_api`（`GET /region/china/groups`）并按 children 授权集合同步 `sys_role_api` |
 | `V20261204110000__region_filter_indexes.sql` | 按区过滤索引：`idx_bs_game_home_team_id`、`idx_bs_game_away_team_id`、`idx_player_team_player_current (player_id, is_current)`，均为 `WHERE deleted_at IS NULL` 部分索引 |
+| `V20261204120000__stats_region_indexes.sql` | 统计接口按区过滤索引（P2）：`idx_bs_player_team_id (team_id)` 为 `WHERE deleted_at IS NULL` 部分索引；`idx_bs_game_player_stat_team_game (team_id, game_id)`、`idx_bs_game_fielding_pos_stat_team_game (team_id, game_id)` 为非部分索引 |
 
-## 七、回归基线
+## 八、回归基线
 
 - 不传 `region` / `provinceAdcode` 时，`team/list`、`game/list`、`player/list` 的结果与改动前逐 id、`total` 完全一致（单测覆盖）。
+- 统计接口（9 条）不传 `region`/`provinceAdcode` 时结果与改动前一致；按区过滤与 `teamIds` 取交集，交集为空直接空页（单测 `StatsServiceRegionFilterTest` 覆盖）。
 - `league/list` 无任何新增参数与行为变化。

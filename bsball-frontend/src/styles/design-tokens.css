@@ -32,6 +32,9 @@
   --bs-success: #1f7a5a;
   --bs-danger: #b5122e;
 
+  /* 地图选中大区的省份高亮（鲜红，与金色主色区分） */
+  --bs-map-selected: #C8102E;
+
   --bs-hero-start: #0a2442;
   --bs-hero-mid: #071a33;
   --bs-hero-end: #041020;
@@ -109,6 +112,8 @@ html[data-portal-theme="dark"] {
 
   --bs-success: #5fd3a5;
   --bs-danger: #f0758b;
+
+  --bs-map-selected: #FF5C6C;
 
   --bs-hero-start: #0a1b30;
   --bs-hero-mid: #06101d;

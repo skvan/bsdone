@@ -25,6 +25,10 @@ import { resolveNoticeCoverUrl as B } from '../../utils/noticeContentImage';
 import { appendCacheVersion as De } from '../../utils/assetCacheUrl';
 import { parseCacheTimestamp as Lt } from '../../utils/assetCacheUrl';
 import '../../styles/legacy/home.css';
+// #751 P2 region：首页球队区块按大区收窄（勿手改文件的登记性偏离；事件区块保持全区）
+import { usePortalRegion as Ur } from '../../composables/usePortalRegion';
+// #751 P2 评审 M1：大区作用域指示（当前大区 + 清除入口），与 PortalTeams 的 Scope bar 同一视觉语义
+import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
 var Ct={
   class:"portal-home"
 }
@@ -281,6 +285,12 @@ var Ct={
       t:u
     }
     =kt(),ze=Mt,Ne=[0,1];
+    // #751 P2 region：URL 优先同步（无 region 时保持全区）
+    const{
+      regionQuery:Rq,syncFromRoute:Rs,store:Rst
+    }
+    =Ur();
+    Rs();
     function me(e,l,n){
       const v=(e??"").trim()||l;
       let m;
@@ -297,6 +307,34 @@ var Ct={
       src:me(e.imageUrl,"ticket/tk.jpg",Ie(e)),linkUrl:e.linkUrl??""
     }
     ))),w=f([]),S=f(!0),$=f([]),y=g(()=>$.value[0]??null),ae=g(()=>$.value.slice(1,3)),se=f([]),oe=f([]);
+    // #751 P2 评审 M1：球队区块重取的并发保护——序号只让「最后一次选择」的响应落地
+    let homeTeamsSeq=0;
+    // #751 P2 region：球队区块取数（首屏与「大区变更后重取」共用同一份参数）
+    async function loadHomeTeams(){
+      const{
+        list:e
+      }
+      =await bt.list({
+        page:1,pageSize:V,showInPortal:1,sortProp:"id",sortOrder:"asc",
+        // #751 P2 region：仅球队区块按区筛选（事件区块仍为全区）
+        ...Rq()
+      }
+      );
+      return e||[]
+    }
+    // #751 P2 评审 M1：大区/省份变更后仅重取球队区块（不加骨架、不重挂整页；清除即回退全量）
+    Me(()=>[Rst.region,Rst.provinceAdcode],()=>{
+      const e=++homeTeamsSeq;
+      loadHomeTeams().then(l=>{
+        e===homeTeamsSeq&&(oe.value=l)
+      }
+      ).catch(l=>{
+        // 评审 m3：失败保留原数据（不得把网络失败伪装成「该大区暂无数据」），仅告警，切换大区可再次重试
+        e===homeTeamsSeq&&console.warn("[Home] 大区球队区块重取失败，保留原数据",l)
+      }
+      )
+    }
+    );
     function Fe(e,l,n){
       return Math.max(1,Math.floor((Math.max(0,e)+n)/(l+n)))
     }
@@ -505,15 +543,13 @@ var Ct={
         S.value=!1
       }
       if(tt()||(P.value=!1),(async()=>{
+        const s=++homeTeamsSeq;
         try{
           const[l,n]=await Promise.all([Et.list({
             page:1,pageSize:F
           }
-          ),bt.list({
-            page:1,pageSize:V,showInPortal:1,sortProp:"id",sortOrder:"asc"
-          }
-          )]);
-          se.value=(l.list||[]).sort((v,m)=>(m.startDate||"").localeCompare(v.startDate||"")).slice(0,F),oe.value=n.list||[]
+          ),loadHomeTeams()]);
+          se.value=(l.list||[]).sort((v,m)=>(m.startDate||"").localeCompare(v.startDate||"")).slice(0,F),s===homeTeamsSeq&&(oe.value=n)
         }
         finally{
           P.value=!1
@@ -778,7 +814,10 @@ var Ct={
       ,{
         default:d(()=>[A(c(t(u)("home.more")),1)]),_:1
       }
-      ,8,["to"])]),a("div",Sa,[P.value?(o(),i("div",{
+      ,8,["to"])]),a("div",Sa,[s(PortalRegionBar,{
+        key:"region-scope",mode:"indicator",hintKey:"region.teamsScopeHint"
+      }
+      ),P.value?(o(),i("div",{
         key:0,ref_for:!0,ref_key:"homeTeamsGridRef",ref:U,class:"teams-grid teams-grid--skeleton"
       }
       ,[(o(!0),i(x,null,b(Ge.value,r=>(o(),i("div",{
@@ -821,7 +860,7 @@ var Ct={
         ,null,8,Pa)):_("",!0),r.city?(o(),i("p",Ha,[r.city?(o(),i("span",Da,c(r.city),1)):_("",!0)])):_("",!0)])]),_:2
       }
       ,1032,["to"]))),128))],512)):(o(),i("div",Oa,[s(de,{
-        description:t(u)("home.noTeams"),"image-size":88
+        description:t(u)(Rst.isFiltered?"region.empty":"home.noTeams"),"image-size":88
       }
       ,null,8,["description"])]))]),a("div",Ra,[s(p,{
         to:t(h)("teams"),class:"more-link"

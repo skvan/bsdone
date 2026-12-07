@@ -13,6 +13,9 @@ import { useTenantRouter as qe } from '../../composables/useTenantRouter';
 import { DEFAULT_AVATAR_SVG_PATH as Ge } from '../../utils/placeholderAssets';
 import { parseYearList as Re } from '../../utils/portalYearQuery';
 import '../../styles/legacy/star-players.css';
+// #751 P2 region：门户外壳大区筛选（勿手改文件的登记性偏离）
+import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
+import { usePortalRegion as Ur } from '../../composables/usePortalRegion';
 var Ce={
   class:"star-players-page"
 }
@@ -106,7 +109,14 @@ var Ce={
     const{
       portalPath:O
     }
-    =qe(),d=Ie(),Z=Be(),q=y(!1),ee=[2026,2025,2024,2023],ae={
+    =qe(),d=Ie(),Z=Be(),q=y(!1);
+    // #751 P2 region：URL 优先同步（大区/省份由 portalRegion store 持有；query 变更由下方 watcher 善后）
+    const{
+      regionQuery:Rq,syncFromRoute:Rs
+    }
+    =Ur();
+    Rs();
+    const ee=[2026,2025,2024,2023],ae={
       2026:{
         batting:[{
           award:"安打王",winner:"待公布",team:"-",position:"-",value:"-"
@@ -305,7 +315,8 @@ var Ce={
       F.value=!0;
       try{
         const e=(await Ne.getStarTopList({
-          years:_.value.length?_.value:void 0,eventIds:g.value.length?g.value:void 0,gameMode:f.value||void 0,limit:sa
+          // #751 P2 region：明星榜按大区收窄（getStarTopList 白名单已透传）
+          ...Rq(),years:_.value.length?_.value:void 0,eventIds:g.value.length?g.value:void 0,gameMode:f.value||void 0,limit:sa
         }
         ))?.metrics??[],t=new Map(e.map(r=>[r.key,r])),n=ie.map(r=>t.get(r)).filter(r=>!!r).map(r=>({
           key:r.key,title:r.title,group:r.group,valueLabel:r.valueLabel,valueProp:r.valueProp,rows:r.rows??[]
@@ -347,7 +358,7 @@ var Ce={
     }
     ),(e,t)=>{
       const n=fe,h=Ae,r=we,u=me,s=Se,M=_e,Y=xe("router-link"),b=ye,j=ge,k=ke,pe=be;
-      return m(),c("div",Ce,[L.value==="leaders"?(m(),c("div",Oe,[p("div",De,[l(h,{
+      return m(),c("div",Ce,[l(PortalRegionBar,{key:"region-bar"}),L.value==="leaders"?(m(),c("div",Oe,[p("div",De,[l(h,{
         modelValue:_.value,"onUpdate:modelValue":t[0]||(t[0]=a=>_.value=a),multiple:"",clearable:"","collapse-tags":"","collapse-tags-tooltip":"",class:"filter-select",placeholder:i(o)("starPlayers.allYears")
       }
       ,{

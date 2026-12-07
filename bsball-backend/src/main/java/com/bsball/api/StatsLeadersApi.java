@@ -32,82 +32,82 @@ public class StatsLeadersApi {
     private final StatsService statsService;
 
     @GetMapping(value={"/leaders/batting"})
-    public Result<PageResult<Map<String, Object>>> leadersBatting(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
+    public Result<PageResult<Map<String, Object>>> leadersBatting(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getBattingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder);
+        PageResult pr = this.statsService.getBattingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/leaders/pitching"})
-    public Result<PageResult<Map<String, Object>>> leadersPitching(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
+    public Result<PageResult<Map<String, Object>>> leadersPitching(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getPitchingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder);
+        PageResult pr = this.statsService.getPitchingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/leaders/fielding"})
-    public Result<PageResult<Map<String, Object>>> leadersFielding(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
+    public Result<PageResult<Map<String, Object>>> leadersFielding(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getFieldingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder);
+        PageResult pr = this.statsService.getFieldingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/leaders/fielding-positions"})
-    public Result<PageResult<Map<String, Object>>> leadersFieldingPositions(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="9") Integer minOuts, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
+    public Result<PageResult<Map<String, Object>>> leadersFieldingPositions(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="9") Integer minOuts, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List<Long> eids = this.parseLongList(eventIds);
         List<String> yrs = this.parseStringList(years);
         List<Long> tids = this.resolveTeamIds(teamIds, teamId);
-        PageResult pr = this.statsService.getFieldingPositionLeaders(eventId, eids, yrs, tids, playerName, position, homeAway, gameMode, minOuts, page, pageSize, sortProp, sortOrder);
+        PageResult pr = this.statsService.getFieldingPositionLeaders(eventId, eids, yrs, tids, playerName, position, homeAway, gameMode, minOuts, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/leaders/team-batting"})
-    public Result<PageResult<Map<String, Object>>> leadersTeamBatting(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
+    public Result<PageResult<Map<String, Object>>> leadersTeamBatting(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getTeamBattingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), homeAway, gameMode, page, pageSize, sortProp, sortOrder);
+        PageResult pr = this.statsService.getTeamBattingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), homeAway, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/leaders/team-pitching"})
-    public Result<PageResult<Map<String, Object>>> leadersTeamPitching(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
+    public Result<PageResult<Map<String, Object>>> leadersTeamPitching(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getTeamPitchingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), homeAway, gameMode, page, pageSize, sortProp, sortOrder);
+        PageResult pr = this.statsService.getTeamPitchingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), homeAway, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/leaders/team-fielding"})
-    public Result<PageResult<Map<String, Object>>> leadersTeamFielding(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
+    public Result<PageResult<Map<String, Object>>> leadersTeamFielding(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getTeamFieldingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), homeAway, gameMode, page, pageSize, sortProp, sortOrder);
+        PageResult pr = this.statsService.getTeamFieldingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), homeAway, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/standings"})
-    public Result<PageResult<Map<String, Object>>> standings(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize) {
+    public Result<PageResult<Map<String, Object>>> standings(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getStandings(eventId, eids, yrs = this.parseStringList(years), gameMode, page, pageSize);
+        PageResult pr = this.statsService.getStandings(eventId, eids, yrs = this.parseStringList(years), gameMode, page, pageSize, region, provinceAdcode);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/star/toplist"})
-    public Result<Map<String, Object>> starTopList(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String gameMode, @RequestParam(required=false) Integer limit, @RequestParam(required=false) String includeMetrics) {
+    public Result<Map<String, Object>> starTopList(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String gameMode, @RequestParam(required=false) Integer limit, @RequestParam(required=false) String includeMetrics, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List eids = this.parseLongList(eventIds);
         List yrs = this.parseStringList(years);
         List metrics = this.parseStringList(includeMetrics);
-        Map data = this.statsService.getStarTopList(eventId, eids, yrs, gameMode, limit, metrics);
+        Map data = this.statsService.getStarTopList(eventId, eids, yrs, gameMode, limit, metrics, region, provinceAdcode);
         return Result.ok(data);
     }
 

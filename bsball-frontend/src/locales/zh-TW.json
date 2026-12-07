@@ -508,6 +508,39 @@
     "confirmRefresh": "立即重新整理",
     "cancelLater": "稍後"
   },
+  "region": {
+    "all": "全部大區",
+    "allShort": "全區",
+    "north": "華北",
+    "northeast": "東北",
+    "east": "華東",
+    "central": "華中",
+    "south": "華南",
+    "southwest": "西南",
+    "northwest": "西北",
+    "dataScope": "資料範圍",
+    "selectTitle": "依大區瀏覽",
+    "hint": "選擇一個大區後，賽事、球隊與資料排行將只顯示該大區的資料；聯盟與自由球員仍依全區口徑顯示。",
+    "current": "目前大區",
+    "province": "省份",
+    "provinceAll": "全部省份",
+    "clear": "查看全部大區",
+    "empty": "該大區暫無資料",
+    "dataGapHint": "部分歷史賽事可能未登錄所屬大區，若本區資料偏少，可切換回「全部大區」查看。",
+    "mapUnavailable": "地圖資源暫不可用，請使用下方的大區按鈕選擇。",
+    "mapLoading": "地圖載入中…",
+    "mapTip": "點擊地圖上的省份即可整區選擇（港澳台及海域不在分區範圍內）。",
+    "barHint": "本頁已依所選大區篩選。",
+    "eventsScopeHint": "賽事與賽程已依所選大區篩選，僅列出該大區內有比賽的賽事。",
+    "teamsScopeHint": "首頁球隊區塊已依所選大區篩選，賽事與資訊仍顯示全區。",
+    "entriesTitle": "進入分區內容",
+    "entriesSub": "目前大區：{region}",
+    "entryEvents": "查看該大區賽事與賽程",
+    "entryTeams": "查看該大區球隊",
+    "entryLeagues": "聯盟為跨區組織，始終顯示全部",
+    "entryStats": "查看該大區資料排行",
+    "entryStarPlayers": "查看該大區明星球員"
+  },
   "portalLeagues": {
     "title": "聯盟一覽",
     "apply": "申請創建聯盟",
@@ -520,7 +553,8 @@
     "created": "創建成功",
     "empty": "暫無聯盟",
     "loginRequired": "請先登入後再申請創建聯盟",
-    "failed": "提交失敗"
+    "failed": "提交失敗",
+    "regionHint": "聯盟為跨區組織，不隨大區篩選。"
   },
   "nav": {
     "leagues": "聯盟",
@@ -824,7 +858,8 @@
     "leagues": "聯盟",
     "clubhouse": "我的主場",
     "intro": "系統介紹",
-    "welcome": "歡迎"
+    "welcome": "歡迎",
+    "portalRegion": "資料分區"
   },
   "stadiumDetail": {
     "notFound": "球場不存在或已刪除",
@@ -922,7 +957,8 @@
   },
   "freeAgents": {
     "title": "自由球員",
-    "empty": "暫無自由球員"
+    "empty": "暫無自由球員",
+    "regionHint": "自由球員為全區口徑，不隨大區篩選。"
   },
   "starPlayers": {
     "title": "明星球員",
