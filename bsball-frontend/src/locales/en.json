@@ -520,7 +520,7 @@
     "northwest": "Northwest China",
     "dataScope": "Data scope",
     "selectTitle": "Browse by region",
-    "hint": "After picking a region, events, teams and stat leaders only show that region. Leagues and free agents remain nationwide.",
+    "hint": "After picking a region, events, teams, leagues and stat leaders only show that region. Free agents remain nationwide.",
     "current": "Current region",
     "province": "Province",
     "provinceAll": "All provinces",

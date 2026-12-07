@@ -258,7 +258,7 @@ EventService --> EventRepository
 - GET /game/list?page=&pageSize=&sortProp=&sortOrder=&eventId=&eventIds=&years=&teamId=&region=&provinceAdcode=
   - 作用：分页查询比赛列表，支持多维过滤
   - 按区过滤（Issue #751 P1）：`region` 大区 code（大小写不敏感；缺省/空串/`ALL` = 全区不过滤，行为与改动前逐条一致）；主队或客队属于该区即命中（与既有 `teamId` 的 or 口径一致，同一场不重复）；`provinceAdcode` 为 6 位省份 adcode（七大区目录内 31 个之一），与 `region` 同时给出时取交集；非法值返回业务码 400（同时映射 HTTP 400；文案键 `region.group.unknown` / `region.province.invalid` / `region.province.conflict`）
-  - 联赛不接 region：`GET /league/list` 签名与行为完全不变，联盟按区过滤另行处理
+  - 联赛按区过滤（Issue #751 P3）：`GET /league/list` 同样支持 `region` / `provinceAdcode`，语义与球队列表一致；未设置地区 adcode 的联盟只在全区出现
   - 参考：`GameApi.java:62-69`
 - GET /game/{id}
   - 作用：获取比赛详情
