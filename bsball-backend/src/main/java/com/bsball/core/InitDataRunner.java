@@ -2230,6 +2230,11 @@ implements CommandLineRunner {
         if (path.contains("/stadium")) {
             return true;
         }
+        // 区划目录（省市级联 / 七大区）是门户公开只读数据：新装环境此谓词兜底授予 guest，
+        // 避免匿名访客、普通用户与球队管理员在分区页、球队编辑级联上 403（Issue #751）。
+        if (path.startsWith("/region/china")) {
+            return true;
+        }
         boolean businessGet = path.contains("/league") || path.contains("/team") || path.contains("/event") || path.contains("/game") || path.contains("/stats") || path.contains("/player") || path.contains("/coach");
         boolean bl = contentGet = path.contains("/sys/article") || path.contains("/sys/notice");
         if (this.initSeedProperties.isSeedBusinessMenusAndApis() && businessGet) {

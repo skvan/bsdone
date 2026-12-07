@@ -278,6 +278,16 @@ class InitDataRunnerPortalRoleBindingTest {
         assertFalse((Boolean) m.invoke(runner, guestApi("/wechat/other", "GET")));
     }
 
+    @Test
+    @DisplayName("guest 公开 GET 谓词：区划目录（children/groups）匿名可读，非 GET 不放开")
+    void guestPublicGetApiIncludesChinaRegionCatalog() throws Exception {
+        Method m = InitDataRunner.class.getDeclaredMethod("isGuestRolePublicGetApi", SysApi.class);
+        m.setAccessible(true);
+        assertTrue((Boolean) m.invoke(runner, guestApi("/region/china/children", "GET")));
+        assertTrue((Boolean) m.invoke(runner, guestApi("/region/china/groups", "GET")));
+        assertFalse((Boolean) m.invoke(runner, guestApi("/region/china/children", "POST")));
+    }
+
     // ---- helpers ----
 
     private void invokeBindings() throws Exception {
