@@ -97,41 +97,22 @@ public class StatsService {
     /**
      * Issue #751 P2：把统计榜接口的 {@code region}/{@code provinceAdcode} 解析为球队 id 集合。
      *
-     * <p>与 P1 列表过滤同一口径：{@link ChinaRegionGroups.Selection#cityPrefixes()} + 
+     * <p>与 P1 列表过滤同一口径：{@link ChinaRegionGroups.Selection#cityPrefixes()} +
      * {@code TeamRepository.findIdsByRegion} 的「前两位」命中（排除已解散球队）；未知大区 / 非法省码 / 跨区冲突仍由
-     * {@link ChinaRegionGroups#resolve} 抛既有 400，不新增消息键。</p>
-     *
-     * <p>积分榜例外：参赛队集含已解散球队，区域收窄须走
-     * {@link #resolveRegionTeamIdsIncludingDissolved}（评审 Minor 3）。</p>
+     * {@link ChinaRegionGroups#resolve} 抛既有 400，不新增消息键。积分榜与其他统计端点统一使用该口径
+     * （审查遗留修复：不再为积分榜单开「含已解散」队集）。</p>
      *
      * @param region         大区 code；缺省/空串/纯空格/ALL（大小写不敏感）表示不过滤
      * @param provinceAdcode 6 位省份 adcode；缺省表示不按省收窄
      * @return {@code null} 表示不限制；非 null（可能为空集合）表示仅这些球队命中
      */
     private List<Long> resolveRegionTeamIds(String region, String provinceAdcode) {
-        return this.resolveRegionTeamIds(region, provinceAdcode, false);
-    }
-
-    /**
-     * Issue #751 P2（评审 Minor 3）：积分榜专用的区域球队集合——含已解散球队。
-     *
-     * <p>积分榜的队集由比赛记录反推且保留已解散球队（spec §6.7 历史口径），按区过滤若沿用
-     * 「排除已解散」的队集，会把已解散球队的行整行剔除，与不按区时结果冲突。
-     * adcode 前缀谓词与 {@link #resolveRegionTeamIds} 完全一致。</p>
-     */
-    private List<Long> resolveRegionTeamIdsIncludingDissolved(String region, String provinceAdcode) {
-        return this.resolveRegionTeamIds(region, provinceAdcode, true);
-    }
-
-    private List<Long> resolveRegionTeamIds(String region, String provinceAdcode, boolean includeDissolved) {
         ChinaRegionGroups.Selection selection = ChinaRegionGroups.resolve(region, provinceAdcode);
         if (selection == null) {
             return null;
         }
         long tid = this.resolveTenantId();
-        return includeDissolved
-                ? this.teamRepository.findIdsByRegionIncludingDissolved(Long.valueOf(tid), selection.cityPrefixes())
-                : this.teamRepository.findIdsByRegion(Long.valueOf(tid), selection.cityPrefixes());
+        return this.teamRepository.findIdsByRegion(Long.valueOf(tid), selection.cityPrefixes());
     }
 
     /**
@@ -1025,15 +1006,22 @@ public class StatsService {
         return PageResult.of(rows.stream().map(arg_0 -> this.toPitchingLeaderMap(arg_0)).collect(Collectors.toList()), (long)total, meta);
     }
 
-    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页（保留 minOuts 元数据）。 */
     public PageResult<Map<String, Object>> getFieldingPositionLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds,
             String playerKeyword, String position, String homeAway, String gameMode, Integer minOuts, int page, int pageSize, String sortProp, String sortOrder,
             String region, String provinceAdcode) {
         List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
         if (scoped != null && scoped.isEmpty()) {
-            return PageResult.of(List.of(), 0L);
+            LinkedHashMap<String, Object> meta = new LinkedHashMap<>();
+            meta.put("minOuts", Integer.valueOf(StatsService.normalizePositionMinOuts(minOuts)));
+            return PageResult.of(List.of(), 0L, meta);
         }
         return this.getFieldingPositionLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, gameMode, minOuts, page, pageSize, sortProp, sortOrder);
+    }
+
+    /** 位置守备榜 minOuts 归一：缺省 9、下限 0、上限 999（与基路径一致）。 */
+    private static int normalizePositionMinOuts(Integer minOuts) {
+        return minOuts == null ? 9 : Math.max(0, Math.min(999, minOuts));
     }
 
     /** 按位置守备榜（#478 P2）：player × position 聚合 GP/GS/INN；outs 换算棒球局数。 */
@@ -1047,7 +1035,7 @@ public class StatsService {
         String pos = StatsService.normalizeLeaderKeyword((String)position);
         String ha = StatsService.normalizeHomeAway((String)homeAway);
         String gm = StatsService.normalizeGameMode((String)gameMode);
-        int min = minOuts == null ? 9 : Math.max(0, Math.min(999, (int)minOuts));
+        int min = StatsService.normalizePositionMinOuts(minOuts);
         String orderBy = StatsLeadersOrderBy.fieldingPositions((String)sortProp, (String)sortOrder);
         long total = this.statsLeadersMapper.countFieldingPositionLeaders(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min));
         List<Map<String, Object>> rows = this.statsLeadersMapper.selectFieldingPositionLeadersPage(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min), orderBy, ps, offset);
@@ -1191,8 +1179,8 @@ public class StatsService {
      * <p>SQL 不接球队参数：战绩仍按全部比赛计算，产出整张积分榜后按「本区球队」行级过滤，
      * 再分页；{@code total} 等于过滤后的总行数，分页切片与之一致。</p>
      *
-     * <p>区域队集用「含已解散」口径（评审 Minor 3）：基路径的队集由比赛记录反推、保留已解散球队，
-     * 按区时若排除已解散球队会与不按区结果冲突。</p>
+     * <p>区域队集与其余统计端点统一：{@code findIdsByRegion}（排除已解散球队）。不按区时仍保留
+     * 已解散球队的历史口径（由队名解析标注 dissolved）；按区时不再包含已解散球队行。</p>
      */
     public PageResult<Map<String, Object>> getStandings(Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String region, String provinceAdcode) {
         int ps;
@@ -1200,7 +1188,7 @@ public class StatsService {
         String gm = StatsService.normalizeGameMode(gameMode);
         List<StandingGameRowDTO> games = this.statsLeadersMapper.selectStandingGames(Long.valueOf(tid), eventId, eventIds, years, gm);
         List<Map<String, Object>> all = this.buildStandingsRows(games);
-        List<Long> regionTeamIds = this.resolveRegionTeamIdsIncludingDissolved(region, provinceAdcode);
+        List<Long> regionTeamIds = this.resolveRegionTeamIds(region, provinceAdcode);
         if (regionTeamIds != null) {
             Set<Long> allowed = new HashSet<Long>(regionTeamIds);
             all = all.stream().filter(row -> allowed.contains((Long)row.get("teamId"))).toList();

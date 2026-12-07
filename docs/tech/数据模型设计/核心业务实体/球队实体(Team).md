@@ -172,7 +172,7 @@ Team --|> BaseEntity : "继承"
   - city_adcode：VARCHAR(12)，可空，6~12 位市/区县国标 adcode（如 110100）；普通索引 `idx_bs_team_city_adcode`。
   - 语义：**球队为地区唯一真值，球员地区继承所属球队**（球员表不重复存储地区字段）。
 - 写入
-  - 管理端经 `GET /region/china/children` 省/市级联录入，创建/更新请求体可直接携带；空串按 null 归一。
+  - 管理端经 `GET /region/china/children` 省/市级联录入，创建/更新请求体可直接携带；`@Valid` 会以 400 拒绝空串/空白串与非 6~12 位数字码（可选字段请省略或传 null）；服务层对内部调用仍做空白串→null 归一。
   - 启动期 `TeamRegionBackfillRunner`（@Order 21）按既有 `city` 文本保守回填：仅当两列皆空时，先按市级区划精确/去行政后缀匹配，再按省级匹配；匹配不到留空归入「全区」，由管理端手动补录；区划表 `sys_china_region` 为空时跳过。
 - 读取（按区过滤）
   - 省份归属按 adcode 前两位判定（七大区静态目录 `ChinaRegionGroups`，共 31 省）：NORTH 华北=11~15；NORTHEAST 东北=21~23；EAST 华东=31~37；CENTRAL 华中=41~43；SOUTH 华南=44~46；SOUTHWEST 西南=50~54；NORTHWEST 西北=61~65。港澳台（71/81/82）本期不纳入。
