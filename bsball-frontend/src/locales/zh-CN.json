@@ -3570,7 +3570,8 @@
       "notEnded": "赛事结束后才能评选赛事荣誉",
       "conflict": "该球员已在 {position}，同一球员不能占据多个位置",
       "saveForbidden": "没有保存赛事荣誉的权限",
-      "saveInvalid": "保存内容不符合评选规则，请检查后重试"
+      "saveInvalid": "保存内容不符合评选规则，请检查后重试",
+      "staleSave": "赛事荣誉已被他人修改，刷新后将展示最新内容"
     }
   },
   "awards": {

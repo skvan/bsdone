@@ -26,6 +26,7 @@ import com.bsball.utils.StatsFormatUtil;
 import com.bsball.utils.StatsLeadersOrderBy;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -37,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -63,6 +65,8 @@ public class EventHonorsService {
     private static final String POSITION_PITCHER = "P";
     private static final String POSITION_CATCHER = "C";
     private static final String POSITION_XF = "XF";
+    /** 人工行键排序统一空值优先。 */
+    private static final Comparator<String> NULLS_FIRST_TEXT = Comparator.nullsFirst(String::compareTo);
     static final String AWARD_MVP = "MVP";
     static final String AWARD_BEST_PITCHER = "BEST_PITCHER";
     static final String AWARD_GOLD_GLOVE = "GOLD_GLOVE";
@@ -105,6 +109,7 @@ public class EventHonorsService {
     public EventHonorsDto save(Long eventId, EventHonorsSaveRequest request) {
         Event event = this.requireEndedEvent(eventId, true);
         HonorsContext context = this.buildContext(event);
+        this.assertExpectedVersion(request, context);
         SavePlan plan = this.normalizeSave(request, context);
         this.validateParticipants(context, plan);
         if (plan.lineup() != null) {
@@ -116,6 +121,18 @@ public class EventHonorsService {
         HonorsContext refreshed = context.withRows(this.slotRepository.findByEventId(eventId),
                 this.awardRepository.findByEventId(eventId));
         return this.render(refreshed);
+    }
+
+    /** 并发保护：请求携带 expectedVersion 时，与赛事行锁内的当前人工行指纹比对；不一致 → 409。 */
+    private void assertExpectedVersion(EventHonorsSaveRequest request, HonorsContext context) {
+        String expectedVersion = request == null ? null : request.expectedVersion();
+        if (expectedVersion == null || expectedVersion.isBlank()) {
+            return;
+        }
+        String current = EventHonorsService.versionOf(context.lineupRows(), context.awardRows());
+        if (!current.equals(expectedVersion)) {
+            throw new BusinessException(409, "赛事荣誉已被他人修改，请刷新后重试");
+        }
     }
 
     /** 存在/软删/租户/写守卫/已结束 五项校验（写路径对赛事行加悲观锁串行化）。 */
@@ -175,7 +192,27 @@ public class EventHonorsService {
         return new EventHonorsDto(event.getId(), event.getName(), context.gameMode(), event.getStatus(),
                 Integer.valueOf(context.maxGames()), Integer.valueOf(context.minPa()),
                 Integer.valueOf(context.minIp()), Integer.valueOf(context.goldGloveMinOuts()),
-                slots, this.buildAwards(context, awardByKey), this.toParticipants(context));
+                slots, this.buildAwards(context, awardByKey), this.toParticipants(context),
+                EventHonorsService.versionOf(context.lineupRows(), context.awardRows()));
+    }
+
+    /**
+     * 人工行状态指纹：最佳阵容与个人奖项按固定键排序后序列化，取 UUID v3（MD5）。
+     * 系统推荐不落库、不参与指纹；行新增/删除/球员或球队快照变化都会改变指纹。
+     */
+    static String versionOf(List<EventBestLineupSlot> lineupRows, List<EventAward> awardRows) {
+        StringBuilder sb = new StringBuilder();
+        lineupRows.stream()
+                .sorted(Comparator.comparing(EventBestLineupSlot::getPosition, NULLS_FIRST_TEXT))
+                .forEach(row -> sb.append("L|").append(row.getPosition()).append('|')
+                        .append(row.getPlayerId()).append('|').append(row.getTeamId()).append('\n'));
+        awardRows.stream()
+                .sorted(Comparator.comparing(EventAward::getAwardType, NULLS_FIRST_TEXT)
+                        .thenComparing(EventAward::getPosition, NULLS_FIRST_TEXT))
+                .forEach(row -> sb.append("A|").append(row.getAwardType()).append('|')
+                        .append(row.getPosition()).append('|').append(row.getPlayerId()).append('|')
+                        .append(row.getTeamId()).append('\n'));
+        return UUID.nameUUIDFromBytes(sb.toString().getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     /** 单个最佳阵容位置：P 用整体投球榜，其余位置用整体打击榜按位置资格过滤。 */
@@ -248,8 +285,11 @@ public class EventHonorsService {
         EventHonorsPlayerDto selected = view.recommended();
         boolean manual = manualRow != null;
         if (manual) {
-            selected = this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
-                    view.candidates(), preferPitching);
+            selected = AWARD_GOLD_GLOVE.equals(awardType)
+                    ? this.resolveManualFielding(context, manualRow.getPlayerId(), manualRow.getTeamId(),
+                            view.candidates())
+                    : this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
+                            view.candidates(), preferPitching);
         }
         return new EventHonorsAwardDto(awardType, position, view.recommended(), selected,
                 Boolean.valueOf(manual), qualifiedFlag(view.recommended()), view.candidates());
@@ -348,6 +388,22 @@ public class EventHonorsService {
         if (base == null) {
             base = this.poolPlayer(context, playerId, preferPitching);
         }
+        return this.toManualPlayer(context, playerId, manualTeamId, base);
+    }
+
+    /** 金手套人工球员：候选（逐位置守备）→ 球员级守备榜 → 档案；不使用打击/投球数据兜底。 */
+    private EventHonorsPlayerDto resolveManualFielding(HonorsContext context, Long playerId, Long manualTeamId,
+            List<EventHonorsPlayerDto> candidates) {
+        EventHonorsPlayerDto base = findCandidate(candidates, playerId);
+        if (base == null) {
+            base = this.fieldingPoolPlayer(context, playerId);
+        }
+        return this.toManualPlayer(context, playerId, manualTeamId, base);
+    }
+
+    /** 人工球员统一收尾：球队归属优先取保存快照；无任何统计时回落球员档案。 */
+    private EventHonorsPlayerDto toManualPlayer(HonorsContext context, Long playerId, Long manualTeamId,
+            EventHonorsPlayerDto base) {
         Long teamId = this.resolveManualTeamId(context, playerId, manualTeamId);
         String teamName = this.resolveTeamName(teamId, base == null ? null : base.teamName(), context);
         if (base == null) {
