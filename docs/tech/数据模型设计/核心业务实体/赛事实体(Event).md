@@ -244,6 +244,8 @@ A-->>U : 创建成功
 - 联赛（leagueId）：Event 通过 leagueId 关联 League，服务层在创建/更新时校验联赛存在性与租户一致性
 - 场馆（stadiumId）：当前 Event 实体未包含 stadiumId 字段；如需关联可在实体中扩展并补充校验逻辑
 - 主办方（organizerId）：当前 Event 实体未包含 organizerId 字段；如需关联可在实体中扩展并补充校验逻辑
+- 最佳阵容人工调整（EventBestLineupSlot，Issue #307）：Event 1—N EventBestLineupSlot（按 `(event_id, position)` 唯一）；仅赛事 `ended` 后可读写，系统推荐不落库
+- 个人奖项人工调整（EventAward，Issue #307）：Event 1—N EventAward（按 `(event_id, award_type, position)` 唯一）；含 MVP/最佳投手/金手套/银棒奖，仅赛事 `ended` 后可读写，系统推荐不落库
 
 ### 统计信息与业务逻辑（现状与建议）
 - 赛程安排：可通过赛事的 startDate/endDate 与后续 Game 数据进行编排

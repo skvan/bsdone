@@ -245,6 +245,12 @@ export const eventRegistrationApi = {
   updateGroup: (eventId, teamId, groupCode) => put(`/api/event/${eventId}/teams/${teamId}/group`, { groupCode })
 };
 
+// 赛事荣誉（Issue #307）：赛事结束后读取系统推荐/保存最佳阵容与个人奖项
+export const eventHonorsApi = {
+  get: (eventId) => getData(`/api/event/${eventId}/honors`),
+  save: (eventId, data) => put(`/api/event/${eventId}/honors`, data)
+};
+
 // 赛前阵容提交（电子打序单）：球队侧列表/上下文/保存 + 办赛方读取
 export const teamLineupApi = {
   listGames: (teamId, eventId) => getData(`/api/team/${teamId}/lineup-games`, { eventId }),
