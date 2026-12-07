@@ -1,7 +1,7 @@
 // 门户大区组合式（Issue #751 P2）—— 页面侧唯一入口
 // 职责：暴露请求参数 regionQuery()、URL⇄store 同步（URL 是运行时真相）、七大区目录、是否已筛选。
 // 注意：不在 api/business.js 做全局拦截（那会把 region 污染进管理台请求）。
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { usePortalRegionStore } from '../stores/portalRegion';
 import { buildRegionQuery, parseRegionQuery } from '../utils/portalRegionQuery';
@@ -22,6 +22,16 @@ export function usePortalRegion() {
   // 进入页面时以 URL 为准（缺省=ALL）
   function syncFromRoute() {
     return store.applyFromRoute(route?.query);
+  }
+
+  // 同路由仅 query 变化（浏览器前进/后退、外链）时让 store 跟随 URL；页面自身的
+  // store.query watcher 负责重取数据。PortalStats 例外：它已有「仅大区变化 + store 已同步」
+  // 去重 watcher（评审 M4），这里若先同步会把外部变更误判为 Scope bar 自身写入而跳过重取。
+  if (route?.name !== 'PortalStats') {
+    watch(
+      () => [route?.query?.region, route?.query?.provinceAdcode],
+      () => store.applyFromRoute(route?.query)
+    );
   }
 
   // 初始选区推导：URL 优先，URL 缺省才用本地默认值（分区页首屏用；纯函数在 utils）

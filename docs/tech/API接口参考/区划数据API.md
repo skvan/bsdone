@@ -221,8 +221,8 @@
 
 门户申请建联盟走审批链路时，省/市 adcode 随申请单表 `bs_league_create_request`（`V20261207100000__league_create_request_region_adcode.sql`，两列 `VARCHAR(12)` 可空）透传，审批通过后才回填落库 `bs_league`：
 
-- **待审分支（submitOrCreate）**：payload 两 adcode 原样落申请单；空串/空白串→null 的归一不在本层做，而是上提到唯一收口点 `LeagueService.createInternalForTenant`（口径同 `TeamService.normalizeBlankStringsToNull`）。这样「审批回填」与「免审批直建」两条路径落库一致——否则按区过滤用 `substring(coalesce(province,city),1,2)`，coalesce 不跳空串，`''` 会让联盟在任何大区都不命中。
+- **待审分支（submitOrCreate）**：payload 两 adcode 原样落申请单；仅合法 6~12 位数字能通过 `@Pattern` 校验（空串/空白串/非法码在 `@Valid` 阶段 400，不会落库）。空白串→null 的归一由唯一收口点 `LeagueService.createInternalForTenant` 在落库前完成（口径同 `TeamService.normalizeBlankStringsToNull`），保证「审批回填」与「免审批直建」两条路径落库一致——否则按区过滤用 `substring(coalesce(province,city),1,2)`，coalesce 不跳空串，`''` 会让联盟在任何大区都不命中。
 - **审批通过（approve）**：申请单两 adcode 回填联盟 payload，经 `createInternalForTenant` 归一后落库 `bs_league`（未填地区则保持为空）。
 - **免审批直建**：payload 原样进 `createInternal`（→ `createInternalForTenant`），两 adcode 归一后落库、不落申请单。
-- **校验**：`LeagueCreateRequest` 两 adcode 与 `League`/`Team` **校验同规**（`@Size(max=12)` + `@Pattern("\\d{6,12}")` 逐字一致）；`LeagueCreateRequest` 另带 `@Column(length=12)`（`League`/`Team` 无），故仅称校验同规而非列映射完全同规。
+- **校验**：`LeagueCreateRequest` 两 adcode 与 `League`/`Team` 校验同规（`@Size(max=12)` + `@Pattern("\\d{6,12}")` 逐字一致）；三实体均带 `@Column(length=12)`，列映射一致。
 - **单测**：`LeagueProvisionServiceRegionAdcodeTest`（透传/回填/校验同规）、`LeagueServiceCreateForCurrentUserTest#createInternalForTenant_blankProvinceAdcodeNormalizedToNull`（直建收口点空串归一契约）。

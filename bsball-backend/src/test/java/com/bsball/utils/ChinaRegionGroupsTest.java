@@ -21,6 +21,7 @@ import java.io.InputStream;
 import java.text.MessageFormat;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import java.util.Set;
@@ -68,6 +69,24 @@ class ChinaRegionGroupsTest {
         }
         assertEquals(31, actual.size(), "省份总数必须为 31");
         assertEquals(expected, actual, "省份集合必须与七大区目录完全一致");
+    }
+
+    @Test
+    @DisplayName("各大区省份归属与国标前缀一致（华北5/东北3/华东7/华中3/华南3/西南5/西北5）")
+    void everyGroupCarriesExpectedProvincePrefixes() {
+        Map<String, List<String>> expected = Map.of(
+                "NORTH", List.of("110000", "120000", "130000", "140000", "150000"),
+                "NORTHEAST", List.of("210000", "220000", "230000"),
+                "EAST", List.of("310000", "320000", "330000", "340000", "350000", "360000", "370000"),
+                "CENTRAL", List.of("410000", "420000", "430000"),
+                "SOUTH", List.of("440000", "450000", "460000"),
+                "SOUTHWEST", List.of("500000", "510000", "520000", "530000", "540000"),
+                "NORTHWEST", List.of("610000", "620000", "630000", "640000", "650000"));
+
+        for (ChinaRegionGroups.Group group : ChinaRegionGroups.groups()) {
+            assertEquals(expected.get(group.code()), List.copyOf(group.provinceAdcodes()),
+                    "大区省份归属错误：" + group.code());
+        }
     }
 
     @Test

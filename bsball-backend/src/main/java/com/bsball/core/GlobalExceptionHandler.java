@@ -35,6 +35,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -138,6 +139,31 @@ public class GlobalExceptionHandler {
         String msg = e.getConstraintViolations().stream().map(v -> v.getPropertyPath() + ": " + v.getMessage()).collect(Collectors.joining("; "));
         log.warn("\u53c2\u6570\u6821\u9a8c\u5931\u8d25: {}", (Object)msg);
         return ResponseEntity.badRequest().body(Result.fail((int)400, (String)msg));
+    }
+
+    // 审查遗留修复：JPA 在事务提交/flush 阶段抛出的约束违例常被 Spring 包装为
+    // TransactionSystemException；解包到 ConstraintViolationException 后复用 400 映射，避免校验失败落到 500。
+    @ExceptionHandler(value={TransactionSystemException.class})
+    public ResponseEntity<Result<Object>> handleTransactionSystem(TransactionSystemException e) {
+        ConstraintViolationException violation = GlobalExceptionHandler.findConstraintViolation(e);
+        if (violation != null) {
+            return this.handleConstraintViolation(violation);
+        }
+        return this.handleException(e);
+    }
+
+    private static ConstraintViolationException findConstraintViolation(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++) {
+            if (current instanceof ConstraintViolationException violation) {
+                return violation;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     @ExceptionHandler(value={Exception.class})

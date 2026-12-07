@@ -7,8 +7,8 @@
  *  - approve：申请单两 adcode 回填 createInternalForTenant 的 League payload（null 安全）；
  *  - 免审核直建：payload 原样传给 LeagueService.createInternal（两 adcode 未被剥离）、不落申请单；
  *  - Bean Validation：League / LeagueCreateRequest 两 adcode 非法码（abc、5 位数字、超 12 位）
- *    被 @Valid 拒绝，合法 6 位码与 null 通过（校验同规：@Size/@Pattern 逐字一致；LeagueCreateRequest
- *    另带 @Column(length=12)，League/Team 无，故仅称校验同规而非映射完全同规）。
+ *    被 @Valid 拒绝，合法 6 位码与 null 通过（校验同规：@Size/@Pattern 逐字一致；三实体均带
+ *    @Column(length=12)，列映射一致）。
  *
  * 风格：Mockito mock 全部依赖，手工 new LeagueProvisionService，不启动 Spring、不连库
  *       （对齐 LeagueServiceRegionFilterTest / LeagueServiceSyncTeamRegionsTest）。
@@ -207,43 +207,64 @@ class LeagueProvisionServiceRegionAdcodeTest {
     @Test
     @DisplayName("approve：申请单两 adcode 回填建联盟 payload（与申请一致）")
     void approve_carriesAdcodesToLeague() {
-        CurrentUserHolder.set(1L, 10L);
-        when(apiPermissionService.isSuperAdmin(1L)).thenReturn(true);
         LeagueCreateRequest req = pendingRequest(500L);
         req.setProvinceAdcode(PROVINCE);
         req.setCityAdcode(CITY);
-        when(leagueCreateRequestRepository.findById(500L)).thenReturn(Optional.of(req));
-        League created = new League();
-        created.setId(88L);
-        when(leagueService.createInternalForTenant(any(League.class), eq(10L))).thenReturn(created);
-        when(leagueCreateRequestRepository.save(any(LeagueCreateRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        service.approve(1L, 500L);
+        League payload = this.approveAndCapture(req);
 
-        ArgumentCaptor<League> payloadCaptor = ArgumentCaptor.forClass(League.class);
-        verify(leagueService).createInternalForTenant(payloadCaptor.capture(), eq(10L));
-        assertEquals(PROVINCE, payloadCaptor.getValue().getProvinceAdcode());
-        assertEquals(CITY, payloadCaptor.getValue().getCityAdcode());
+        assertEquals(PROVINCE, payload.getProvinceAdcode());
+        assertEquals(CITY, payload.getCityAdcode());
+    }
+
+    @Test
+    @DisplayName("approve：申请单仅填省份 → 建联盟 payload 省份有值、城市为 null")
+    void approve_onlyProvince_carriesProvince() {
+        LeagueCreateRequest req = pendingRequest(500L);
+        req.setProvinceAdcode(PROVINCE);
+
+        League payload = this.approveAndCapture(req);
+
+        assertEquals(PROVINCE, payload.getProvinceAdcode());
+        assertNull(payload.getCityAdcode());
+    }
+
+    @Test
+    @DisplayName("approve：申请单仅填城市 → 建联盟 payload 城市有值、省份为 null")
+    void approve_onlyCity_carriesCity() {
+        LeagueCreateRequest req = pendingRequest(500L);
+        req.setCityAdcode(CITY);
+
+        League payload = this.approveAndCapture(req);
+
+        assertNull(payload.getProvinceAdcode());
+        assertEquals(CITY, payload.getCityAdcode());
     }
 
     @Test
     @DisplayName("approve：申请未填地区 → 建联盟 payload 两 adcode 仍为 null（null 安全）")
     void approve_noRegion_staysNull() {
+        League payload = this.approveAndCapture(pendingRequest(500L));
+
+        assertNull(payload.getProvinceAdcode());
+        assertNull(payload.getCityAdcode());
+    }
+
+    /** approve 公共夹具：stub 超管/申请单/建联盟，返回传给 createInternalForTenant 的 League payload。 */
+    private League approveAndCapture(LeagueCreateRequest req) {
         CurrentUserHolder.set(1L, 10L);
         when(apiPermissionService.isSuperAdmin(1L)).thenReturn(true);
-        LeagueCreateRequest req = pendingRequest(500L);
-        when(leagueCreateRequestRepository.findById(500L)).thenReturn(Optional.of(req));
+        when(leagueCreateRequestRepository.findById(req.getId())).thenReturn(Optional.of(req));
         League created = new League();
         created.setId(88L);
         when(leagueService.createInternalForTenant(any(League.class), eq(10L))).thenReturn(created);
         when(leagueCreateRequestRepository.save(any(LeagueCreateRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        service.approve(1L, 500L);
+        service.approve(1L, req.getId());
 
-        ArgumentCaptor<League> payloadCaptor = ArgumentCaptor.forClass(League.class);
-        verify(leagueService).createInternalForTenant(payloadCaptor.capture(), eq(10L));
-        assertNull(payloadCaptor.getValue().getProvinceAdcode());
-        assertNull(payloadCaptor.getValue().getCityAdcode());
+        ArgumentCaptor<League> captor = ArgumentCaptor.forClass(League.class);
+        verify(leagueService).createInternalForTenant(captor.capture(), eq(10L));
+        return captor.getValue();
     }
 
     // ------------------------------------------------------------- Bean Validation（@Valid 同规）

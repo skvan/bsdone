@@ -84,7 +84,7 @@ A-->>C : Result<PageResult>
 1. `region` 缺省 / 空串 / 纯空格 / `ALL` → 与改动前逐行、`total` 完全一致（零回归）。
 2. `region` 未知 → 业务码 400 且映射 HTTP 400（`region.group.unknown`）；`provinceAdcode` 非法 → 业务码 400 且 HTTP 400（`region.province.invalid`）；省份不属于所给 `region` → 业务码 400 且 HTTP 400（`region.province.conflict`）。三条均为既有 messageKey，未新增消息键。
 3. 与既有 `teamIds`/`teamId` 同时给出时取**交集**后下推给统计 SQL：任一侧缺省表示「不限制」；两侧都有但交集为空 → 直接返回空页/空列表，不会生成 `IN ()`，也不会退化为不过滤。
-4. 球队命中口径与列表接口一致：`substring(coalesce(province_adcode, city_adcode), 1, 2)` 落在区域前缀集合内（前两位判定），租户约束不变；已解散（软删）口径分两类：8 个统计端点**排除**已解散球队，`standings` **保留**（与积分榜历史口径一致）。
+4. 球队命中口径与列表接口一致：`substring(coalesce(province_adcode, city_adcode), 1, 2)` 落在区域前缀集合内（前两位判定），租户约束不变；已解散（软删）球队在 9 个统计端点按区过滤时**统一排除**；`standings` 不按区时仍保留历史已解散球队行并标注 `dissolved`。
 5. `standings` 为**行级过滤**：战绩仍按全部比赛计算，产出整张积分榜后只保留本区球队行，再分页；`total` 等于过滤后的总行数，分页切片与之一致。
 6. `star/toplist` 只解析一次区域球队集合，随后作为 `teamIds` 传入既有击球/投球榜查询（10 指标 × 2 查询结构不变）；区域无球队时全部指标返回空 `rows`，不触达 Mapper。
 
@@ -174,7 +174,7 @@ MapRows --> Return["返回PageResult"]
 - 逻辑要点
   - 基于赛事/年份/比赛模式筛选比赛
   - 聚合队伍胜负、得分、失分等形成排名
-  - 新增可选 region/provinceAdcode：**行级过滤**——战绩仍按全部比赛计算，产出整张积分榜后只保留本区/本省球队行（含已解散球队，与不按区时的基路径口径一致），再分页；`total` 为过滤后的总行数，分页切片与之一致
+  - 新增可选 region/provinceAdcode：**行级过滤**——战绩仍按全部比赛计算，产出整张积分榜后只保留本区/本省球队行（**排除已解散球队**，与其余 8 个统计端点口径一致；不按区时仍保留历史已解散球队行并标注 `dissolved`），再分页；`total` 为过滤后的总行数，分页切片与之一致
   - 内存中完成排序与分页
 
 ### 明星榜单接口

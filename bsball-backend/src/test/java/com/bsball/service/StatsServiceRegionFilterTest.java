@@ -7,7 +7,7 @@
  *  - 交集为空 / 区域内无球队：直接空页，不触达 mapper（避免 MyBatis 空集合退化为不过滤）；
  *  - 未知 region / 非法省码 / 跨区冲突：复用 ChinaRegionGroups 的 400 与既有 messageKey；
  *  - standings：整表产出后按区域球队行级过滤，total 与分页切片基于过滤后行数；
- *    区域队集用「含已解散」口径（评审 Minor 3）：已解散球队行不被区域收窄剔除；
+ *    区域队集与其他统计端点一致排除已解散球队（不按区时仍保留历史解散行）；
  *  - 非 standings 端点：区域队集仍排除已解散球队（teamIds 下推给 mapper 时不包含解散队）；
  *  - star/toplist：内部 leader 查询收到的是求交后的队集（不是 null），区域无球队时不触达 mapper。
  *
@@ -222,8 +222,8 @@ class StatsServiceRegionFilterTest {
         when(statsLeadersMapper.selectStandingGames(any(), any(), any(), any(), any())).thenReturn(games);
         when(teamRepository.findByIdInIncludingDissolved(anyCollection())).thenReturn(List.of(
                 team(1L, "A队"), team(2L, "B队"), team(3L, "C队"), team(4L, "D队")));
-        // 本区仅 1、3 两队；战绩仍按全部 4 场比赛计算（积分榜区域队集走含已解散口径）
-        when(teamRepository.findIdsByRegionIncludingDissolved(eq(Long.valueOf(TENANT_ID)), anyCollection()))
+        // 本区仅 1、3 两队；战绩仍按全部 4 场比赛计算（区域队集与其他统计端点一致：排除已解散）
+        when(teamRepository.findIdsByRegion(eq(Long.valueOf(TENANT_ID)), anyCollection()))
                 .thenReturn(List.of(1L, 3L));
 
         PageResult<Map<String, Object>> page1 = service.getStandings(null, null, null, null,
@@ -243,34 +243,43 @@ class StatsServiceRegionFilterTest {
     }
 
     @Test
-    @DisplayName("standings：区域队集含已解散球队时，积分榜保留该队（与不按区的历史口径一致）")
-    void standingsRegionKeepsDissolvedTeam() {
+    @DisplayName("standings：按区过滤排除已解散球队（与其他 8 个统计端点口径一致）")
+    void standingsRegionExcludesDissolvedTeam() {
         // 1 队（在用）主场 5:3 胜 2 队（已解散）
         when(statsLeadersMapper.selectStandingGames(any(), any(), any(), any(), any()))
                 .thenReturn(List.of(game(1L, 1L, 2L, 5, 3)));
         when(teamRepository.findByIdInIncludingDissolved(anyCollection()))
                 .thenReturn(List.of(team(1L, "A队"), dissolvedTeam(2L, "B队")));
-        // 区域队集走「含已解散」口径：两个队都在本区
-        when(teamRepository.findIdsByRegionIncludingDissolved(eq(Long.valueOf(TENANT_ID)), anyCollection()))
-                .thenReturn(List.of(1L, 2L));
+        // 区域队集走「排除已解散」口径：仅 1 队（2 队已解散不参与按区统计）
+        when(teamRepository.findIdsByRegion(eq(Long.valueOf(TENANT_ID)), anyCollection()))
+                .thenReturn(List.of(1L));
 
         PageResult<Map<String, Object>> page = service.getStandings(null, null, null, null, 1, 20, "SOUTH", null);
 
-        assertEquals(2L, page.getTotal());
-        assertEquals(2, page.getList().size());
+        assertEquals(1L, page.getTotal());
+        assertEquals(1, page.getList().size());
         Map<String, Object> winner = page.getList().get(0);
         assertEquals(Long.valueOf(1L), winner.get("teamId"));
         assertEquals("A队", winner.get("teamName"));
         assertEquals(Boolean.FALSE, winner.get("dissolved"));
         assertEquals(Integer.valueOf(2), winner.get("points"));
-        // 已解散球队的行不得被区域收窄剔除，且保留已解散标记供前端标注
-        Map<String, Object> dissolvedRow = page.getList().get(1);
-        assertEquals(Long.valueOf(2L), dissolvedRow.get("teamId"));
-        assertEquals("B队", dissolvedRow.get("teamName"));
-        assertEquals(Boolean.TRUE, dissolvedRow.get("dissolved"));
-        assertEquals(Integer.valueOf(0), dissolvedRow.get("points"));
-        verify(teamRepository).findIdsByRegionIncludingDissolved(eq(Long.valueOf(TENANT_ID)), anyCollection());
-        verify(teamRepository, never()).findIdsByRegion(any(), anyCollection());
+        verify(teamRepository).findIdsByRegion(eq(Long.valueOf(TENANT_ID)), anyCollection());
+    }
+
+    @Test
+    @DisplayName("位置守备榜：区域交集为空 → 空页且保留 meta.minOuts")
+    void fieldingPositionsEmptyRegionKeepsMinOutsMeta() {
+        when(teamRepository.findIdsByRegion(eq(Long.valueOf(TENANT_ID)), anyCollection()))
+                .thenReturn(List.of());
+
+        PageResult<Map<String, Object>> page = service.getFieldingPositionLeaders(
+                null, null, null, null, null, null, null, null, Integer.valueOf(18), 1, 20, null, null,
+                "SOUTH", null);
+
+        assertEquals(0L, page.getTotal());
+        assertTrue(page.getList().isEmpty());
+        assertEquals(Integer.valueOf(18), page.getMeta().get("minOuts"));
+        verifyNoInteractions(statsLeadersMapper);
     }
 
     @Test
@@ -301,7 +310,6 @@ class StatsServiceRegionFilterTest {
         verify(statsLeadersMapper).countTeamBattingLeaders(any(), any(), any(), any(), teamIdsCaptor.capture(),
                 any(), any());
         assertEquals(List.of(1L), List.copyOf(teamIdsCaptor.getValue()));
-        verify(teamRepository, never()).findIdsByRegionIncludingDissolved(any(), anyCollection());
     }
 
     @Test

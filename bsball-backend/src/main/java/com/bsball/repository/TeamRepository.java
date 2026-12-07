@@ -82,20 +82,6 @@ extends JpaRepository<Team, Long> {
     public List<Long> findIdsByRegion(@Param(value="tenantId") Long tenantId,
             @Param(value="cityPrefixes") Collection<String> cityPrefixes);
 
-    /**
-     * Issue #751 P2（评审 Minor 3）：按大区/省份过滤的球队 id 集合——含已解散（不过滤 deletedAt）。
-     *
-     * <p>积分榜的参赛队集由比赛记录反推且保留已解散球队（spec §6.7 历史口径），区域收窄必须同口径，
-     * 否则按区查询会把已解散球队整行剔除，与不按区时的结果冲突。adcode 前缀谓词与
-     * {@link #findIdsByRegion} 完全一致，只去掉软删过滤；其余 8 个统计端点仍用
-     * {@link #findIdsByRegion}（排除已解散），保持现行语义。</p>
-     */
-    @Query(value="select t.id from Team t where "
-            + "(:tenantId is null or t.tenantId = :tenantId) "
-            + "and substring(coalesce(t.provinceAdcode, t.cityAdcode), 1, 2) in :cityPrefixes")
-    public List<Long> findIdsByRegionIncludingDissolved(@Param(value="tenantId") Long tenantId,
-            @Param(value="cityPrefixes") Collection<String> cityPrefixes);
-
     // 去联盟归属（Issue #318）：countByLeagueIdAndDeletedAtIsNull 已移除（联盟解散守卫改为"赛事全部结束"口径）
 }
 
