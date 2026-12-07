@@ -135,6 +135,7 @@ const SNAPSHOT_GUARD_MESSAGES = {
     "region.province.invalid": "无效的省份行政区划代码：{0}；须为七大区目录内的 6 位省份 adcode",
     "region.province.conflict": "省份 {0} 不属于大区 {1}",
     "region.player.deleted.unsupported": "已删除球员列表不支持按区过滤：{0}；请先清除 region/provinceAdcode",
+    "region.league.no-adcode": "联盟（ID {0}）未设置省/市行政区划代码，无法同步参赛球队地区；请先在联盟表单补全 provinceAdcode/cityAdcode",
     "reconstruct.guard.partialDenominator": "本次重建后全场判定只有 {0,number,#} 笔，低于记分栏的 {1,number,#} 分，说明推上来的逐分资料没有涵盖已记的分数；而重建会拿这个残缺分母绝对重算全部投手的 R/ER，并作废相关投手的人工覆写（线上 261/235/248 就是这样丢数据的）。请先把其余有得分的半局一并重建补齐，或改用投手 R/ER 人工覆写；确认要做局部重建，可在缺口提示里选择局部定案"
   },
   "zh-TW": {
@@ -147,6 +148,7 @@ const SNAPSHOT_GUARD_MESSAGES = {
     "region.province.invalid": "無效的省份行政區劃代碼：{0}；須為七大區目錄內的 6 位省份 adcode",
     "region.province.conflict": "省份 {0} 不屬於大區 {1}",
     "region.player.deleted.unsupported": "已刪除球員列表不支援按區過濾：{0}；請先清除 region/provinceAdcode",
+    "region.league.no-adcode": "聯盟（ID {0}）未設置省/市行政區劃代碼，無法同步參賽球隊地區；請先在聯盟表單補全 provinceAdcode/cityAdcode",
     "reconstruct.guard.partialDenominator": "本次重建後全場判定只有 {0,number,#} 筆，低於記分欄的 {1,number,#} 分，說明推上來的逐分資料沒有涵蓋已記的分數；而重建會拿這個殘缺分母絕對重算全部投手的 R/ER，並作廢相關投手的人工覆寫（線上 261/235/248 就是這樣丟資料的）。請先把其餘有得分的半局一併重建補齊，或改用投手 R/ER 人工覆寫；確認要做局部重建，可在缺口提示裡選擇局部定案"
   },
   "en": {
@@ -159,6 +161,7 @@ const SNAPSHOT_GUARD_MESSAGES = {
     "region.province.invalid": "Invalid province adcode: {0}. It must be one of the 31 six-digit province adcodes in the seven-region catalog.",
     "region.province.conflict": "Province {0} does not belong to region {1}.",
     "region.player.deleted.unsupported": "Filtering deleted players by region is not supported: {0}. Clear region/provinceAdcode and retry.",
+    "region.league.no-adcode": "The league (ID {0}) has no province/city adcode; set provinceAdcode/cityAdcode on the league before syncing team regions.",
     "reconstruct.guard.partialDenominator": "The rebuild would leave only {0,number,#} decisions for the whole game, below the {1,number,#} runs on the scoreboard, which means the submitted play data does not cover the runs already recorded. A rebuild would use this incomplete denominator to recompute every pitcher R/ER and void their manual overrides (this is how games 261/235/248 lost data in production). Rebuild the remaining scoring half-innings first, or use manual pitcher R/ER overrides. For a deliberate partial rebuild, choose the partial-settle option in the gap prompt."
   }
 };

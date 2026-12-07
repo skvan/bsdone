@@ -220,7 +220,7 @@ class PlayerTeam {
 - `/player/list?deleted=true`（回收站）：**不支持实际区划过滤**——仅当与实际过滤条件同时出现时返回 400：`region` 为七大区之一（非 `ALL`/空串/纯空格），或 `provinceAdcode` 非空（文案键 `region.player.deleted.unsupported`）；`region=ALL`/不传时保持既有回收站分页行为。
 - 非法值统一返回业务码 400（同时映射 HTTP 400），`msg` 按请求语言解析，文案键：`region.group.unknown`（未知大区）、`region.province.invalid`（非法省份）、`region.province.conflict`（省份不属于所给大区）、`region.player.deleted.unsupported`（回收站列表带区过滤）；词典为 `messages.properties` / `messages_zh_TW.properties` / `messages_en.properties`。
 - 权限与范围不变：仍受租户、软删与数据可见域（`AccountScopeService` / `ScopeQuerySupport`）约束。
-- 联赛本期不接 region：`GET /league/list` 签名与行为完全不变，联盟按区过滤另行处理。
+- 联赛按区过滤（Issue #751 P3）：`GET /league/list` 同样支持 `region` / `provinceAdcode`，语义与球队列表一致；未设置地区 adcode 的联盟只在全区出现。
 
 ```mermaid
 flowchart LR

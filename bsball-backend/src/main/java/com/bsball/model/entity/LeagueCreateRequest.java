@@ -4,6 +4,8 @@ import com.bsball.model.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.time.LocalDateTime;
 import lombok.Generated;
 import org.hibernate.annotations.Comment;
@@ -31,6 +33,16 @@ extends BaseEntity {
     @Column(length = 2000)
     @Comment(value="联盟简介")
     private String description;
+    @Size(max=12)
+    @Pattern(regexp="\\d{6,12}", message="\u7701\u4efd\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57")
+    @Column(length = 12)
+    @Comment(value="省份行政区划代码（Issue #751 P3：门户申请建联盟走审批链路时随申请单透传，审批通过后落库 bs_league.province_adcode）")
+    private String provinceAdcode;
+    @Size(max=12)
+    @Pattern(regexp="\\d{6,12}", message="\u5e02\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57")
+    @Column(length = 12)
+    @Comment(value="市行政区划代码（Issue #751 P3：随申请单透传，审批通过后落库 bs_league.city_adcode）")
+    private String cityAdcode;
     @Column(nullable = false, length = 16)
     @Comment(value="状态: pending | approved | rejected")
     private String status = STATUS_PENDING;
@@ -74,6 +86,16 @@ extends BaseEntity {
     @Generated
     public String getDescription() {
         return this.description;
+    }
+
+    @Generated
+    public String getProvinceAdcode() {
+        return this.provinceAdcode;
+    }
+
+    @Generated
+    public String getCityAdcode() {
+        return this.cityAdcode;
     }
 
     @Generated
@@ -127,6 +149,16 @@ extends BaseEntity {
     }
 
     @Generated
+    public void setProvinceAdcode(String provinceAdcode) {
+        this.provinceAdcode = provinceAdcode;
+    }
+
+    @Generated
+    public void setCityAdcode(String cityAdcode) {
+        this.cityAdcode = cityAdcode;
+    }
+
+    @Generated
     public void setStatus(String status) {
         this.status = status;
     }
@@ -153,7 +185,7 @@ extends BaseEntity {
 
     @Generated
     public String toString() {
-        return "LeagueCreateRequest(tenantId=" + this.getTenantId() + ", applicantUserId=" + this.getApplicantUserId() + ", name=" + this.getName() + ", nameEn=" + this.getNameEn() + ", description=" + this.getDescription() + ", status=" + this.getStatus() + ", leagueId=" + this.getLeagueId() + ", reviewedBy=" + this.getReviewedBy() + ", reviewedAt=" + String.valueOf(this.getReviewedAt()) + ", rejectReason=" + this.getRejectReason() + ")";
+        return "LeagueCreateRequest(tenantId=" + this.getTenantId() + ", applicantUserId=" + this.getApplicantUserId() + ", name=" + this.getName() + ", nameEn=" + this.getNameEn() + ", description=" + this.getDescription() + ", provinceAdcode=" + this.getProvinceAdcode() + ", cityAdcode=" + this.getCityAdcode() + ", status=" + this.getStatus() + ", leagueId=" + this.getLeagueId() + ", reviewedBy=" + this.getReviewedBy() + ", reviewedAt=" + String.valueOf(this.getReviewedAt()) + ", rejectReason=" + this.getRejectReason() + ")";
     }
 
     @Generated
@@ -206,6 +238,16 @@ extends BaseEntity {
         if (this$description == null ? other$description != null : !this$description.equals(other$description)) {
             return false;
         }
+        String this$provinceAdcode = this.getProvinceAdcode();
+        String other$provinceAdcode = other.getProvinceAdcode();
+        if (this$provinceAdcode == null ? other$provinceAdcode != null : !this$provinceAdcode.equals(other$provinceAdcode)) {
+            return false;
+        }
+        String this$cityAdcode = this.getCityAdcode();
+        String other$cityAdcode = other.getCityAdcode();
+        if (this$cityAdcode == null ? other$cityAdcode != null : !this$cityAdcode.equals(other$cityAdcode)) {
+            return false;
+        }
         String this$status = this.getStatus();
         String other$status = other.getStatus();
         if (this$status == null ? other$status != null : !this$status.equals(other$status)) {
@@ -244,6 +286,10 @@ extends BaseEntity {
         result = result * 59 + ($nameEn == null ? 43 : $nameEn.hashCode());
         String $description = this.getDescription();
         result = result * 59 + ($description == null ? 43 : $description.hashCode());
+        String $provinceAdcode = this.getProvinceAdcode();
+        result = result * 59 + ($provinceAdcode == null ? 43 : $provinceAdcode.hashCode());
+        String $cityAdcode = this.getCityAdcode();
+        result = result * 59 + ($cityAdcode == null ? 43 : $cityAdcode.hashCode());
         String $status = this.getStatus();
         result = result * 59 + ($status == null ? 43 : $status.hashCode());
         LocalDateTime $reviewedAt = this.getReviewedAt();

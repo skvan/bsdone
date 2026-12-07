@@ -40,6 +40,9 @@ public final class ChinaRegionGroups {
     /** 文案键：已删除球员列表不支持按区过滤。 */
     public static final String MESSAGE_KEY_DELETED_LIST_UNSUPPORTED = "region.player.deleted.unsupported";
 
+    /** 文案键：联盟未设置省/市 adcode，无法同步参赛球队地区（Issue #751 P3）。 */
+    public static final String MESSAGE_KEY_LEAGUE_NO_ADCODE = "region.league.no-adcode";
+
     private static final List<Group> GROUPS = List.of(
             new Group("NORTH", "华北", List.of("110000", "120000", "130000", "140000", "150000")),
             new Group("NORTHEAST", "东北", List.of("210000", "220000", "230000")),

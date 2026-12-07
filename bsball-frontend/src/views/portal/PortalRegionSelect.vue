@@ -132,8 +132,7 @@ const entries = computed(() =>
   ENTRY_DEFS.map((def) => ({
     ...def,
     // #751 P2 region：5 张入口卡统一携带当前大区/省份（ALL → store.query 为空对象，链接不带 region）。
-    // 联盟为跨区组织：落地页只用 URL 中的 region 决定是否显示「跨区提示条」，
-    // /league/list 请求本身不带 region（由 PortalLeagues 保证）。
+    // 联盟自 P3 起也支持按区请求（由 PortalLeagues 保证）；入口卡统一携带当前 store.query。
     to: { path: portalPath(def.path), query: { ...store.query } }
   }))
 );

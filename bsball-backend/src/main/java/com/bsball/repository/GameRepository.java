@@ -68,5 +68,18 @@ JpaSpecificationExecutor<Game> {
 
     /** 赛事积分榜/对阵图：该赛事全部未删比赛（Issue #665）。 */
     public List<Game> findByEventIdAndDeletedAtIsNullOrderByIdAsc(Long eventId);
+
+    /**
+     * Issue #751 P3：给定赛事集合下所有主队 id 去重（联盟参赛球队地区回填用）。
+     * 仅计未软删比赛；调用方须保证 {@code eventIds} 非空（避免 JPQL {@code IN ()}）。
+     */
+    @Query(value="select distinct g.homeTeamId from Game g where g.deletedAt is null "
+            + "and g.eventId in :eventIds and g.homeTeamId is not null")
+    public List<Long> findDistinctHomeTeamIdsByEventIds(@Param(value="eventIds") Collection<Long> eventIds);
+
+    /** Issue #751 P3：给定赛事集合下所有客队 id 去重（口径与主队侧一致）。 */
+    @Query(value="select distinct g.awayTeamId from Game g where g.deletedAt is null "
+            + "and g.eventId in :eventIds and g.awayTeamId is not null")
+    public List<Long> findDistinctAwayTeamIdsByEventIds(@Param(value="eventIds") Collection<Long> eventIds);
 }
 

@@ -520,7 +520,7 @@
     "northwest": "Northwest China",
     "dataScope": "Data scope",
     "selectTitle": "Browse by region",
-    "hint": "After picking a region, events, teams and stat leaders only show that region. Leagues and free agents remain nationwide.",
+    "hint": "After picking a region, events, teams, leagues and stat leaders only show that region. Free agents remain nationwide.",
     "current": "Current region",
     "province": "Province",
     "provinceAll": "All provinces",
@@ -533,11 +533,12 @@
     "barHint": "This page is filtered by the selected region.",
     "eventsScopeHint": "Events and schedules are filtered by the selected region; only events with games in this region are listed.",
     "teamsScopeHint": "The home teams section is filtered by the selected region; events and news still show nationwide.",
+    "leaguesScopeHint": "The league list is filtered by the selected region; only leagues registered in this region are shown.",
     "entriesTitle": "Explore this region",
     "entriesSub": "Current region: {region}",
     "entryEvents": "Browse events and schedules in this region",
     "entryTeams": "Browse teams in this region",
-    "entryLeagues": "Leagues are cross-region and always show all",
+    "entryLeagues": "Browse leagues in this region",
     "entryStats": "Browse stat leaders in this region",
     "entryStarPlayers": "Browse star players in this region"
   },
@@ -553,8 +554,7 @@
     "created": "Created successfully",
     "empty": "No leagues yet",
     "loginRequired": "Please sign in before applying",
-    "failed": "Failed to submit",
-    "regionHint": "Leagues are cross-region organizations and are not affected by the region filter."
+    "failed": "Failed to submit"
   },
   "nav": {
     "leagues": "Leagues",

@@ -1,11 +1,13 @@
 // PortalLeagues —— 门户「联盟一览」（只读；申请入口已按口径移至管理台发起，管理员/上级审核）
-import { defineComponent, h, ref, onMounted } from 'vue';
+// #751 P3 region：联盟已接入大区/省份过滤（/league/list 与球队列表同口径），已选大区时顶部
+//   显示只读指示条（indicator）；ALL/缺省行为不变（请求不带 region）。
+import { defineComponent, h, ref, onMounted, watch } from 'vue';
 import { ElPagination, ElEmpty, ElMessage } from 'element-plus';
 import { RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { leagueApi } from '../../api/business';
 import { useTenantRouter } from '../../composables/useTenantRouter';
-// #751 P2 region：联盟为跨区组织，不给 /league/list 加 region；仅在已选大区时提示
+import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
 import { usePortalRegion } from '../../composables/usePortalRegion';
 import '../../styles/legacy/portal-leagues.css';
 
@@ -14,7 +16,7 @@ export default defineComponent({
   setup() {
     const { t } = useI18n();
     const { portalPath } = useTenantRouter();
-    const { isFiltered, syncFromRoute } = usePortalRegion();
+    const { isFiltered, syncFromRoute, regionQuery, store } = usePortalRegion();
     syncFromRoute();
 
     const loading = ref(false);
@@ -26,7 +28,12 @@ export default defineComponent({
     async function load() {
       loading.value = true;
       try {
-        const { list, total: count } = await leagueApi.list({ page: page.value, pageSize: pageSize.value });
+        const { list, total: count } = await leagueApi.list({
+          page: page.value,
+          pageSize: pageSize.value,
+          // #751 P3 region：大区/省份透传（ALL/缺省时为空对象，请求不带 region）
+          ...regionQuery()
+        });
         rows.value = list ?? [];
         total.value = count ?? 0;
       } catch (e) {
@@ -37,6 +44,11 @@ export default defineComponent({
     }
 
     onMounted(load);
+    // #751 P3 region：URL 前进/后退等大区变更后按区重载（回到第 1 页）
+    watch([() => store.region, () => store.provinceAdcode], () => {
+      page.value = 1;
+      load();
+    });
 
     return () => {
       const cards = rows.value.map((l) =>
@@ -50,28 +62,10 @@ export default defineComponent({
       );
       return h('div', { class: 'portal-leagues' }, [
         h('div', { class: 'leagues-toolbar' }, [h('h2', { class: 'leagues-title' }, t('portalLeagues.title'))]),
-        isFiltered.value
-          ? h(
-              'p',
-              {
-                class: 'leagues-region-hint',
-                role: 'note',
-                'data-testid': 'leagues-region-hint',
-                style: {
-                  margin: '0 0 12px',
-                  padding: '8px 12px',
-                  borderLeft: '3px solid var(--bs-accent, #c9a45b)',
-                  borderRadius: '0 6px 6px 0',
-                  background: 'var(--bs-surface-soft, rgba(201, 164, 91, 0.08))',
-                  color: 'var(--bs-text-muted, #6b7785)',
-                  fontSize: '12px'
-                }
-              },
-              t('portalLeagues.regionHint')
-            )
-          : null,
+        // #751 P3 region：已选大区时显示只读作用域指示条（indicator 模式未筛选时不渲染）
+        h(PortalRegionBar, { key: 'region-bar', mode: 'indicator', hintKey: 'region.leaguesScopeHint' }),
         rows.value.length === 0 && !loading.value
-          ? h(ElEmpty, { description: t('portalLeagues.empty') })
+          ? h(ElEmpty, { description: t(isFiltered.value ? 'region.empty' : 'portalLeagues.empty') })
           : h('div', { class: 'leagues-grid' }, cards),
         total.value > pageSize.value
           ? h('div', { class: 'leagues-pager' }, [

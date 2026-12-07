@@ -27,7 +27,9 @@ import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.entity.League;
 import com.bsball.repository.EventRepository;
+import com.bsball.repository.GameRepository;
 import com.bsball.repository.LeagueRepository;
+import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
 import java.util.List;
 import java.util.Optional;
@@ -76,6 +78,12 @@ class LeagueServiceScopeWiringTest {
     @Mock
     private EventRepository eventRepository;
 
+    @Mock
+    private GameRepository gameRepository;
+
+    @Mock
+    private TeamRepository teamRepository;
+
     private LeagueService service;
 
     @BeforeEach
@@ -83,7 +91,7 @@ class LeagueServiceScopeWiringTest {
         CurrentUserHolder.clear();
         service = new LeagueService(leagueRepository, accountScopeService, scopeQuerySupport, resourceGuard,
                 personnelHistoryRecorder, tenantQueryPolicyService, leagueProvisionService, apiPermissionService,
-                eventRepository);
+                eventRepository, gameRepository, teamRepository);
     }
 
     @AfterEach

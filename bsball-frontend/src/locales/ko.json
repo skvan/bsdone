@@ -495,7 +495,7 @@
     "northwest": "서북",
     "dataScope": "데이터 범위",
     "selectTitle": "권역별로 찾기",
-    "hint": "권역을 선택하면 대회, 팀, 기록 순위는 해당 권역 데이터만 표시됩니다. 리그와 자유 계약 선수는 전국 기준이 유지됩니다.",
+    "hint": "권역을 선택하면 대회, 팀, 리그, 기록 순위는 해당 권역 데이터만 표시됩니다. 자유 계약 선수는 전국 기준이 유지됩니다.",
     "current": "현재 권역",
     "province": "성",
     "provinceAll": "전체 성",
@@ -508,11 +508,12 @@
     "barHint": "이 페이지는 선택한 권역으로 필터링되어 있습니다.",
     "eventsScopeHint": "대회·일정은 선택한 권역으로 필터링되어, 해당 권역에 경기가 있는 대회만 표시됩니다.",
     "teamsScopeHint": "홈 팀 영역은 선택한 권역으로 필터링됩니다. 대회·소식은 전국 기준으로 표시됩니다.",
+    "leaguesScopeHint": "리그 목록은 선택한 권역으로 필터링되어, 해당 권역에 등록된 리그만 표시됩니다.",
     "entriesTitle": "권역 콘텐츠로 이동",
     "entriesSub": "현재 권역: {region}",
     "entryEvents": "이 권역의 대회·일정 보기",
     "entryTeams": "이 권역의 팀 보기",
-    "entryLeagues": "리그는 권역을 넘나드는 조직으로 항상 전체가 표시됩니다",
+    "entryLeagues": "이 권역의 리그 보기",
     "entryStats": "이 권역의 기록 순위 보기",
     "entryStarPlayers": "이 권역의 스타 선수 보기"
   },
@@ -528,8 +529,7 @@
     "created": "생성되었습니다",
     "empty": "리그가 없습니다",
     "loginRequired": "신청하려면 로그인하세요",
-    "failed": "제출 실패",
-    "regionHint": "리그는 권역을 넘나드는 조직이므로 권역 필터가 적용되지 않습니다."
+    "failed": "제출 실패"
   },
   "nav": {
     "leagues": "리그",

@@ -23,6 +23,7 @@ package com.bsball.core;
 import com.bsball.common.Result;
 import com.bsball.exception.BusinessException;
 import com.bsball.exception.UnauthorizedException;
+import jakarta.validation.ConstraintViolationException;
 import java.util.Locale;
 import java.util.stream.Collectors;
 import lombok.Generated;
@@ -124,6 +125,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(value={MethodArgumentNotValidException.class})
     public ResponseEntity<Result<Object>> handleValidation(MethodArgumentNotValidException e) {
         String msg = e.getBindingResult().getFieldErrors().stream().map(err -> err.getField() + ": " + err.getDefaultMessage()).collect(Collectors.joining("; "));
+        log.warn("\u53c2\u6570\u6821\u9a8c\u5931\u8d25: {}", (Object)msg);
+        return ResponseEntity.badRequest().body(Result.fail((int)400, (String)msg));
+    }
+
+    // Issue #751 P3 评审 Minor 1：@Valid 走 MethodArgumentNotValidException，但 Hibernate AUTO 校验模式下
+    // 直接 save 带 Bean Validation 约束的实体（如 LeagueCreateRequest 首次引入 @Size/@Pattern）时，
+    // 约束违例抛的是 jakarta.validation.ConstraintViolationException；此前无对应 handler 会落到 Exception
+    // 兜底变 500。这里补映射为 400，字段名拼接文案格式对齐上面 handleValidation（同为硬编码，不引入新 messageKey）。
+    @ExceptionHandler(value={ConstraintViolationException.class})
+    public ResponseEntity<Result<Object>> handleConstraintViolation(ConstraintViolationException e) {
+        String msg = e.getConstraintViolations().stream().map(v -> v.getPropertyPath() + ": " + v.getMessage()).collect(Collectors.joining("; "));
         log.warn("\u53c2\u6570\u6821\u9a8c\u5931\u8d25: {}", (Object)msg);
         return ResponseEntity.badRequest().body(Result.fail((int)400, (String)msg));
     }

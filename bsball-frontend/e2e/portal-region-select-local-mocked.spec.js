@@ -2,7 +2,9 @@
 //   1) 分区页地图成功：全区 + 七大区按钮 + 选区停留 + localStorage 持久化 + 入口卡带 region
 //   2) 分区页地图失败：降级文案 + 七区按钮仍可选
 //   3) 列表/统计接线：/teams、/events、/stats、/star-players 请求带 region=SOUTH；清除后不带
-//   4) 联盟/自由球员：不随大区筛选，仅提示条
+//   4) 联盟（P3 起）：与球队页同口径按区请求——选华南回 coalesce(province,city) 前缀命中 44/45/46 的联盟
+//      （评审 Nit 1：含仅市码 cityAdcode=450300 南宁无省码的 city 回退分支），点全区回退 6 联盟齐全；
+//      自由球员：仍不随大区筛选，仅提示条
 //   5) 详情页不受全局大区影响（event 详情 game/list 不带 region）
 //   6) 评审 Major 1：赛事页/首页球队区块展示大区作用域指示，清除后回退全量且请求不再带 region
 //   7) 评审 M4：统计页切换大区只发一轮请求（不再被路由 watcher 重复触发）
@@ -37,7 +39,16 @@ const teams = [
   { id: 2, name: '乙队', city: '深圳' }
 ];
 const freeAgents = [{ id: 21, name: '自由人甲', positions: ['P'], avatar: '' }];
-const league = { id: 1, name: '测试联盟', nameEn: 'Test League', description: '联盟描述' };
+// P3：联盟按区过滤 mock——华南命中 3 个：441/442 省码 44 前缀，450 仅市码 450300（无省码，走 city 回退，
+//     评审 Nit 1）；其余 3 个属其他大区；全区返回全部 6 个
+const leagues = [
+  { id: 441, name: '广东棒球联盟', nameEn: 'GD League', description: '华南·广东', provinceAdcode: '440000' },
+  { id: 442, name: '深圳棒球联盟', nameEn: 'SZ League', description: '华南·深圳', provinceAdcode: '440000', cityAdcode: '440300' },
+  { id: 450, name: '南宁棒球联盟', nameEn: 'NN League', description: '华南·南宁（仅市码，无省码）', cityAdcode: '450300' },
+  { id: 110, name: '北京棒球联盟', nameEn: 'BJ League', description: '华北·北京', provinceAdcode: '110000' },
+  { id: 310, name: '上海棒球联盟', nameEn: 'SH League', description: '华东·上海', provinceAdcode: '310000' },
+  { id: 510, name: '四川棒球联盟', nameEn: 'SC League', description: '西南·四川', provinceAdcode: '510000' }
+];
 
 // 最小可用 GeoJSON：广东省（adcode 440000）+ 香港（810000，置灰不可选）
 const geoJson = {
@@ -78,7 +89,18 @@ async function mockApi(page, captured) {
       data = url.searchParams.get('teamId') === '0'
         ? { list: freeAgents, total: freeAgents.length }
         : { list: [], total: 0 };
-    } else if (path === '/league/list') data = { list: [league], total: 1 };
+    } else if (path === '/league/list') {
+      // P3：按 region 参数区分返回——SOUTH 与后端同口径：substring(coalesce(province,city),1,2)
+      // 落在大区两位前缀集合（44/45/46）；450 无省码 → coalesce 回退市码 45 命中（评审 Nit 1）
+      const region = url.searchParams.get('region');
+      const regionKeyOf = (l) => String(l.provinceAdcode || l.cityAdcode || '');
+      const southPrefixes = (regionGroups.find((g) => g.code === 'SOUTH')?.provinceAdcodes ?? [])
+        .map((adcode) => adcode.slice(0, 2));
+      const list = region === 'SOUTH'
+        ? leagues.filter((l) => southPrefixes.some((prefix) => regionKeyOf(l).startsWith(prefix)))
+        : leagues;
+      data = { list, total: list.length };
+    }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -193,30 +215,41 @@ test('全区按钮：从华南（含省份下钻）点全区后回到未筛选�
   await expect(page.locator('[data-testid="region-clear"]')).toHaveCount(0);
 });
 
-test('联盟入口卡携带 region：落地显示跨区提示条，/league/list 仍为全区请求', async ({ page }) => {
+test('联盟页按大区请求：华南回 coalesce 前缀命中联盟（含仅市码回退），点全区回退 6 联盟齐全', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
 
+  // 分区页选华南 → 联盟入口卡携带 region=SOUTH → 落地按区请求
   await page.goto(`/bs-ball/${TENANT}/region`);
   await page.locator('.bs-region-btn[data-region="SOUTH"]').click();
   await expect(page).toHaveURL(/region=SOUTH/);
-  const leagueHref = await page.locator('[data-entry="leagues"]').getAttribute('href');
-  expect(leagueHref).toContain('region=SOUTH');
-
-  // 点击联盟入口卡 → 落地页展示「跨区组织」提示条（URL 带 region，请求不带）
   await page.locator('[data-entry="leagues"]').click();
   await expect(page).toHaveURL(new RegExp(`/${TENANT}/leagues\\?region=SOUTH`));
-  const hint = page.getByTestId('leagues-region-hint');
-  await expect(hint).toBeVisible();
-  await expect(hint).toHaveAttribute('role', 'note');
-  await expect(hint).toContainText('联盟为跨区组织');
 
-  const leagueCalls = await pollEntry(captured, 'GET /league/list', () => true);
-  expect(leagueCalls.length).toBeGreaterThan(0);
-  expect(leagueCalls.every((entry) => !entry.includes('region='))).toBe(true);
+  // 已选大区 → 只读指示条（indicator），请求带 region=SOUTH，只渲染前缀命中联盟
+  const scope = page.getByTestId('region-scope');
+  await expect(scope).toBeVisible();
+  await expect(page.getByTestId('region-scope-value')).toHaveText('华南');
+  await expect(scope).toContainText('联盟列表已按所选大区筛选');
+  const southCalls = await pollEntry(captured, 'GET /league/list', (entry) => entry.includes('region=SOUTH'));
+  expect(southCalls.length).toBeGreaterThan(0);
+  await expect(page.locator('.league-card')).toHaveCount(3);
+  await expect(page.getByText('广东棒球联盟')).toBeVisible();
+  // 评审 Nit 1：仅市码联盟（无省码）经 coalesce 回退市码 45 前缀命中华南
+  await expect(page.getByText('南宁棒球联盟')).toBeVisible();
+  await expect(page.getByText('北京棒球联盟')).toHaveCount(0);
+
+  // 点全区（指示条清除）→ URL 无 region、重取全量 6 联盟、指示条消失
+  const beforeClear = entries(captured, 'GET /league/list').length;
+  await page.getByTestId('region-scope-clear').click();
+  await expect(page).not.toHaveURL(/region=/);
+  await expect(page.getByTestId('region-scope')).toHaveCount(0);
+  await expect.poll(() => entries(captured, 'GET /league/list').length, { timeout: 15000 }).toBeGreaterThan(beforeClear);
+  expect(entries(captured, 'GET /league/list').at(-1)).not.toContain('region=');
+  await expect(page.locator('.league-card')).toHaveCount(6);
 });
 
-test('全部大区：分区页展示 5 张全区入口卡（不带 region）；直访联盟页无跨区提示且请求不带 region', async ({ page }) => {
+test('全部大区：分区页展示 5 张全区入口卡（不带 region）；直访联盟页无指示条且请求不带 region', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
 
@@ -233,11 +266,12 @@ test('全部大区：分区页展示 5 张全区入口卡（不带 region）；�
   await expect(page.locator('[data-testid="region-clear"]')).toHaveCount(0);
   await expect(page.locator('.bs-region-gap')).toHaveCount(0);
 
-  // 直访联盟页（无 region）→ 无提示条，请求也不带 region
+  // 直访联盟页（无 region）→ 无指示条，请求不带 region，6 联盟齐全
   await page.goto(`/bs-ball/${TENANT}/leagues`);
-  await expect(page.getByTestId('leagues-region-hint')).toHaveCount(0);
+  await expect(page.getByTestId('region-scope')).toHaveCount(0);
   const leagueCalls = await pollEntry(captured, 'GET /league/list', () => true);
   expect(leagueCalls.every((entry) => !entry.includes('region='))).toBe(true);
+  await expect(page.locator('.league-card')).toHaveCount(6);
 });
 
 test('分区页：地图失败时降级为提示文案，七区按钮仍可选择', async ({ page }) => {
@@ -407,15 +441,9 @@ test('统计页：切换大区只发一轮请求（榜单与比赛样本均不�
   expect(eastSamples.length, `比赛样本请求重复：${eastSamples.join(' | ')}`).toBe(1);
 });
 
-test('联盟与自由球员：不随大区筛选，仅显示跨区提示条', async ({ page }) => {
+test('自由球员：不随大区筛选，仅显示跨区提示条', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
-
-  await page.goto(`/bs-ball/${TENANT}/leagues?region=SOUTH`);
-  await expect(page.getByTestId('leagues-region-hint')).toBeVisible();
-  await expect(page.getByTestId('leagues-region-hint')).toContainText('联盟为跨区组织');
-  const leagueCalls = await pollEntry(captured, 'GET /league/list', () => true);
-  expect(leagueCalls.every((entry) => !entry.includes('region='))).toBe(true);
 
   await page.goto(`/bs-ball/${TENANT}/teams/free-agents?region=SOUTH`);
   await expect(page.getByTestId('free-agents-region-hint')).toBeVisible();

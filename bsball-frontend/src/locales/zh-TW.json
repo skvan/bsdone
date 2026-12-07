@@ -520,7 +520,7 @@
     "northwest": "西北",
     "dataScope": "資料範圍",
     "selectTitle": "依大區瀏覽",
-    "hint": "選擇一個大區後，賽事、球隊與資料排行將只顯示該大區的資料；聯盟與自由球員仍依全區口徑顯示。",
+    "hint": "選擇一個大區後，賽事、球隊、聯盟與資料排行將只顯示該大區的資料；自由球員仍依全區口徑顯示。",
     "current": "目前大區",
     "province": "省份",
     "provinceAll": "全部省份",
@@ -533,11 +533,12 @@
     "barHint": "本頁已依所選大區篩選。",
     "eventsScopeHint": "賽事與賽程已依所選大區篩選，僅列出該大區內有比賽的賽事。",
     "teamsScopeHint": "首頁球隊區塊已依所選大區篩選，賽事與資訊仍顯示全區。",
+    "leaguesScopeHint": "聯盟列表已依所選大區篩選，僅顯示註冊在該大區內的聯盟。",
     "entriesTitle": "進入分區內容",
     "entriesSub": "目前大區：{region}",
     "entryEvents": "查看該大區賽事與賽程",
     "entryTeams": "查看該大區球隊",
-    "entryLeagues": "聯盟為跨區組織，始終顯示全部",
+    "entryLeagues": "查看該大區的聯盟",
     "entryStats": "查看該大區資料排行",
     "entryStarPlayers": "查看該大區明星球員"
   },
@@ -553,8 +554,7 @@
     "created": "創建成功",
     "empty": "暫無聯盟",
     "loginRequired": "請先登入後再申請創建聯盟",
-    "failed": "提交失敗",
-    "regionHint": "聯盟為跨區組織，不隨大區篩選。"
+    "failed": "提交失敗"
   },
   "nav": {
     "leagues": "聯盟",
