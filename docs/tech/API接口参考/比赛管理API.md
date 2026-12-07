@@ -592,7 +592,7 @@ EventService --> EventRepository
 - 赛事状态非 `ended`：400「赛事结束后才能评选赛事荣誉」。
 - 保存：位置非法 400「无效的位置：X」；位置重复 400「位置重复：X」；球员未在本赛事出场 400「该球员未在本赛事出场」；同一球员占据多个位置 400「同一球员不能占据多个位置」；未知奖项 400「无效的奖项类型：X」；奖项位置不在白名单 400「无效的奖项位置：X」；MVP/最佳投手带位置 400「该奖项无需指定位置：X」；奖项键重复 400「奖项重复：…」。
 - 保存对赛事行加悲观锁（`EventRepository.findByIdForUpdate`）串行化并发写入；保存后返回与 GET 相同结构。
-- 迁移：`V20261202100000__event_best_lineup_slot.sql`（`bs_event_best_lineup_slot`，唯一约束 `(event_id, position)`，最佳阵容人工行）与 `V20261203100000__event_award.sql`（`bs_event_award`，唯一约束 `(event_id, award_type, position)`，个人奖项人工行）。两表均只存人工调整行，系统推荐不落库。
+- 迁移：`V20261202100000__event_best_lineup_slot.sql`（`bs_event_best_lineup_slot`，唯一约束 `(event_id, position)`，最佳阵容人工行）与 `V20261202110000__event_award.sql`（`bs_event_award`，唯一约束 `(event_id, award_type, position)`，个人奖项人工行）。两表均只存人工调整行，系统推荐不落库。
 
 ---
 

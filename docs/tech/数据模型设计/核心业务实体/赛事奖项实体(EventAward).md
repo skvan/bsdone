@@ -21,7 +21,7 @@
 - 数据访问：`EventAwardRepository`（findByEventId）
 - 服务：`EventHonorsService`（奖项推荐计算、人工行叠加、保存校验与全量替换）
 - 接口：`EventHonorsApi`（GET/PUT `/event/{eventId}/honors`，请求体 `awards[]`）
-- 迁移：`V20261203100000__event_award.sql`
+- 迁移：`V20261202110000__event_award.sql`
 
 ## 表 bs_event_award
 
@@ -52,4 +52,4 @@
 - `SILVER_SLUGGER`：除投手外的各守位使用与最佳阵容相同的整体打击榜 + 位置资格，取第一个打席达标者。
 - 门槛：`minPa = ceil(最多应赛场次 × 1.3)`；`minIp = 最多应赛场次 × 1`（`LeaderQualification`）。
 
-> 本文以代码为准（EventAward.java / EventHonorsService.java / EventHonorsApi.java / V20261203100000__event_award.sql）。
+> 本文以代码为准（EventAward.java / EventHonorsService.java / EventHonorsApi.java / V20261202110000__event_award.sql）。
