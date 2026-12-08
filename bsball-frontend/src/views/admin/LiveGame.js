@@ -799,114 +799,13 @@ function Wd(u,f,l){
   }
   return o
 }
-function Xd(u,f,allowForce=true){
-  return f===u?[{
-    id:"out_pk",en:"Picked Off",cn:"牵制出局"
+function Xd(u,f,allowForce=false){
+  // #761：拖拽出局统一 5 项；同垒非接杀走牵制传球链（out_pk），接杀回传踩垒沿用封杀链（out_force），前进/后退走触杀链（out_tag）
+  return [{
+    id:u!==f?"out_tag":allowForce?"out_force":"out_pk",en:"Picked Off",cn:"牵制/触杀出局"
   }
   ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,...(allowForce?[{
-    id:"out_force",en:"Force Out",cn:"封杀出局"
-  }]:[])
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:f<u?[{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===1&&f===2?[{
     id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===1&&f===3?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===1&&f===4?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===2&&f===3?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===2&&f===4?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
   }
   ,{
     id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
@@ -958,24 +857,6 @@ function Yd(u,f){
   }
   ,{
     id:"safe_other",en:"Other",cn:"其他"
-  }
-  ]:null
-}
-function Kd(u,f){
-  return u!==1||f<=u?null:f===2||f===3||f===4?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
   }
   ]:null
 }
@@ -5748,12 +5629,6 @@ var sg={
     ),ap=$(()=>{
       const e=ge.value;
       if(!e)return[];
-      const t=l.runnerDragCiRunnerId,a=e.runner.id??e.runner.name??null;
-      if(t!=null&&a===t&&e.fromBase===1&&e.toBase>1){
-        const s=Kd(e.fromBase,e.toBase);
-        if(s)return s
-      }
-      // 同垒封杀只用于接杀后回传踩垒；三振/牵制/盗垒/地滚等无此局面
       return Xd(e.fromBase,e.toBase,l.playOut?.firstKind==="batterCatch")
     }
     ),qe=x(!1),Cl=x(!1),at=x([]),St=x(0),Aa=x(null);
@@ -6396,10 +6271,11 @@ var sg={
         return
       }
       if(e.id==="out_pk"){
-        de(`拖拽-牵制出局[${s}>${r}]`),l.flow={
-          type:"PICKOFF_OUT",runner:a,runnerBase:s,selectRunner:!1
+        // #761：牵制出局不一定由投手发起，登记实际传球链（发起人→触杀者），PO/A 按链记账
+        de(`拖拽-牵制出局[${s}>${r}]`),clearChainVisual(),l.flow={
+          type:"RUNNER_OUT_TAG",runner:a,runnerBase:s,outAtBase:r,outType:"pickoff",steps:[]
         }
-        ,J("请点击接球触杀的守备员（牵制出局）");
+        ,J("牵制出局：请按传球顺序点选守备员（发起人→触杀者，可继续点选记录多传）");
         return
       }
       if(e.id==="out_oi"){
@@ -7278,7 +7154,7 @@ var sg={
         return"漏接三振：请选择完成处理的守备员"
       }
       if(e.type==="RUNNER_OUT_TAG"||e.type==="RUNNER_OUT_FORCE"){
-        const C2=_i(e.steps??[]),Y2=e.outType==="tag"?"触杀":"封杀";
+        const C2=_i(e.steps??[]),Y2=e.outType==="tag"?"触杀":e.outType==="pickoff"?"牵制":"封杀";
         if(e.stealFail){
           if(C2.length===0)return"盗垒失败：点击捕手（C）发起传球链";
           if(C2.length===1)return`盗垒失败：${nu(C2)} — 再点接球触杀者（记跑者 CS + 捕手 CCS）；或直接「完成记录」按捕手触杀记（跑者 CS、捕手 PO、不记 CCS）`;
@@ -10386,8 +10262,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       setTimeout(()=>gt(),0)
     }
     function settleRunnerOut(e){
-      const a=e.runner,s=e.runnerBase,r=e.outAtBase??s,p=e.outType,g=a.id??a.name??"?",y=p==="tag"?"触杀":"封杀",C1=_i(e.steps??[]),m=Vt(C1[C1.length-1]),isCs=!!e.stealFail&&C1[0]==="C"&&C1.length>=1,catcherCsCredit=isCs&&C1.length>=2&&C1[C1.length-1]!=="C",reasonCn=isCs?"盗垒死 (CS)":`${y}出局`;
-      l.flow=null,de(isCs?"盗垒死 (CS)":y+"出局"),beginPlayLedger(),pt(),l.runners[s]=null,yl(g,s,r),l.halfInningOuts.push(Gt(a,isCs?"盗垒死":y+"出局").trim()),l.outs++,Ipy(),Dn(C1),isCs&&(a.stats.batting.cs=(a.stats.batting.cs??0)+1),catcherCsCredit&&paceCatcherStat("catcherCs"),recordPlayOut(C1,e.stealFail?"steal":(p??"tag"));
+      const a=e.runner,s=e.runnerBase,r=e.outAtBase??s,p=e.outType,g=a.id??a.name??"?",y=p==="tag"?"触杀":p==="pickoff"?"牵制":"封杀",C1=_i(e.steps??[]),m=Vt(C1[C1.length-1]),isCs=!!e.stealFail&&C1[0]==="C"&&C1.length>=1,catcherCsCredit=isCs&&C1.length>=2&&C1[C1.length-1]!=="C",reasonCn=isCs?"盗垒死 (CS)":`${y}出局`;
+      l.flow=null,de(isCs?"盗垒死 (CS)":y+"出局"),beginPlayLedger(),pt(),l.runners[s]=null,yl(g,s,r),l.halfInningOuts.push(Gt(a,isCs?"盗垒死":y+"出局").trim()),l.outs++,Ipy(),Dn(C1),isCs&&(a.stats.batting.cs=(a.stats.batting.cs??0)+1),catcherCsCredit&&paceCatcherStat("catcherCs"),p==="pickoff"&&C1[0]==="P"&&creditPickoffAttempt(),recordPlayOut(C1,e.stealFail?"steal":(p??"tag"));
       // 本垒出局（同一 play、尚未投球、非盗垒/牵制）时按 9.08(c)/(d) 回撤上一打席的牺牲打
       r===4&&!isCs&&!e.stealFail&&revokeSacrificeOnRunnerOutAtHome(a);
       const b=C1.length>1?LgOut({reasonCn,runner:a,from:s,to:r,chain:LgNum(C1),outsCum:1,total:l.outs}):LgOut({reasonCn,runner:a,from:s,to:r,fielderCode:C1[0],fielder:m,outsCum:1,total:l.outs});
