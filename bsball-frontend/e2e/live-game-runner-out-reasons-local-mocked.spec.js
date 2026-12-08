@@ -179,6 +179,17 @@ async function pickMenuItem(page, text) {
   await page.waitForTimeout(200);
 }
 
+async function expectUnifiedRunnerOutMenu(menu) {
+  await expect(menu.getByText('牵制/触杀出局')).toBeVisible();
+  await expect(menu.getByText('盗垒失败')).toBeVisible();
+  await expect(menu.getByText('进攻方妨碍')).toBeVisible();
+  await expect(menu.getByText('申诉出局')).toBeVisible();
+  await expect(menu.getByText('其他')).toBeVisible();
+  await expect(menu.getByText('触杀出局', { exact: true })).toHaveCount(0);
+  await expect(menu.getByText('封杀出局')).toHaveCount(0);
+  await expect(menu.getByText('离垒过远出局')).toHaveCount(0);
+}
+
 async function clickFielder(page, pos) {
   await page.locator(`g.defender-hit[data-pos="${pos}"]:visible`).first().click();
   await page.waitForTimeout(250);
@@ -199,7 +210,7 @@ async function saveGame(page, bucket) {
   return JSON.parse(bucket.snapshots.at(-1));
 }
 
-test('Issue #527：二垒同垒出局改为触杀链，三垒回本垒盗垒失败记 CS', async ({ page }) => {
+test('Issue #527：二垒同垒出局走牵制流程，三垒回本垒盗垒失败记 CS', async ({ page }) => {
   const bucket = { snapshots: [] };
   await openLiveGame(page, bucket);
   await throwBalls(page, 4);
@@ -209,21 +220,22 @@ test('Issue #527：二垒同垒出局改为触杀链，三垒回本垒盗垒失�
   await pickMenuItem(page, '盗垒成功 (SB)');
 
   const sameBaseMenu = await dragRunner(page, 2, 2, 'out');
-  await expect(sameBaseMenu.getByText('牵制出局')).toBeVisible();
-  await expect(sameBaseMenu.getByText('触杀出局')).toBeVisible();
-  await expect(sameBaseMenu.getByText('离垒过远出局')).toHaveCount(0);
-  await pickMenuItem(page, '触杀出局');
-  await expect(page.getByText('请点击完成该出局的守备员（夹杀可继续点选记录多传）').first()).toBeVisible();
-  await clickFielder(page, 'SS');
+  await expectUnifiedRunnerOutMenu(sameBaseMenu);
+  await pickMenuItem(page, '牵制/触杀出局');
+  await expect(page.getByText('牵制出局：请按传球顺序点选守备员（发起人→触杀者，可继续点选记录多传）').first()).toBeVisible();
+  // 牵制不一定由投手发起：本用例由捕手发起 C→2B，按链记 A/PO
+  await clickFielder(page, 'C');
   await clickFielder(page, '2B');
   await page.getByRole('button', { name: /完成记录/ }).click();
-  const tagSnapshot = await saveGame(page, bucket);
-  const tagLog = JSON.stringify(tagSnapshot.eventLog);
-  expect(tagLog).toContain('触杀出局：二垒跑者 T2P1 (#1) 于二垒出局（6-4）');
-  expect(tagSnapshot.gameState.outs).toBe(1);
-  expect(tagSnapshot.playerStatsById['106'].fielding).toMatchObject({ a: 1, po: 0, dp: 0 });
-  expect(tagSnapshot.playerStatsById['104'].fielding).toMatchObject({ a: 0, po: 1, dp: 0 });
-  expect(tagSnapshot.playerStatsById['201'].batting.cs).toBe(0);
+  const pickoffSnapshot = await saveGame(page, bucket);
+  const pickoffLog = JSON.stringify(pickoffSnapshot.eventLog);
+  expect(pickoffLog).toContain('牵制出局：二垒跑者 T2P1 (#1) 于二垒出局（2-4）');
+  expect(pickoffSnapshot.gameState.outs).toBe(1);
+  expect(pickoffSnapshot.playerStatsById['102'].fielding).toMatchObject({ a: 1, po: 0 });
+  expect(pickoffSnapshot.playerStatsById['104'].fielding).toMatchObject({ a: 0, po: 1, dp: 0 });
+  expect(pickoffSnapshot.playerStatsById['101'].fielding).toMatchObject({ a: 0, po: 0 });
+  expect(pickoffSnapshot.playerStatsById['101'].pitching.pickoffAttempts ?? 0).toBe(0);
+  expect(pickoffSnapshot.playerStatsById['201'].batting.cs).toBe(0);
 
   await throwBalls(page, 4);
   const toSecondAgain = await dragRunner(page, 1, 2, 'safe');
@@ -235,9 +247,7 @@ test('Issue #527：二垒同垒出局改为触杀链，三垒回本垒盗垒失�
   await throwBalls(page, 1);
 
   const homeMenu = await dragRunner(page, 3, 4, 'out');
-  await expect(homeMenu.getByText('盗垒失败')).toBeVisible();
-  await expect(homeMenu.getByText('触杀出局')).toBeVisible();
-  await expect(homeMenu.getByText('封杀出局')).toHaveCount(0);
+  await expectUnifiedRunnerOutMenu(homeMenu);
   await expect(homeMenu.getByText('盗垒被刺杀 (CS)')).toHaveCount(0);
   await pickMenuItem(page, '盗垒失败');
   await expect(page.getByText('盗垒失败：请从捕手（C）开始点选传球链（夹杀可继续点选记录多传）').first()).toBeVisible();
@@ -250,12 +260,12 @@ test('Issue #527：二垒同垒出局改为触杀链，三垒回本垒盗垒失�
   const homeLog = JSON.stringify(homeSnapshot.eventLog);
   expect(homeLog).toContain('盗垒死 (CS)：三垒跑者 T2P2 (#2) 于本垒出局（2-1）');
   expect(homeSnapshot.gameState.outs).toBe(2);
-  expect(homeSnapshot.playerStatsById['102'].fielding).toMatchObject({ a: 1, po: 0, catcherCs: 1 });
+  expect(homeSnapshot.playerStatsById['102'].fielding).toMatchObject({ a: 2, po: 0, catcherCs: 1 });
   expect(homeSnapshot.playerStatsById['101'].fielding).toMatchObject({ a: 0, po: 1 });
   expect(homeSnapshot.playerStatsById['202'].batting.cs).toBe(1);
 });
 
-test('Issue #527：飞球接杀后同垒出局改走封杀传球链，无离垒过远', async ({ page }) => {
+test('Issue #761：飞球接杀后同垒回传走封杀链（入口文案统一）', async ({ page }) => {
   const bucket = { snapshots: [] };
   await openLiveGame(page, bucket);
   await throwBalls(page, 4);
@@ -276,11 +286,9 @@ test('Issue #527：飞球接杀后同垒出局改走封杀传球链，无离垒�
   await page.waitForTimeout(400);
 
   const sameBaseMenu = await dragRunner(page, 2, 2, 'out');
-  await expect(sameBaseMenu.getByText('触杀出局')).toBeVisible();
-  await expect(sameBaseMenu.getByText('封杀出局')).toBeVisible();
-  await expect(sameBaseMenu.getByText('盗垒失败')).toHaveCount(0);
-  await expect(sameBaseMenu.getByText('离垒过远出局')).toHaveCount(0);
-  await pickMenuItem(page, '封杀出局');
+  await expectUnifiedRunnerOutMenu(sameBaseMenu);
+  await pickMenuItem(page, '牵制/触杀出局');
+  await expect(page.getByText('请点击完成该出局的守备员（夹杀可继续点选记录多传）').first()).toBeVisible();
   await clickFielder(page, 'CF');
   await clickFielder(page, '2B');
   await page.getByRole('button', { name: /完成记录/ }).click();
@@ -293,14 +301,12 @@ test('Issue #527：飞球接杀后同垒出局改走封杀传球链，无离垒�
   expect(snapshot.playerStatsById['104'].fielding).toMatchObject({ a: 0, po: 1, dp: 1 });
 });
 
-test('Issue #527：没有接杀时同垒菜单不提供封杀', async ({ page }) => {
+test('Issue #761：同垒出局菜单统一 5 项', async ({ page }) => {
   const bucket = { snapshots: [] };
   await openLiveGame(page, bucket);
   await throwBalls(page, 4);
   const menu = await dragRunner(page, 1, 1, 'out');
-  await expect(menu.getByText('触杀出局')).toBeVisible();
-  await expect(menu.getByText('封杀出局')).toHaveCount(0);
-  await expect(menu.getByText('牵制出局')).toBeVisible();
+  await expectUnifiedRunnerOutMenu(menu);
   await page.locator('.rdm__cancel:visible').click();
 });
 
@@ -565,7 +571,7 @@ test('Issue #527：地滚出局一、二垒跑者同时被迫前进', async ({ p
   expect(snapshot.gameState.runners[3]).toBe(201);
 });
 
-test('Issue #527：地滚出局后 2→3 触杀记 DP', async ({ page }) => {
+test('Issue #527：地滚出局后 2→3 牵制/触杀记 DP', async ({ page }) => {
   const bucket = { snapshots: [] };
   await openLiveGame(page, bucket);
   await throwBalls(page, 4);
@@ -575,9 +581,8 @@ test('Issue #527：地滚出局后 2→3 触杀记 DP', async ({ page }) => {
   await recordGroundOut(page, 'SS');
   await expect(page.locator('[aria-label^="垒包"]')).toHaveAttribute('aria-label', '垒包：二垒有人');
   const menu = await dragRunner(page, 2, 3, 'out');
-  await expect(menu.getByText('触杀出局')).toBeVisible();
-  await expect(menu.getByText('封杀出局')).toHaveCount(0);
-  await pickMenuItem(page, '触杀出局');
+  await expectUnifiedRunnerOutMenu(menu);
+  await pickMenuItem(page, '牵制/触杀出局');
   await clickFielder(page, '2B');
   await clickFielder(page, '3B');
   await page.getByRole('button', { name: /完成记录/ }).click();
@@ -595,10 +600,10 @@ test('Issue #527：打者先出局后的牵制是独立 play，不记 DP', async
   await throwBalls(page, 4);
   await recordGroundOut(page, 'SS');
   const menu = await dragRunner(page, 2, 2, 'out');
-  await expect(menu.getByText('牵制出局')).toBeVisible();
-  await expect(menu.getByText('封杀出局')).toHaveCount(0);
-  await pickMenuItem(page, '牵制出局');
+  await expectUnifiedRunnerOutMenu(menu);
+  await pickMenuItem(page, '牵制/触杀出局');
   await clickFielder(page, '2B');
+  await page.getByRole('button', { name: /完成记录/ }).click();
   const snapshot = await saveGame(page, bucket);
   expect(snapshot.playerStatsById['106'].fielding.dp).toBe(0);
   expect(snapshot.playerStatsById['103'].fielding.dp).toBe(0);
@@ -620,9 +625,8 @@ test('Issue #527：保存重载后 play 上下文恢复，第二出局仍记 DP'
   await page.waitForTimeout(1200);
   await waitForRunnerToken(page, 2);
   const menu = await dragRunner(page, 2, 3, 'out');
-  await expect(menu.getByText('触杀出局')).toBeVisible();
-  await expect(menu.getByText('封杀出局')).toHaveCount(0);
-  await pickMenuItem(page, '触杀出局');
+  await expectUnifiedRunnerOutMenu(menu);
+  await pickMenuItem(page, '牵制/触杀出局');
   await clickFielder(page, '2B');
   await clickFielder(page, '3B');
   await page.getByRole('button', { name: /完成记录/ }).click();
@@ -651,9 +655,8 @@ test('Issue #527：飞球接杀后 2→3 触杀记 DP', async ({ page }) => {
   await recordFlyCatch(page, 'CF');
   await expect(page.locator('[aria-label^="垒包"]')).toHaveAttribute('aria-label', '垒包：二垒有人');
   const menu = await dragRunner(page, 2, 3, 'out');
-  await expect(menu.getByText('触杀出局')).toBeVisible();
-  await expect(menu.getByText('封杀出局')).toHaveCount(0);
-  await pickMenuItem(page, '触杀出局');
+  await expectUnifiedRunnerOutMenu(menu);
+  await pickMenuItem(page, '牵制/触杀出局');
   await clickFielder(page, 'CF');
   await clickFielder(page, '3B');
   await page.getByRole('button', { name: /完成记录/ }).click();
@@ -687,7 +690,7 @@ test('Issue #527：三振 + 同一球盗垒死记 DP', async ({ page }) => {
   expect(snapshot.playerStatsById['106'].fielding).toMatchObject({ po: 1, dp: 1 });
 });
 
-test('Issue #527：三振后同垒出局不提供封杀', async ({ page }) => {
+test('Issue #527：三振后同垒牵制不记 DP', async ({ page }) => {
   const bucket = { snapshots: [] };
   await openLiveGame(page, bucket);
   await throwBalls(page, 4);
@@ -698,10 +701,8 @@ test('Issue #527：三振后同垒出局不提供封杀', async ({ page }) => {
   await page.getByRole('button', { name: '挥空三振' }).click();
   await page.waitForTimeout(400);
   const menu = await dragRunner(page, 1, 1, 'out');
-  await expect(menu.getByText('触杀出局')).toBeVisible();
-  await expect(menu.getByText('封杀出局')).toHaveCount(0);
-  await expect(menu.getByText('牵制出局')).toBeVisible();
-  await pickMenuItem(page, '触杀出局');
+  await expectUnifiedRunnerOutMenu(menu);
+  await pickMenuItem(page, '牵制/触杀出局');
   await clickFielder(page, '1B');
   await page.getByRole('button', { name: /完成记录/ }).click();
   const snapshot = await saveGame(page, bucket);
@@ -723,8 +724,7 @@ test('Issue #527：非满垒三垒跑者不自动回本垒；拖拽出局不提�
   await expect(page.locator('.hsc-inline__btn--out')).toHaveCount(0);
   await waitForRunnerToken(page, 3);
   const menu = await dragRunner(page, 3, 4, 'out');
-  await expect(menu.getByText('封杀出局')).toHaveCount(0);
-  await expect(menu.getByText('触杀出局')).toBeVisible();
+  await expectUnifiedRunnerOutMenu(menu);
   await page.locator('.rdm__head-close:visible').click();
 });
 
@@ -755,8 +755,7 @@ test('Issue #527：无投球一垒盗垒失败，C 首发单传记 CS', async ({
   await openLiveGame(page, bucket);
   await throwBalls(page, 4);
   const stealOutMenu = await dragRunner(page, 1, 2, 'out');
-  await expect(stealOutMenu.getByText('盗垒失败')).toBeVisible();
-  await expect(stealOutMenu.getByText('触杀出局')).toBeVisible();
+  await expectUnifiedRunnerOutMenu(stealOutMenu);
   await expect(stealOutMenu.getByText('盗垒被刺杀 (CS)')).toHaveCount(0);
   await pickMenuItem(page, '盗垒失败');
   await expect(page.getByText('盗垒失败：请从捕手（C）开始点选传球链（夹杀可继续点选记录多传）').first()).toBeVisible();
@@ -799,8 +798,7 @@ test('Issue #656：盗垒失败多传夹杀记跑者 CS（2-5-4）', async ({ pa
   await throwBalls(page, 4);
   await throwBalls(page, 1);
   const stealOutMenu = await dragRunner(page, 1, 2, 'out');
-  await expect(stealOutMenu.getByText('盗垒失败')).toBeVisible();
-  await expect(stealOutMenu.getByText('触杀出局')).toBeVisible();
+  await expectUnifiedRunnerOutMenu(stealOutMenu);
   await expect(stealOutMenu.getByText('盗垒被刺杀 (CS)')).toHaveCount(0);
   await pickMenuItem(page, '盗垒失败');
   await clickFielder(page, 'C');
@@ -1113,8 +1111,8 @@ test('#735：失误+牺牲打后跑者本垒出局，按规则 9.08(c)/(d) 回�
 
   // 三垒跑者回本垒被触杀：同一 play 有跑者出局 → 回撤牺牲打
   const homeMenu = await dragRunner(page, 3, 4, 'out');
-  await expect(homeMenu.getByText('触杀出局')).toBeVisible();
-  await pickMenuItem(page, '触杀出局');
+  await expect(homeMenu.getByText('牵制/触杀出局')).toBeVisible();
+  await pickMenuItem(page, '牵制/触杀出局');
   await clickFielder(page, 'RF');
   await clickFielder(page, 'C');
   await page.getByRole('button', { name: /完成记录/ }).click();

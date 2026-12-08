@@ -23,32 +23,25 @@ const canSecondPlayOut = (() => {
   return new Function(`${code}; return canSecondPlayOut;`)();
 })();
 
-test('同垒拖拽出局菜单：去掉离垒过远，加入触杀/封杀并接入传球链', () => {
-  for (const base of [1, 2, 3]) {
-    const reasons = runnerOutReasonList(base, base);
-    assert.deepEqual(reasons.map((item) => item.id), ['out_pk', 'out_tag', 'out_force', 'out_oi', 'out_appeal', 'out_other']);
-    assert.equal(reasons.find((item) => item.id === 'out_tag').cn, '触杀出局');
-    const forced = reasons.find((item) => item.id === 'out_force');
-    assert.equal(forced.cn, '封杀出局');
-    assert.equal(forced.en, 'Force Out');
+test('Issue 761：拖拽出局菜单统一 5 项，牵制/触杀合并为一个入口', () => {
+  const assertUnified = (from, to, mergeId, allowForce = false) => {
+    const reasons = runnerOutReasonList(from, to, allowForce);
+    assert.deepEqual(reasons.map((item) => item.id), [mergeId, 'out_steal_fail', 'out_oi', 'out_appeal', 'out_other'], `${from}→${to}`);
+    assert.equal(reasons[0].cn, '牵制/触杀出局');
+    assert.equal(reasons[0].en, 'Picked Off', '牵制出局英文文案保持不变');
+    assert.equal(reasons[1].cn, '盗垒失败');
+    assert.equal(reasons[1].en, 'Steal Failed');
+    assert.equal(reasons[2].cn, '进攻方妨碍');
+    assert.equal(reasons[3].cn, '申诉出局');
+    assert.equal(reasons[4].cn, '其他');
+  };
+  // 同垒：非接杀走牵制传球链（支持非投手发起）；接杀回传踩垒沿用封杀链
+  for (const base of [1, 2, 3]) assertUnified(base, base, 'out_pk');
+  for (const base of [1, 2, 3]) assertUnified(base, base, 'out_force', true);
+  // 前进/后退：触杀传球链（outType tag）
+  for (const [from, to] of [[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4], [2, 1], [3, 1], [4, 1], [3, 2]]) {
+    assertUnified(from, to, 'out_tag');
   }
-});
-
-test('向前拖拽出局菜单：新增盗垒失败、移除独立 CS 与离垒过远，触杀保留', () => {
-  for (const [from, to] of [[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]]) {
-    const ids = runnerOutReasonList(from, to).map((item) => item.id);
-    assert.ok(ids.includes('out_steal_fail'), `${from}→${to} 提供盗垒失败`);
-    assert.ok(ids.includes('out_tag'), `${from}→${to} 保留触杀出局`);
-    assert.ok(!ids.includes('out_cs'), `${from}→${to} 不再提供独立 CS`);
-    assert.ok(!ids.includes('out_last'), `${from}→${to} 不再提供离垒过远`);
-    assert.ok(!ids.includes('out_force'), `${from}→${to} 不再提供封杀出局`);
-  }
-  const stealFail = runnerOutReasonList(3, 4).find((item) => item.id === 'out_steal_fail');
-  assert.equal(stealFail.cn, '盗垒失败');
-  assert.equal(stealFail.en, 'Steal Failed');
-  assert.ok(!runnerOutReasonList(2, 1).some((item) => item.id === 'out_steal_fail'), '回退进垒不提供盗垒失败');
-  assert.ok(!runnerOutReasonList(2, 1).some((item) => item.id === 'out_force'), '回退进垒不提供封杀');
-  assert.ok(!runnerOutReasonList(2, 2).some((item) => item.id === 'out_steal_fail'), '同垒不提供盗垒失败');
   assert.ok(!source.includes('id:"out_last"'), '源码不再提供离垒过远选项');
   assert.ok(!source.includes('id:"out_cs"'), '拖拽菜单不再提供独立 CS 选项');
   assert.ok(!source.includes('abCatchRecorded'), '接杀标记与接杀回传菜单入口已移除');
@@ -111,23 +104,30 @@ test('本垒出局原因封杀仅在被迫进垒时出现', () => {
   assert.match(source, /et\(homeOutReasonItems\.value,d=>n\("button"/, '原因面板按动态项渲染');
 });
 
-test('同垒封杀只在接杀上下文提供', () => {
-  for (const base of [1, 2, 3]) {
-    const reasons = runnerOutReasonList(base, base, false);
-    assert.ok(!reasons.some((item) => item.id === 'out_force'), `${base}→${base} 非接杀不提供封杀`);
-    assert.ok(reasons.some((item) => item.id === 'out_tag'), `${base}→${base} 仍提供触杀`);
-    assert.ok(runnerOutReasonList(base, base, true).some((item) => item.id === 'out_force'), `${base}→${base} 接杀上下文保留封杀`);
-  }
-  assert.match(source, /return Xd\(e\.fromBase,e\.toBase,l\.playOut\?\.firstKind==="batterCatch"\)/);
+test('牵制/触杀出局均进入传球链：同垒按 pickoff 记账，投手发起才记牵制企图', () => {
+  const kpBlock = sliceBetween('function kp(e){', 'function Pt(){');
+  assert.match(kpBlock, /if\(e\.id==="out_pk"\)\{[\s\S]{0,300}?type:"RUNNER_OUT_TAG"[\s\S]{0,80}?outType:"pickoff"/, '同垒牵制登记实际传球链（发起人不限于投手）');
+  assert.match(kpBlock, /e\.id==="out_steal_fail"\)\{[\s\S]{0,160}?s>=r[\s\S]{0,120}?盗垒失败仅适用于向前进垒/, '同垒/后退拖拽拦截盗垒失败，避免误记 CS');
+  const settleBlock = sliceBetween('function settleRunnerOut(e){', 'function ac(e){');
+  assert.match(settleBlock, /p==="pickoff"\?"牵制"/, '出局文案区分牵制/触杀/封杀');
+  assert.match(settleBlock, /p==="pickoff"&&C1\[0\]==="P"&&creditPickoffAttempt\(\)/, '仅投手发起时补记牵制企图');
+  assert.ok(settleBlock.includes('recordPlayOut(C1,e.stealFail?"steal":(p??"tag"))'), 'pickoff 参与第二出局门禁');
+  assert.match(source, /Y2=e\.outType==="tag"\?"触杀":e\.outType==="pickoff"\?"牵制":"封杀"/, '传球链提示条区分牵制/触杀/封杀');
 });
 
-test('出局菜单不再受投球门禁，CI 跑者菜单同样提供盗垒失败', () => {
+test('接杀上下文同垒入口沿用封杀传球链（菜单文案统一）', () => {
+  assert.match(source, /return Xd\(e\.fromBase,e\.toBase,l\.playOut\?\.firstKind==="batterCatch"\)/);
+  const forced = runnerOutReasonList(2, 2, true).find((item) => item.id === 'out_force');
+  assert.equal(forced.cn, '牵制/触杀出局');
+  assert.equal(forced.en, 'Picked Off');
+  assert.ok(!runnerOutReasonList(2, 2, false).some((item) => item.id === 'out_force'), '非接杀上下文不提供封杀链');
+});
+
+test('出局菜单不再受投球门禁，捕手妨碍上垒跑者与其他跑者共用同一菜单', () => {
   assert.ok(!source.includes('if(tp.value)return'));
   assert.match(source, /return Xd\(e\.fromBase,e\.toBase,l\.playOut\?\.firstKind==="batterCatch"\)/);
-  const kdCode = sliceBetween('function Kd(', 'var zd=');
-  assert.ok(kdCode.includes('id:"out_steal_fail"'), 'Kd 提供盗垒失败');
-  assert.ok(!kdCode.includes('out_cs'), 'Kd 不再提供独立 CS');
-  assert.ok(!kdCode.includes('out_last'), 'Kd 不再提供离垒过远');
+  assert.ok(!source.includes('function Kd('), '捕手妨碍上垒跑者的独立出局菜单已合并');
+  assert.match(source, /t!=null&&a===t&&e\.fromBase===1&&e\.toBase>1/, '安全推进菜单仍保留 CI 跑者特殊处理');
 });
 
 test('盗垒失败进入传球链：捕手首发校验 + 跑者CS≥1、捕手CCS需有A', () => {
@@ -171,7 +171,7 @@ test('Issue 656 追加：跑者出局理由选其他时可输入文字，并显�
   );
 });
 
-test('触杀/封杀选项进入传球链：分别路由 RUNNER_OUT_TAG / RUNNER_OUT_FORCE', () => {
+test('kp 传球链路由：触杀/封杀分支保留（拖拽入口已不提供）', () => {
   const kpBlock = sliceBetween('function kp(e){', 'function Pt(){');
   assert.match(kpBlock, /if\(e\.id==="out_tag"\|\|e\.id==="out_force"\)\{/);
   assert.ok(kpBlock.includes('const isForce=e.id==="out_force"'));

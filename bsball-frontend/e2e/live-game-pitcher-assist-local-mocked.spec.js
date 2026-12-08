@@ -240,9 +240,12 @@ test('同垒牵制出局：投手记牵制企图与助杀，一垒手记接杀',
   const { savedLive, snapshots } = await setup(page);
   await walkBatter(page);
   const menu = await dragRunnerToBase(page, 1, 1, 'out');
-  await expect(menu.getByText('牵制出局')).toBeVisible();
-  await pickMenu(page, '牵制出局');
+  await expect(menu.getByText('牵制/触杀出局')).toBeVisible();
+  await pickMenu(page, '牵制/触杀出局');
+  // 牵制走传球链：先点发起人（投手），再点触杀者（一垒手）
+  await page.locator('g.defender-hit[data-pos="P"]:visible').first().click();
   await page.locator('g.defender-hit[data-pos="1B"]:visible').first().click();
+  await page.getByRole('button', { name: /完成记录/ }).click();
   await page.waitForTimeout(400);
 
   await page.getByRole('button', { name: '保存比赛' }).click();

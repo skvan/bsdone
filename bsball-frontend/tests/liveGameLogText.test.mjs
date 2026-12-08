@@ -81,7 +81,7 @@ test('P1/§222：安全进垒原因入文（LgAdvance）', () => {
 });
 test('P1/§228：牵制链（PICKOFF_OUT 三态）+ CS/触杀封杀归一', () => {
   assert.match(src, /type:"PICKOFF_OUT"/, '牵制出局流');
-  assert.match(src, /if\(e\.id==="out_pk"\)\{[\s\S]{0,160}?PICKOFF_OUT/, '拖拽「牵制出局」改走链');
+  assert.match(src, /if\(e\.id==="out_pk"\)\{[\s\S]{0,300}?type:"RUNNER_OUT_TAG"[\s\S]{0,80}?outType:"pickoff"/, '拖拽「牵制出局」走触杀传球链（pickoff 记账）');
   assert.match(src, /LgPickoff\(\{\s*\n\s*pitcher:Se\.value,runner:P1,from:P2,fielderCode:e,fielder:P0,chain:\["P",e\]/, '三行组生成（投手→守备→跑者）');
   assert.match(src, /LgCs\(\{fielderPos:/, '盗垒死归一（自X盗Y+累计）');
   assert.match(src, /LgOut\(\{reasonCn,runner:a,from:s,to:r,fielderCode:C1\[0\],fielder:m,outsCum:1,total:l\.outs\}\)/, '触杀/封杀归一（H51 链化：单点带名经生成器）');
