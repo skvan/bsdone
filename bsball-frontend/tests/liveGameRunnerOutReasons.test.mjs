@@ -107,7 +107,6 @@ test('本垒出局原因封杀仅在被迫进垒时出现', () => {
 test('牵制/触杀出局均进入传球链：同垒按 pickoff 记账，投手发起才记牵制企图', () => {
   const kpBlock = sliceBetween('function kp(e){', 'function Pt(){');
   assert.match(kpBlock, /if\(e\.id==="out_pk"\)\{[\s\S]{0,300}?type:"RUNNER_OUT_TAG"[\s\S]{0,80}?outType:"pickoff"/, '同垒牵制登记实际传球链（发起人不限于投手）');
-  assert.match(kpBlock, /e\.id==="out_steal_fail"\)\{[\s\S]{0,160}?s>=r[\s\S]{0,120}?盗垒失败仅适用于向前进垒/, '同垒/后退拖拽拦截盗垒失败，避免误记 CS');
   const settleBlock = sliceBetween('function settleRunnerOut(e){', 'function ac(e){');
   assert.match(settleBlock, /p==="pickoff"\?"牵制"/, '出局文案区分牵制/触杀/封杀');
   assert.match(settleBlock, /p==="pickoff"&&C1\[0\]==="P"&&creditPickoffAttempt\(\)/, '仅投手发起时补记牵制企图');

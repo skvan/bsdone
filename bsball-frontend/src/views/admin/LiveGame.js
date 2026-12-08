@@ -6256,11 +6256,6 @@ var sg={
         }
       }
       if(ge.value=null,e.id==="out_steal_fail"){
-        // 盗垒失败仅适用于向前进垒；同垒/后退误选时不记 CS，避免污染统计
-        if(s>=r){
-          J("盗垒失败仅适用于向前进垒；同垒/后退出局请选「牵制/触杀出局」","warning");
-          return
-        }
         de(`拖拽-触杀出局(盗垒失败)[${s}>${r}]`),clearChainVisual(),l.flow={
           type:"RUNNER_OUT_TAG",runner:a,runnerBase:s,outAtBase:r,outType:"tag",stealFail:!0,steps:[]
         }
