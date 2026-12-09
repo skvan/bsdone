@@ -42,6 +42,7 @@ import { watchLocalKey as ws } from '../../utils/liveGameStorage';
 import { takeEntryBootstrap as ld } from '../../utils/liveGameStorage';
 import { pickPreferredLiveRecord as id } from '../../utils/liveGameStorage';
 import { liveStorageKey as Ko } from '../../utils/liveGameStorage';
+import { countHalfInningHits } from '../../utils/liveGameHalfInning';
 import { findForeignWatchRecord as zo } from '../../utils/liveGameStorage';
 import { POSITION_CODE_MAP as Ss } from '../../utils/starterFieldingValidation';
 import { validateRosterPositions as sd } from '../../utils/starterFieldingValidation';
@@ -7024,12 +7025,12 @@ var sg={
     }
     )),Xr=$(()=>[...new Map([...X.value,...ae.value].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.batting.h??0),0)),Yr=$(()=>[...new Map([...q.value,...ye.value].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.batting.h??0),0)),Kr=$(()=>[...new Map([...X.value,...ae.value,...(De.value?[De.value]:[])].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.fielding.e??0),0)),zr=$(()=>[...new Map([...q.value,...ye.value,...(xe.value?[xe.value]:[])].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.fielding.e??0),0)),Ja=$(()=>{
       if(!lt.value)return null;
-      const e=l.inning-1;
+      const e=l.inning-1,half=l.isTop?"top":"bottom",hitsInHalf=countHalfInningHits(Me.value,l.inning,half);
       return l.isTop?{
-        teamName:At.value?.name??lgText("liveGame.team.away"),runsInHalf:o.away.innings[e]??0,h:Xr.value,oppE:zr.value
+        teamName:At.value?.name??lgText("liveGame.team.away"),runsInHalf:o.away.innings[e]??0,h:hitsInHalf,oppE:zr.value
       }
       :{
-        teamName:xt.value?.name??lgText("liveGame.team.home"),runsInHalf:o.home.innings[e]??0,h:Yr.value,oppE:Kr.value
+        teamName:xt.value?.name??lgText("liveGame.team.home"),runsInHalf:o.home.innings[e]??0,h:hitsInHalf,oppE:Kr.value
       }
       
     }
