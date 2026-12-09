@@ -18,8 +18,8 @@
 //   3. 格数映射：n = max(1, round(k × share^AREA_EXPONENT))（幂压缩指数 0.4）,
 //      k 自适应调节使 round 总数不超 TARGET_TOTAL（80–100 区间内取 88），
 //      再用最大余数法（按 round 残差）把总数精确修正到 TARGET_TOTAL，保证每省 ≥ 1 格。
-//   4. 排布：pointy-top 等大六角 lattice（列距 √3·R、行距 1.5·R，奇数行右移半格，
-//      以 0 基行索引判断奇偶——与 hexGeometry/tileCenter 口径一致）；
+//   4. 排布：pointy-top 等大六角 lattice（列距 √3·R、行距 1.5·R；0 基奇数行右移半格，
+//      odd-r 行相位判定统一经 isShiftedRow，与渲染端 tileCenter 口径严格一致）；
 //      每省质心换算到连续格坐标后 cube-round 得「质心格」（lattice 规模自适应重试）；
 //      序贯轮转生长：按格数降序（同数按 share 降序）轮转，每轮每省认领 1 格——
 //      簇空省先取质心格（被占则取距质心格最近的空格），
@@ -27,7 +27,8 @@
 //      被合围时由「救援转移」（相邻富余省让出有出路的一格）兜底；
 //      最后在全部成功的 lattice 参数组中，按「格到本省质心格距离平方和 + bbox 面积」选最优组。
 //   5. labelCell：簇内「到其他格距离和最小」的格（近似质心格）。
-//   6. 自检：34 省各有 ≥1 格、每簇 BFS 连通、格子无重叠、总数命中目标、输出已用格 bbox。
+//   6. 自检（渲染口径邻接）：34 省、每省 ≥1 格、每簇 BFS 连通、两两无重叠、总数精确
+//      命中目标且在 80–100、cells 全在 lattice 内、labelCell 属于本省、EMPHASIZED_ADCODES 五项在列。
 //
 // 输出：stdout 为机器可读 JSON（provinces[].cells 为 1 基 {r,c}）；
 //       stderr 为人类可读摘要。运行期间不读写任何临时文件。
@@ -111,8 +112,22 @@ function forEachPolygon(geometry, fn) {
 }
 
 // ---------- lattice 工具（0 基 offset 坐标，odd-r：奇数行右移半格） ----------
+/**
+ * 行相位判定（唯一入口）：0 基行索引为奇数 → 该行整体右移半格（odd-r）。
+ * 与渲染端 tileCenter（cx = c·width + (奇行 ? width/2 : 0)，列距 √3·R、行距 1.5·R）
+ * 严格一致；neighborsOf / offsetToAxial / toCellAt 一律经本函数取相位，杜绝相位错配。
+ */
+function isShiftedRow(r) {
+  return (r & 1) === 1;
+}
+
+/** odd-r 坐标换算的半格补偿量 = floor(r / 2)（由 isShiftedRow 推导） */
+function rowHalfShift(r) {
+  return isShiftedRow(r) ? (r - 1) / 2 : r / 2;
+}
+
 function offsetToAxial(r, c) {
-  return { q: c - ((r - (r & 1)) / 2), r };
+  return { q: c - rowHalfShift(r), r };
 }
 
 function axialDistance(a, b) {
@@ -121,9 +136,9 @@ function axialDistance(a, b) {
   return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
 }
 
-/** 奇偶行右移后的格中心（归一化单位：列距 1、行距 1.5） */
+/** 渲染同款格中心（归一化单位：列距 1、行距 1.5），与 tileCenter 同口径 */
 function cellCenter(r, c) {
-  return { x: c + (r & 1 ? 0.5 : 0), y: r * 1.5 };
+  return { x: c + (isShiftedRow(r) ? 0.5 : 0), y: r * 1.5 };
 }
 
 // ---------- 主流程 ----------
@@ -245,11 +260,11 @@ function main() {
 
   const key = (r, c) => `${r},${c}`;
 
+  /** 六邻格（渲染口径）：奇数行右移半格 → 斜邻格在上下行取 (c, c+1)；偶数行取 (c-1, c) */
   function neighborsOf(r, c) {
-    const odd = r & 1;
-    return odd
-      ? [[r, c - 1], [r, c + 1], [r - 1, c - 1], [r - 1, c], [r + 1, c - 1], [r + 1, c]]
-      : [[r, c - 1], [r, c + 1], [r - 1, c], [r - 1, c + 1], [r + 1, c], [r + 1, c + 1]];
+    return isShiftedRow(r)
+      ? [[r, c - 1], [r, c + 1], [r - 1, c], [r - 1, c + 1], [r + 1, c], [r + 1, c + 1]]
+      : [[r, c - 1], [r, c + 1], [r - 1, c - 1], [r - 1, c], [r + 1, c - 1], [r + 1, c]];
   }
 
   /** 经纬 → 连续格坐标 → cube round（pointy-top axial，北为上；xn/yn 已是列距/行距单位） */
@@ -270,7 +285,7 @@ function main() {
     if (dx > dy && dx > dz) x = -y - z;
     else if (dy > dz) y = -x - z;
     else z = -x - y;
-    return { r: z, c: x + ((z - (z & 1)) / 2) };
+    return { r: z, c: x + rowHalfShift(z) };
   }
 
   for (let i = 0; i < provinces.length; i += 1) provinces[i].n = cells[i];
@@ -301,15 +316,22 @@ function main() {
     const cellLists = provinces.map(() => []);
     const remaining = provinces.map((p) => p.n);
 
-    /** 判断 (nr,nc) 是否属于格列表 */
-    /** 全网格找距指定格最近的空格（环序外扩，tie 按 r,c） */
-    function nearestFreeFrom(sr, sc) {
+    // 连片偏好（防回归门槛）：候选格与本省已认领簇相邻时打分轻微减免，
+    // 使「与簇边界相邻」的候选优先于同距游离格；只在空格上打分，不引入重叠、不挤占他省。
+    const CONTIGUITY_BIAS = 0.25;
+
+    /** 全网格找距指定格最近的空格；provIdx 给出且该省已有格时启用连片偏好（tie 按 r,c） */
+    function nearestFreeFrom(sr, sc, provIdx) {
       let best = null;
       const srcAxial = offsetToAxial(sr, sc);
+      const mineSet = provIdx !== undefined && cellLists[provIdx].length > 0
+        ? new Set(cellLists[provIdx].map((cl) => key(cl.r, cl.c)))
+        : null;
       for (let r = 0; r < gridRows; r += 1) {
         for (let c = 0; c < gridCols; c += 1) {
           if (occupied.has(key(r, c))) continue;
-          const d = axialDistance(offsetToAxial(r, c), srcAxial);
+          const d = axialDistance(offsetToAxial(r, c), srcAxial)
+            - (mineSet && neighborsOf(r, c).some(([nr, nc]) => mineSet.has(key(nr, nc))) ? CONTIGUITY_BIAS : 0);
           if (!best || d < best.d || (d === best.d && (r < best.r || (r === best.r && c < best.c)))) {
             best = { r, c, d };
           }
@@ -412,8 +434,8 @@ function main() {
             claim(i, t.r, t.c, round);
             progressed = true;
           } else {
-            // 质心格被占（质心格重叠的大省先拿）：取距质心格最近的空格
-            const f = nearestFreeFrom(t.r, t.c);
+            // 质心格被占（质心格重叠的大省先拿）：取距质心格最近的空格（带连片偏好）
+            const f = nearestFreeFrom(t.r, t.c, i);
             if (f) {
               claim(i, f.r, f.c, round);
               progressed = true;
@@ -572,8 +594,17 @@ function main() {
       failures.push(`${prov.adcode} 簇不连通（${visited.size}/${prov.cells.length}）`);
     }
   }
-  // 4) 总格数
+  // 3.5) cells 全部落在 lattice 内
+  for (const prov of provinces) {
+    for (const cl of prov.cells) {
+      if (cl.r < 0 || cl.r >= layout.gridRows || cl.c < 0 || cl.c >= layout.gridCols) {
+        failures.push(`${prov.adcode} 格(${cl.r + 1},${cl.c + 1}) 超出 lattice ${layout.gridRows}×${layout.gridCols}`);
+      }
+    }
+  }
+  // 4) 总格数（精确命中目标，且在硬约束区间内）
   const total = provinces.reduce((acc, p) => acc + p.cells.length, 0);
+  if (total !== TARGET_TOTAL) failures.push(`总格数 ${total} ≠ ${TARGET_TOTAL}`);
   if (total < 80 || total > 100) failures.push(`总格数 ${total} 超出 80–100`);
   // 5) labelCell 属于本簇
   for (const prov of provinces) {

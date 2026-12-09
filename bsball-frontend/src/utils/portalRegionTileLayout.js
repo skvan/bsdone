@@ -11,48 +11,49 @@
 // 真实面积 <0.2% 的省级行政区（京津沪港澳）：渲染强调外环以便点选。
 export const EMPHASIZED_ADCODES = ['110000', '120000', '310000', '810000', '820000'];
 
-// 已用格 bbox（1 基）：r3-13、c3-18。
-export const LATTICE_COLS = 16;
-export const LATTICE_ROWS = 11;
+// 已用格 bbox（1 基）：r3-13、c3-15；LATTICE_ROWS/COLS 为 bbox 右下角（格坐标 1 基上界，
+// 即全部格满足 1 ≤ r ≤ LATTICE_ROWS、1 ≤ c ≤ LATTICE_COLS）。
+export const LATTICE_COLS = 15;
+export const LATTICE_ROWS = 13;
 
 // name 为界面短名（简体中文，与现网地理图 hover 标签同源口径）；adcode 用于推导所属大区；
 // cells 为该省全部格（1 基，面积枚数）；labelCell 为省名标注格（簇内到其他格距离和最小）；
 // emphasized 省见 EMPHASIZED_ADCODES。
 export const REGION_TILEGRAM = [
-  { name: '北京', adcode: '110000', emphasized: true, cells: [{ r: 6, c: 14 }], labelCell: { r: 6, c: 14 } },
-  { name: '天津', adcode: '120000', emphasized: true, cells: [{ r: 5, c: 14 }], labelCell: { r: 5, c: 14 } },
-  { name: '河北', adcode: '130000', emphasized: false, cells: [{ r: 4, c: 13 }, { r: 5, c: 13 }, { r: 6, c: 13 }], labelCell: { r: 5, c: 13 } },
-  { name: '山西', adcode: '140000', emphasized: false, cells: [{ r: 6, c: 12 }, { r: 7, c: 12 }], labelCell: { r: 7, c: 12 } },
-  { name: '内蒙古', adcode: '150000', emphasized: false, cells: [{ r: 3, c: 11 }, { r: 3, c: 12 }, { r: 4, c: 11 }, { r: 4, c: 12 }, { r: 5, c: 11 }, { r: 5, c: 12 }], labelCell: { r: 4, c: 11 } },
-  { name: '辽宁', adcode: '210000', emphasized: false, cells: [{ r: 5, c: 15 }, { r: 6, c: 15 }], labelCell: { r: 6, c: 15 } },
-  { name: '吉林', adcode: '220000', emphasized: false, cells: [{ r: 4, c: 15 }, { r: 4, c: 16 }, { r: 5, c: 16 }], labelCell: { r: 5, c: 16 } },
-  { name: '黑龙江', adcode: '230000', emphasized: false, cells: [{ r: 3, c: 17 }, { r: 3, c: 18 }, { r: 4, c: 17 }, { r: 4, c: 18 }], labelCell: { r: 4, c: 17 } },
-  { name: '上海', adcode: '310000', emphasized: true, cells: [{ r: 9, c: 15 }], labelCell: { r: 9, c: 15 } },
-  { name: '江苏', adcode: '320000', emphasized: false, cells: [{ r: 8, c: 15 }, { r: 8, c: 16 }], labelCell: { r: 8, c: 15 } },
-  { name: '浙江', adcode: '330000', emphasized: false, cells: [{ r: 8, c: 14 }, { r: 9, c: 14 }], labelCell: { r: 9, c: 14 } },
-  { name: '安徽', adcode: '340000', emphasized: false, cells: [{ r: 9, c: 13 }, { r: 10, c: 14 }], labelCell: { r: 9, c: 13 } },
-  { name: '福建', adcode: '350000', emphasized: false, cells: [{ r: 10, c: 15 }, { r: 11, c: 15 }], labelCell: { r: 10, c: 15 } },
-  { name: '江西', adcode: '360000', emphasized: false, cells: [{ r: 10, c: 13 }, { r: 11, c: 12 }], labelCell: { r: 10, c: 13 } },
-  { name: '山东', adcode: '370000', emphasized: false, cells: [{ r: 7, c: 15 }, { r: 7, c: 16 }], labelCell: { r: 7, c: 15 } },
-  { name: '河南', adcode: '410000', emphasized: false, cells: [{ r: 7, c: 13 }, { r: 7, c: 14 }, { r: 8, c: 13 }], labelCell: { r: 8, c: 13 } },
-  { name: '湖北', adcode: '420000', emphasized: false, cells: [{ r: 8, c: 12 }, { r: 9, c: 11 }, { r: 9, c: 12 }], labelCell: { r: 9, c: 12 } },
-  { name: '湖南', adcode: '430000', emphasized: false, cells: [{ r: 9, c: 10 }, { r: 10, c: 11 }, { r: 10, c: 12 }], labelCell: { r: 10, c: 11 } },
-  { name: '广东', adcode: '440000', emphasized: false, cells: [{ r: 12, c: 13 }, { r: 13, c: 12 }], labelCell: { r: 12, c: 13 } },
-  { name: '广西', adcode: '450000', emphasized: false, cells: [{ r: 11, c: 10 }, { r: 11, c: 11 }, { r: 12, c: 10 }], labelCell: { r: 11, c: 11 } },
-  { name: '海南', adcode: '460000', emphasized: false, cells: [{ r: 12, c: 12 }], labelCell: { r: 12, c: 12 } },
-  { name: '重庆', adcode: '500000', emphasized: false, cells: [{ r: 8, c: 10 }, { r: 8, c: 11 }], labelCell: { r: 8, c: 11 } },
-  { name: '四川', adcode: '510000', emphasized: false, cells: [{ r: 8, c: 7 }, { r: 8, c: 8 }, { r: 8, c: 9 }, { r: 9, c: 8 }], labelCell: { r: 8, c: 8 } },
-  { name: '贵州', adcode: '520000', emphasized: false, cells: [{ r: 9, c: 9 }, { r: 10, c: 10 }], labelCell: { r: 10, c: 10 } },
-  { name: '云南', adcode: '530000', emphasized: false, cells: [{ r: 10, c: 8 }, { r: 10, c: 9 }, { r: 11, c: 9 }], labelCell: { r: 11, c: 9 } },
-  { name: '西藏', adcode: '540000', emphasized: false, cells: [{ r: 8, c: 4 }, { r: 8, c: 5 }, { r: 9, c: 4 }, { r: 9, c: 5 }, { r: 9, c: 6 }], labelCell: { r: 9, c: 5 } },
-  { name: '陕西', adcode: '610000', emphasized: false, cells: [{ r: 5, c: 10 }, { r: 6, c: 11 }, { r: 7, c: 11 }], labelCell: { r: 7, c: 11 } },
-  { name: '甘肃', adcode: '620000', emphasized: false, cells: [{ r: 5, c: 7 }, { r: 6, c: 8 }, { r: 7, c: 8 }, { r: 7, c: 9 }], labelCell: { r: 7, c: 8 } },
-  { name: '青海', adcode: '630000', emphasized: false, cells: [{ r: 6, c: 6 }, { r: 6, c: 7 }, { r: 7, c: 6 }, { r: 7, c: 7 }], labelCell: { r: 7, c: 7 } },
-  { name: '宁夏', adcode: '640000', emphasized: false, cells: [{ r: 6, c: 10 }, { r: 7, c: 10 }], labelCell: { r: 7, c: 10 } },
-  { name: '新疆', adcode: '650000', emphasized: false, cells: [{ r: 5, c: 4 }, { r: 5, c: 5 }, { r: 6, c: 3 }, { r: 6, c: 4 }, { r: 6, c: 5 }, { r: 7, c: 4 }], labelCell: { r: 6, c: 4 } },
-  { name: '台湾', adcode: '710000', emphasized: false, cells: [{ r: 11, c: 14 }], labelCell: { r: 11, c: 14 } },
-  { name: '香港', adcode: '810000', emphasized: true, cells: [{ r: 11, c: 13 }], labelCell: { r: 11, c: 13 } },
-  { name: '澳门', adcode: '820000', emphasized: true, cells: [{ r: 12, c: 11 }], labelCell: { r: 12, c: 11 } },
+  { name: '北京', adcode: '110000', emphasized: true, cells: [{ r: 5, c: 11 }], labelCell: { r: 5, c: 11 } },
+  { name: '天津', adcode: '120000', emphasized: true, cells: [{ r: 6, c: 12 }], labelCell: { r: 6, c: 12 } },
+  { name: '河北', adcode: '130000', emphasized: false, cells: [{ r: 4, c: 11 }, { r: 5, c: 12 }, { r: 6, c: 11 }], labelCell: { r: 5, c: 12 } },
+  { name: '山西', adcode: '140000', emphasized: false, cells: [{ r: 6, c: 9 }, { r: 7, c: 10 }], labelCell: { r: 7, c: 10 } },
+  { name: '内蒙古', adcode: '150000', emphasized: false, cells: [{ r: 3, c: 9 }, { r: 3, c: 10 }, { r: 4, c: 9 }, { r: 4, c: 10 }, { r: 5, c: 9 }, { r: 5, c: 10 }], labelCell: { r: 4, c: 9 } },
+  { name: '辽宁', adcode: '210000', emphasized: false, cells: [{ r: 5, c: 14 }, { r: 6, c: 13 }], labelCell: { r: 6, c: 13 } },
+  { name: '吉林', adcode: '220000', emphasized: false, cells: [{ r: 4, c: 12 }, { r: 4, c: 13 }, { r: 5, c: 13 }], labelCell: { r: 5, c: 13 } },
+  { name: '黑龙江', adcode: '230000', emphasized: false, cells: [{ r: 3, c: 14 }, { r: 3, c: 15 }, { r: 4, c: 14 }, { r: 4, c: 15 }], labelCell: { r: 4, c: 14 } },
+  { name: '上海', adcode: '310000', emphasized: true, cells: [{ r: 9, c: 13 }], labelCell: { r: 9, c: 13 } },
+  { name: '江苏', adcode: '320000', emphasized: false, cells: [{ r: 7, c: 14 }, { r: 8, c: 13 }], labelCell: { r: 8, c: 13 } },
+  { name: '浙江', adcode: '330000', emphasized: false, cells: [{ r: 8, c: 12 }, { r: 9, c: 12 }], labelCell: { r: 9, c: 12 } },
+  { name: '安徽', adcode: '340000', emphasized: false, cells: [{ r: 8, c: 10 }, { r: 9, c: 11 }], labelCell: { r: 9, c: 11 } },
+  { name: '福建', adcode: '350000', emphasized: false, cells: [{ r: 10, c: 13 }, { r: 11, c: 13 }], labelCell: { r: 10, c: 13 } },
+  { name: '江西', adcode: '360000', emphasized: false, cells: [{ r: 10, c: 11 }, { r: 10, c: 12 }], labelCell: { r: 10, c: 11 } },
+  { name: '山东', adcode: '370000', emphasized: false, cells: [{ r: 6, c: 10 }, { r: 7, c: 11 }], labelCell: { r: 7, c: 11 } },
+  { name: '河南', adcode: '410000', emphasized: false, cells: [{ r: 7, c: 12 }, { r: 7, c: 13 }, { r: 8, c: 11 }], labelCell: { r: 7, c: 12 } },
+  { name: '湖北', adcode: '420000', emphasized: false, cells: [{ r: 7, c: 9 }, { r: 8, c: 9 }, { r: 9, c: 10 }], labelCell: { r: 8, c: 9 } },
+  { name: '湖南', adcode: '430000', emphasized: false, cells: [{ r: 10, c: 10 }, { r: 11, c: 9 }, { r: 11, c: 10 }], labelCell: { r: 11, c: 10 } },
+  { name: '广东', adcode: '440000', emphasized: false, cells: [{ r: 12, c: 8 }, { r: 12, c: 9 }], labelCell: { r: 12, c: 9 } },
+  { name: '广西', adcode: '450000', emphasized: false, cells: [{ r: 11, c: 8 }, { r: 12, c: 7 }, { r: 13, c: 8 }], labelCell: { r: 12, c: 7 } },
+  { name: '海南', adcode: '460000', emphasized: false, cells: [{ r: 12, c: 10 }], labelCell: { r: 12, c: 10 } },
+  { name: '重庆', adcode: '500000', emphasized: false, cells: [{ r: 8, c: 8 }, { r: 9, c: 9 }], labelCell: { r: 9, c: 9 } },
+  { name: '四川', adcode: '510000', emphasized: false, cells: [{ r: 8, c: 7 }, { r: 9, c: 6 }, { r: 9, c: 7 }, { r: 9, c: 8 }], labelCell: { r: 9, c: 7 } },
+  { name: '贵州', adcode: '520000', emphasized: false, cells: [{ r: 10, c: 8 }, { r: 10, c: 9 }], labelCell: { r: 10, c: 9 } },
+  { name: '云南', adcode: '530000', emphasized: false, cells: [{ r: 10, c: 6 }, { r: 10, c: 7 }, { r: 11, c: 7 }], labelCell: { r: 11, c: 7 } },
+  { name: '西藏', adcode: '540000', emphasized: false, cells: [{ r: 8, c: 3 }, { r: 8, c: 4 }, { r: 9, c: 3 }, { r: 9, c: 4 }, { r: 9, c: 5 }], labelCell: { r: 9, c: 4 } },
+  { name: '陕西', adcode: '610000', emphasized: false, cells: [{ r: 4, c: 7 }, { r: 5, c: 8 }, { r: 6, c: 8 }], labelCell: { r: 5, c: 8 } },
+  { name: '甘肃', adcode: '620000', emphasized: false, cells: [{ r: 5, c: 6 }, { r: 6, c: 6 }, { r: 7, c: 7 }, { r: 8, c: 6 }], labelCell: { r: 7, c: 7 } },
+  { name: '青海', adcode: '630000', emphasized: false, cells: [{ r: 6, c: 5 }, { r: 7, c: 5 }, { r: 7, c: 6 }, { r: 8, c: 5 }], labelCell: { r: 7, c: 6 } },
+  { name: '宁夏', adcode: '640000', emphasized: false, cells: [{ r: 6, c: 7 }, { r: 7, c: 8 }], labelCell: { r: 7, c: 8 } },
+  { name: '新疆', adcode: '650000', emphasized: false, cells: [{ r: 4, c: 3 }, { r: 5, c: 4 }, { r: 5, c: 5 }, { r: 6, c: 3 }, { r: 6, c: 4 }, { r: 7, c: 4 }], labelCell: { r: 6, c: 4 } },
+  { name: '台湾', adcode: '710000', emphasized: false, cells: [{ r: 11, c: 12 }], labelCell: { r: 11, c: 12 } },
+  { name: '香港', adcode: '810000', emphasized: true, cells: [{ r: 12, c: 11 }], labelCell: { r: 12, c: 11 } },
+  { name: '澳门', adcode: '820000', emphasized: true, cells: [{ r: 11, c: 11 }], labelCell: { r: 11, c: 11 } },
 ];
 
 /** 六角（pointy-top）几何：外接圆半径 size；返回每格中心与多边形顶点。 */
