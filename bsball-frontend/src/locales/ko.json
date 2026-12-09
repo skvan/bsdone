@@ -2213,6 +2213,12 @@
     "noPositions": "포지션별 내역이 없습니다"
   },
   "liveGame": {
+    "timer": {
+      "label": "경과 시간",
+      "start": "시작",
+      "pause": "일시정지",
+      "resume": "계속"
+    },
     "revision": {
       "scopeFieldingPositions": "포지션별 수비"
     },

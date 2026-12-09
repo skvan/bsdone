@@ -32,6 +32,8 @@ import LiveGamePbpSplitter from '../../components/admin/LiveGamePbpSplitter.vue'
 import { PBP_NARROW_MAX, effectivePbpDock, isHorizontalDock, normalizePbpDock, persistPbpDock, readPbpDock } from '../../utils/liveGamePbpDock.js';
 import LiveGameEarnedRunDrawer from '../../components/admin/LiveGameEarnedRunDrawer.vue';
 import LiveGamePitchMenu from '../../components/admin/LiveGamePitchMenu.vue';
+import LiveGameTimer from '../../components/admin/LiveGameTimer.vue';
+import * as issue762TimerUtil from '../../utils/liveGameTimer';
 import { useModalClose as nd } from '../../composables/useModalClose';
 import { usePermission as ad } from '../../composables/usePermission';
 import { POSITION_LABELS as It } from '../../utils/playerOptions';
@@ -4888,6 +4890,7 @@ var sg={
     }
     =Kc(f),xt=$(()=>f.homeTeam),At=$(()=>f.awayTeam);
     const reviewDrawerVisible=x(!1),reviewDrawerSession=x(0);
+    const issue762Timer=x(issue762TimerUtil.createLiveTimerState());
     function openReviewDrawer(){
       reviewDrawerSession.value+=1,reviewDrawerVisible.value=!0
     }
@@ -7431,7 +7434,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       const E={
         id:w.id,inning:w.inning,half:w.half,sequence:nextPlaySequence(f.playEvents),batterPlayerId:w.batterPlayerId,pitcherPlayerId:w.pitcherPlayerId,resultCode:w.resultCode,resultText:w.resultText,outsBefore:w.outsBefore??l.outs,outsAfter:l.outs,basesBefore:m?.runnerIdsBefore??{1:null,2:null,3:null},basesAfter:{1:l.runners[1]?.id??null,2:l.runners[2]?.id??null,3:l.runners[3]?.id??null},scoringRunnerIds:scoringRunners.map((runner)=>runner.runnerId),scoringRunners,scoreDelta:{away:o.away.score-(m?.scoreAwayBefore??o.away.score),home:o.home.score-(m?.scoreHomeBefore??o.home.score)},rbi:w.rbi,recordedAt:w.recordedAt,options:pendingPlayOptions??w.options??null
       };
-      Me.value.push(w),f.playEvents.push(E),syncEarnedRunHalfInning(E,{halfComplete:l.outs>=3}),ve.value=null,i.value=null,pendingPlayOptions=null
+      issue762StartIfIdle(),Me.value.push(w),f.playEvents.push(E),syncEarnedRunHalfInning(E,{halfComplete:l.outs>=3}),ve.value=null,i.value=null,pendingPlayOptions=null
     }
     function syncEarnedRunHalfInning(event,options={}){
       // 该半局还没打完（未凑到第三出局）时只做现场预览：后端不删旧判定、不作废投手 R/ER 覆写、
@@ -7819,7 +7822,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         ensureFirstFieldPositions();
         ensureStartingPositions();
         const a={
-          v:1,savedAt:Date.now(),gameMode:N.value,...snapshotAtBatContext(),setupForm:{
+          v:1,savedAt:Date.now(),gameMode:N.value,...snapshotAtBatContext(),timer:issue762TimerUtil.serializeLiveTimer(issue762Timer.value),setupForm:{
             ..._
           }
           ,gameId:R.value,gameStarted:F.value,homeLineup:JSON.parse(JSON.stringify(q.value)),awayLineup:JSON.parse(JSON.stringify(X.value)),homeBench:JSON.parse(JSON.stringify(ye.value)),awayBench:JSON.parse(JSON.stringify(ae.value)),awayFieldingPitcherId:O.value,homeFieldingPitcherId:te.value,awayStarterFpId:awayStarterFpId.value,homeStarterFpId:homeStarterFpId.value,fieldingPositionsBaseline:fieldingPositionsTrusted,awayFieldingPitcherRow:De.value?JSON.parse(JSON.stringify(De.value)):null,homeFieldingPitcherRow:xe.value?JSON.parse(JSON.stringify(xe.value)):null,awayLastDhAddedFromPoolId:Xe.value,homeLastDhAddedFromPoolId:Te.value,awayUnavailablePlayerIds:[...Ie.value],homeUnavailablePlayerIds:[...I.value],awayLineupStarterIds:[...le.value],homeLineupStarterIds:[...fe.value],awaySlotSubHistory:Ae.value.map(s=>[...s]),homeSlotSubHistory:ie.value.map(s=>[...s]),teamsData:{
@@ -7932,7 +7935,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     }
     async function ZrLite(){
       // 离开时保存轻量现场快照（仅含最近20步撤销栈），最多等待10秒后放行
-      if(!R.value||!F.value)return;
+      if(!R.value||!F.value||finalReviewMode)return;
+      issue762PauseForExit();
       Tn(),to();
       const e=pa({
         includeUndoStacks:!1
@@ -8086,7 +8090,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
         ke.value=vd(e.eventLog);
         const T=e.atBatSummaries;
-        Me.value=Array.isArray(T)?T:[],ve.value=null,i.value=null,typeof e.playEventsComplete==="boolean"&&(earnedRunPlayEventsTrusted=e.playEventsComplete),playerStatsIncludeFieldingAdjustments=e.playerStatsIncludeFieldingAdjustments===true,f.playEvents=Array.isArray(e.playEvents)?JSON.parse(JSON.stringify(e.playEvents)):[],restoreRunLedger(e.runLedger),await ao([...s,...g],[...r,...m],t?.homeList,t?.awayList);
+        Me.value=Array.isArray(T)?T:[],ve.value=null,i.value=null,typeof e.playEventsComplete==="boolean"&&(earnedRunPlayEventsTrusted=e.playEventsComplete),playerStatsIncludeFieldingAdjustments=e.playerStatsIncludeFieldingAdjustments===true,f.playEvents=Array.isArray(e.playEvents)?JSON.parse(JSON.stringify(e.playEvents)):[],issue762RestoreTimer(e),restoreRunLedger(e.runLedger),await ao([...s,...g],[...r,...m],t?.homeList,t?.awayList);
         const Y=e.playerStatsById,j=E=>{
           let U=0;
           const d=[q.value,X.value,ye.value,ae.value,...xe.value?[xe.value]:[],...De.value?[De.value]:[]];
@@ -8975,6 +8979,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         J("好球数已达上限(3)","warning");
         return
       }
+      issue762StartIfIdle();
       de(e==="B"?"坏球":e==="S"?"好球":e==="SM"?"挥空":e==="F"?"界外":"触身"),l.hasPitchThisAB=!0;
       const t=dn();
       Ea(),l.lastPitchWasBall=e==="B";
@@ -9027,7 +9032,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         J("请先完成当前打席（选择三振类型；若为三出局，请先确认半局结束/攻守交换）","warning");
         return
       }
-      de("故意四坏保送"),l.hasPitchThisAB=!0,l.playErrorCredited=!1,l.playWpCredited=!1,l.playPbCredited=!1,l.lastPitchWasBall=!1;
+      issue762StartIfIdle(),de("故意四坏保送"),l.hasPitchThisAB=!0,l.playErrorCredited=!1,l.playWpCredited=!1,l.playPbCredited=!1,l.lastPitchWasBall=!1;
       const e=be.value;
       if(!e)return;
       const t=Se.value,a=ei();
@@ -12469,12 +12474,12 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       await LgConfirm(lgText("liveGame.endGame.confirmMessage"),lgText("liveGame.endGame.confirmTitle"),{
         confirmButtonText:lgText("liveGame.endGame.confirmOk"),cancelButtonText:lgText("liveGame.common.cancel"),type:"warning",draggable:!0
       }
-      ),l.isGameEnd=!0,D(LgSys({kind:"game_end"}));
+      ),l.isGameEnd=!0,issue762PauseForExit(),D(LgSys({kind:"game_end"}));
       try{
         await hs({
           throwOnError:!0
         }
-        ),_l()
+        ),issue762TimerUtil.clearLiveTimerBackup(localStorage,issue762TimerKey.value),_l()
       }
       catch{
         l.isGameEnd=!1
@@ -12501,7 +12506,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       fieldingPositionsTrusted=!hasHistoricalFieldingStats(r?.list);
       // /stats 行带 fieldingAdjustmentA 时才说明统计已含补记；否则 Do 重建的仍是基础统计。
       playerStatsIncludeFieldingAdjustments=(r?.list??[]).some(row=>Number(row.fieldingAdjustmentA)>0);
-      f.playEvents=[],clearRunLedger();
+      f.playEvents=[],clearRunLedger(),issue762RestoreTimer(null);
       const g=r.list??[],m=new Map(g.map(P=>[`${P.teamId}_${P.playerId}`,P])),b=(P,A,T,Y)=>{
         const j=P.positions?.[0],V=(T?.position!=null&&String(T.position).trim()!==""?String(T.position).trim():void 0)??j??"",E=(P.name??P.shortName??"")||"队员",U=(P.number??T?.number??"")||"-";
         return T?{
@@ -12752,7 +12757,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         substitutionMode.value&&cancelSubstitutionMode(),await ZrLite(),_l()
       }
       ,onSaveAndLeave:async()=>{
-        substitutionMode.value&&cancelSubstitutionMode(),await hs({
+        substitutionMode.value&&cancelSubstitutionMode(),issue762PauseForExit(),await hs({
           throwOnError:!0
         }
         ),_l()
@@ -12908,6 +12913,58 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       for(const e of pn)clearTimeout(e);
       pn.length=0,Ye.value=[],Jt!==0&&(cancelAnimationFrame(Jt),Jt=0),ze.value=null,ne.value=null,na(),Fl(),oe.value&&(document.body.classList.remove("live-game-fullscreen-active"),document.body.style.overflow="")
     }
+    );
+    const issue762TimerKey=$(()=>`${Ko(Re.value,R.value)}-timer`);
+    const issue762TimerButtonKey=$(()=>issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_IDLE?"liveGame.timer.start":issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_RUNNING?"liveGame.timer.pause":"liveGame.timer.resume");
+    const issue762TimerButtonText=$(()=>lgText(issue762TimerButtonKey.value));
+    const issue762TimerLabel=$(()=>lgText("liveGame.timer.label"));
+    function issue762CanPersist(){
+      return !!(R.value&&F.value&&!finalReviewMode);
+    }
+    function issue762SetTimer(next){
+      issue762Timer.value=next;
+      issue762TimerUtil.writeLiveTimerBackup(localStorage,issue762TimerKey.value,next);
+    }
+    function issue762Toggle(){
+      issue762SetTimer(issue762TimerUtil.toggleLiveTimer(issue762Timer.value,Date.now()));
+      if(issue762CanPersist())void Pf();
+    }
+    function issue762StartIfIdle(){
+      if(issue762Timer.value.status!==issue762TimerUtil.LIVE_TIMER_IDLE)return;
+      issue762SetTimer(issue762TimerUtil.startLiveTimer(issue762Timer.value,Date.now()));
+    }
+    function issue762PauseForExit(){
+      const next=issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_RUNNING?issue762TimerUtil.pauseLiveTimer(issue762Timer.value,Date.now()):issue762Timer.value;
+      issue762SetTimer(next);
+    }
+    function issue762OnPageHide(){
+      issue762PauseForExit();
+      if(!issue762ExitPersisted&&issue762CanPersist()){
+        issue762ExitPersisted=!0;
+        void ZrLite();
+      }
+    }
+    function issue762RestoreTimer(snapshot){
+      issue762Timer.value=issue762TimerUtil.restoreLiveTimer(snapshot?.timer);
+      const savedAt=Number(snapshot?.savedAt)||0;
+      const backup=issue762TimerUtil.readLiveTimerBackup(localStorage,issue762TimerKey.value);
+      if(backup&&backup.savedAt>savedAt)issue762Timer.value=backup.timer;
+      // 赛后复核只读：若快照仍是 running，内存中冻结展示，不写快照
+      if(finalReviewMode&&issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_RUNNING){
+        issue762Timer.value=issue762TimerUtil.pauseLiveTimer(issue762Timer.value,Date.now());
+      }
+      issue762ExitPersisted=!1;
+    }
+    let issue762ExitPersisted=!1;
+    As(()=>{
+      window.addEventListener("pagehide",issue762OnPageHide);
+      window.addEventListener("beforeunload",issue762OnPageHide);
+    }
+    );
+    wu(()=>{
+      window.removeEventListener("pagehide",issue762OnPageHide);
+      window.removeEventListener("beforeunload",issue762OnPageHide);
+    }
     ),(e,t)=>{
       const a=xs,s=mi,r=Oc,p=Ic,g=kc,m=Lc,y=Uc,w=Sc,P=Mc,A=Rc,T=Ec,Y=Bc,j=Ac,ee=Nc,V=Fc,E=Cc,U=Hc;
       return h(),C("div",sg,[Vn((h(),Oe(T,null,{
@@ -13031,7 +13088,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           }
           )])]),_:1
         }
-        )):W("",!0),c(F)?(h(),Oe(s,{
+        )):W("",!0),c(F)?(h(),Oe(LiveGameTimer,{
+          key:"live-timer",state:issue762Timer.value,label:issue762TimerLabel.value,buttonText:c(issue762TimerButtonText),buttonAria:c(issue762TimerButtonText),disabled:finalReviewMode,onToggle:issue762Toggle
+        },null,16)):W("",!0),c(F)?(h(),Oe(s,{
           key:1,link:"",type:"primary",onClick:Ho
         }
         ,{

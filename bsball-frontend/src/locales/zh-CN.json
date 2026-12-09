@@ -2658,6 +2658,12 @@
     "logoInitialFallback": "球"
   },
   "liveGame": {
+    "timer": {
+      "label": "用时",
+      "start": "开始",
+      "pause": "暂停",
+      "resume": "继续"
+    },
     "top": {
       "title": "实时比赛录入",
       "undo": "↩ 撤销",
