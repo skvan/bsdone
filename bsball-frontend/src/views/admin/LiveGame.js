@@ -12893,27 +12893,6 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     function oi(e){
       return e.map(t=>`${t.id??"x"}:${t.position??"-"}`).join("|")
     }
-    return Ce(()=>[F.value?1:0,R.value??0,l.inning,l.isTop?1:0,l.outs,l.balls,l.strikes,l.runners[1]?.id??0,l.runners[2]?.id??0,l.runners[3]?.id??0,l.batterIndex.away,l.batterIndex.home,o.away.score,o.home.score,o.away.innings.join(","),o.home.innings.join(","),O.value??0,te.value??0,ke.value.length,oi(X.value),oi(q.value),oi(ae.value),oi(ye.value),Me.value.length].join("|"),()=>{
-      nt()||Ti||Xu()
-    }
-    ),Ce(()=>`${String(ot.name)}|${String(ot.params.eventId??"")}|${String(ot.params.gameId??"")}|${String(ot.query.new??"")}`,()=>{
-      ot.name&&wc()
-    }
-    ,{
-      immediate:!0
-    }
-    ),As(()=>{
-      Hu(),Da=window.matchMedia("(pointer: coarse)"),Wi(),Da.addEventListener("change",Wi),window.addEventListener("message",Ws),window.addEventListener("resize",wt),window.addEventListener("resize",Pi),He(()=>{
-        wt(),Ci()
-      }
-      )
-    }
-    ),wu(()=>{
-      Da?.removeEventListener("change",Wi),Da=null,fa!=null&&(clearTimeout(fa),fa=null),Vu(),Us(),Fa(),$t(null),window.removeEventListener("message",Ws),window.removeEventListener("resize",wt),window.removeEventListener("resize",Pi),Tt?.disconnect(),Tt=null,Nt!=null&&(clearTimeout(Nt),Nt=null),Il(),Ni(),tr(),ar(),Gi();
-      for(const e of pn)clearTimeout(e);
-      pn.length=0,Ye.value=[],Jt!==0&&(cancelAnimationFrame(Jt),Jt=0),ze.value=null,ne.value=null,na(),Fl(),oe.value&&(document.body.classList.remove("live-game-fullscreen-active"),document.body.style.overflow="")
-    }
-    );
     const issue762TimerKey=$(()=>`${Ko(Re.value,R.value)}-timer`);
     const issue762TimerButtonKey=$(()=>issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_IDLE?"liveGame.timer.start":issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_RUNNING?"liveGame.timer.pause":"liveGame.timer.resume");
     const issue762TimerButtonText=$(()=>lgText(issue762TimerButtonKey.value));
@@ -12964,6 +12943,27 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     wu(()=>{
       window.removeEventListener("pagehide",issue762OnPageHide);
       window.removeEventListener("beforeunload",issue762OnPageHide);
+    }
+    );
+    return Ce(()=>[F.value?1:0,R.value??0,l.inning,l.isTop?1:0,l.outs,l.balls,l.strikes,l.runners[1]?.id??0,l.runners[2]?.id??0,l.runners[3]?.id??0,l.batterIndex.away,l.batterIndex.home,o.away.score,o.home.score,o.away.innings.join(","),o.home.innings.join(","),O.value??0,te.value??0,ke.value.length,oi(X.value),oi(q.value),oi(ae.value),oi(ye.value),Me.value.length].join("|"),()=>{
+      nt()||Ti||Xu()
+    }
+    ),Ce(()=>`${String(ot.name)}|${String(ot.params.eventId??"")}|${String(ot.params.gameId??"")}|${String(ot.query.new??"")}`,()=>{
+      ot.name&&wc()
+    }
+    ,{
+      immediate:!0
+    }
+    ),As(()=>{
+      Hu(),Da=window.matchMedia("(pointer: coarse)"),Wi(),Da.addEventListener("change",Wi),window.addEventListener("message",Ws),window.addEventListener("resize",wt),window.addEventListener("resize",Pi),He(()=>{
+        wt(),Ci()
+      }
+      )
+    }
+    ),wu(()=>{
+      Da?.removeEventListener("change",Wi),Da=null,fa!=null&&(clearTimeout(fa),fa=null),Vu(),Us(),Fa(),$t(null),window.removeEventListener("message",Ws),window.removeEventListener("resize",wt),window.removeEventListener("resize",Pi),Tt?.disconnect(),Tt=null,Nt!=null&&(clearTimeout(Nt),Nt=null),Il(),Ni(),tr(),ar(),Gi();
+      for(const e of pn)clearTimeout(e);
+      pn.length=0,Ye.value=[],Jt!==0&&(cancelAnimationFrame(Jt),Jt=0),ze.value=null,ne.value=null,na(),Fl(),oe.value&&(document.body.classList.remove("live-game-fullscreen-active"),document.body.style.overflow="")
     }
     ),(e,t)=>{
       const a=xs,s=mi,r=Oc,p=Ic,g=kc,m=Lc,y=Uc,w=Sc,P=Mc,A=Rc,T=Ec,Y=Bc,j=Ac,ee=Nc,V=Fc,E=Cc,U=Hc;

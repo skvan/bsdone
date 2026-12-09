@@ -135,4 +135,8 @@ test('LiveGame 接线门禁：组件带 patchFlag 16，首次投球/快照/恢�
   assert.ok(src.includes('timer:issue762TimerUtil.serializeLiveTimer(issue762Timer.value)'), '快照未写入计时状态');
   assert.ok(src.includes('issue762RestoreTimer(e)'), '快照恢复未接计时状态');
   assert.ok(src.includes('issue762PauseForExit()'), '离开/结束自动暂停未接线');
+  const timerBlock = src.indexOf('const issue762TimerKey');
+  const returnIndex = src.indexOf('return Ce(()=>[F.value');
+  assert.ok(timerBlock > 0 && returnIndex > timerBlock, '计时器块必须位于 setup return 之前（否则 render 函数不会被 setup 返回）');
+  assert.ok(src.includes('    ),(e,t)=>{'), 'setup 必须仍返回 render 函数');
 });
