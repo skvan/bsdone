@@ -2651,6 +2651,12 @@
     "logoInitialFallback": "T"
   },
   "liveGame": {
+    "timer": {
+      "label": "Time",
+      "start": "Start",
+      "pause": "Pause",
+      "resume": "Resume"
+    },
     "top": {
       "title": "Live Game Scoring",
       "undo": "↩ Undo",

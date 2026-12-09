@@ -2216,6 +2216,12 @@
     "noPositions": "ポジション別の明細はありません"
   },
   "liveGame": {
+    "timer": {
+      "label": "経過時間",
+      "start": "開始",
+      "pause": "一時停止",
+      "resume": "再開"
+    },
     "revision": {
       "scopeFieldingPositions": "ポジション別守備"
     },
