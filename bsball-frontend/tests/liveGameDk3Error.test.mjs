@@ -56,9 +56,7 @@ test('失误结算：多失误各记 E，传球链按 #695 记 A/PO，打者上�
   assert.match(body, /startForceQueue\(plan,/, '满垒被迫回本垒进入安全/出局确认');
   assert.match(body, /Je\("DK3_REACH_E",y\)/, '打席结果代码缺失');
   assert.match(body, /\(K\+E\)/, '日志未标注 K+E');
-  assert.match(body, /stats\.batting\.so=/, '未给打者记三振');
-  assert.match(body, /stats\.batting\.ab=/, '未给打者记打数');
-  assert.match(body, /pitchSo=/, '未给投手记夺三振');
+  assert.match(body, /creditBatterStrikeout\(a,!!e,s\)/, '未通过统一入口给打者/投手记三振（#698 幂等守卫）');
   assert.ok(!/l\.outs\+\+/.test(body), '失误上一垒不应增加出局数');
 });
 
