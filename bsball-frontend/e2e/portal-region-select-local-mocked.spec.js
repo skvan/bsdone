@@ -130,7 +130,10 @@ test('分区页：地图成功不降级；选华南停留本页、持久化并�
   await expect(page).toHaveTitle(/数据分区/);
   // 全区 + 七区按钮始终存在（地图是增强）
   await expect(page.locator('.bs-region-btn')).toHaveCount(8);
-  // 地图渲染成功（未降级）
+  // 默认六角视图渲染成功（纯 SVG，不依赖 GeoJSON）
+  await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
+  // 切到实景：ECharts 地图渲染成功（未降级）
+  await page.locator('.bs-region-viewswitch__btn[data-view="real"]').click();
   await expect(page.locator('.bs-region-map.is-ready')).toBeVisible({ timeout: 20000 });
   await expect(page.getByText('地图资源暂不可用')).toHaveCount(0);
 
@@ -274,12 +277,16 @@ test('全部大区：分区页展示 5 张全区入口卡（不带 region）；�
   await expect(page.locator('.league-card')).toHaveCount(6);
 });
 
-test('分区页：地图失败时降级为提示文案，七区按钮仍可选择', async ({ page }) => {
+test('分区页：实景地图失败时降级为提示文案，七区按钮仍可选择', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
   await page.route('**/geo/**', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' }));
 
   await page.goto(`/bs-ball/${TENANT}/region`);
+  // 默认六角视图不依赖 GeoJSON，仍然可用
+  await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
+  // 只有切到实景才会因 geo 404 降级
+  await page.locator('.bs-region-viewswitch__btn[data-view="real"]').click();
   await expect(page.locator('.bs-region-map__fallback')).toContainText('地图资源暂不可用', { timeout: 20000 });
   await expect(page.locator('.bs-region-btn')).toHaveCount(8);
 
@@ -287,6 +294,40 @@ test('分区页：地图失败时降级为提示文案，七区按钮仍可选�
   await expect(page).toHaveURL(/region=EAST/);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华东');
   await expect(page.locator('[data-testid="region-entries"]')).toBeVisible();
+});
+
+test('分区页：默认六角视图可点选大区，视图可切换并持久化', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+  await page.route('**/geo/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(geoJson) })
+  );
+
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  // 默认六角：34 格（含港澳台），纯 SVG
+  await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('.bs-region-tile')).toHaveCount(34);
+  await expect(page.locator('.bs-region-viewswitch__btn[data-view="tile"]')).toHaveAttribute('aria-pressed', 'true');
+
+  // 点上海格 → 华东（小行政区与大省等大可点）
+  await page.locator('.bs-region-tile[data-tile="310000"]').click();
+  await expect(page).toHaveURL(/region=EAST/);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('华东');
+
+  // 港澳台格不纳入分区：置灰、非 button
+  await expect(page.locator('.bs-region-tile[data-tile="810000"]')).toHaveAttribute('role', 'img');
+  await expect(page.locator('.bs-region-tile[data-tile="810000"]')).toHaveClass(/is-gray/);
+
+  // 切到实景：六角卸载、ECharts 就绪、偏好写入 localStorage
+  await page.locator('.bs-region-viewswitch__btn[data-view="real"]').click();
+  await expect(page.locator('.bs-region-map.is-ready')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('.bs-region-map--tile')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('bs-ball-portal-region-view'))).toBe('real');
+
+  // 重进仍保持实景
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await expect(page.locator('.bs-region-viewswitch__btn[data-view="real"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.bs-region-map.is-ready')).toBeVisible({ timeout: 20000 });
 });
 
 test('列表/统计接线：region=SOUTH 透传 team/game/stats/star 请求；清除后不再带 region', async ({ page }) => {

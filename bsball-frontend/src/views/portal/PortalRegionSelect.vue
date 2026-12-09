@@ -11,9 +11,31 @@
     </header>
 
     <section class="bs-region-map-slot" :aria-label="t('region.selectTitle')">
-      <component :is="mapComponent" v-if="mapComponent" :region="store.region" @select="onSelect" />
+      <div class="bs-region-viewswitch" role="group" :aria-label="t('region.viewSwitch')">
+        <button
+          type="button"
+          class="bs-region-viewswitch__btn"
+          :class="{ 'is-active': viewMode === 'tile' }"
+          :aria-pressed="viewMode === 'tile'"
+          data-view="tile"
+          @click="setView('tile')"
+        >
+          {{ t('region.viewTile') }}
+        </button>
+        <button
+          type="button"
+          class="bs-region-viewswitch__btn"
+          :class="{ 'is-active': viewMode === 'real' }"
+          :aria-pressed="viewMode === 'real'"
+          data-view="real"
+          @click="setView('real')"
+        >
+          {{ t('region.viewReal') }}
+        </button>
+      </div>
+      <component :is="activeMap" v-if="activeMap" :region="store.region" @select="onSelect" />
       <p v-else class="bs-region-map-slot__loading" role="status">
-        {{ mapFailed ? t('region.mapUnavailable') : t('region.mapLoading') }}
+        {{ loadFailed ? t('region.mapUnavailable') : t('region.mapLoading') }}
       </p>
     </section>
 
@@ -110,9 +132,57 @@ const { t, te } = useI18n();
 const { portalPath } = useTenantRouter();
 const { store, regionLabel, isFiltered, fetchGroups, applyInitial, writeRoute } = usePortalRegion();
 
-// 地图按需懒加载（echarts ~1.1MB 只在地图页拉）；加载失败时七区按钮仍可用
-const mapComponent = ref(null);
-const mapFailed = ref(false);
+// 地图视图：六角蜂巢（tile，纯 SVG，默认）/ 实景边界（real，ECharts 懒加载）。
+// 两个组件各自按需加载——只有切到实景才会拉 echarts（~1.1MB）；加载失败时七区按钮仍可用。
+const VIEW_STORAGE_KEY = 'bs-ball-portal-region-view';
+const VIEW_MODES = ['tile', 'real'];
+const viewMode = ref('tile');
+const tileComponent = ref(null);
+const realComponent = ref(null);
+const loadFailed = ref(false);
+
+const activeMap = computed(() => (viewMode.value === 'tile' ? tileComponent.value : realComponent.value));
+
+function readStoredView() {
+  try {
+    const stored = localStorage.getItem(VIEW_STORAGE_KEY);
+    return VIEW_MODES.includes(stored) ? stored : 'tile';
+  } catch {
+    return 'tile';
+  }
+}
+
+async function ensureView(mode) {
+  if (mode === 'tile') {
+    if (tileComponent.value) return;
+    try {
+      const mod = await import('../../components/portal/PortalRegionTileMap.vue');
+      tileComponent.value = markRaw(mod.default);
+    } catch {
+      loadFailed.value = true;
+    }
+    return;
+  }
+  if (realComponent.value) return;
+  try {
+    const mod = await import('../../components/portal/PortalRegionMap.vue');
+    realComponent.value = markRaw(mod.default);
+  } catch {
+    loadFailed.value = true;
+  }
+}
+
+function setView(mode) {
+  const next = VIEW_MODES.includes(mode) ? mode : 'tile';
+  viewMode.value = next;
+  loadFailed.value = false;
+  try {
+    localStorage.setItem(VIEW_STORAGE_KEY, next);
+  } catch {
+    // ignore：隐私模式下写不进去不影响本次会话
+  }
+  void ensureView(next);
+}
 
 const ENTRY_DEFS = [
   { key: 'events', path: 'events', labelKey: 'nav.events', descKey: 'region.entryEvents', mark: '01' },
@@ -170,12 +240,9 @@ function onClear() {
 onMounted(async () => {
   // 评审 m7：初始大区推导收敛到纯函数 resolveInitialRegion（URL 优先，缺省用本地默认值）
   applyInitial();
-  try {
-    const mod = await import('../../components/portal/PortalRegionMap.vue');
-    mapComponent.value = markRaw(mod.default);
-  } catch {
-    mapFailed.value = true;
-  }
+  const initialView = readStoredView();
+  viewMode.value = initialView;
+  await ensureView(initialView);
   await fetchGroups().catch(() => {});
 });
 </script>
@@ -253,6 +320,37 @@ onMounted(async () => {
   color: var(--bs-text-muted);
   font-size: 12px;
   text-align: center;
+}
+.bs-region-viewswitch {
+  display: inline-flex;
+  margin-bottom: 10px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bs-surface);
+}
+.bs-region-viewswitch__btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--bs-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.bs-region-viewswitch__btn:hover {
+  color: var(--bs-accent-ink);
+}
+.bs-region-viewswitch__btn.is-active {
+  background: var(--bs-accent);
+  color: var(--bs-on-accent);
+  font-weight: 600;
+}
+.bs-region-viewswitch__btn:focus-visible {
+  outline: 2px solid var(--bs-accent);
+  outline-offset: 2px;
 }
 .bs-region-buttons {
   display: flex;
