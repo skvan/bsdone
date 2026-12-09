@@ -50,7 +50,7 @@ const leagues = [
   { id: 510, name: '四川棒球联盟', nameEn: 'SC League', description: '西南·四川', provinceAdcode: '510000' }
 ];
 
-// 最小可用 GeoJSON：广东省（adcode 440000）+ 香港（810000，置灰不可选）
+// 最小可用 GeoJSON：广东省（adcode 440000）+ 香港（810000，可选、归华南）
 const geoJson = {
   type: 'FeatureCollection',
   features: [
@@ -314,9 +314,14 @@ test('分区页：默认六角视图可点选大区，视图可切换并持久�
   await expect(page).toHaveURL(/region=EAST/);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华东');
 
-  // 港澳台格不纳入分区：置灰、非 button
-  await expect(page.locator('.bs-region-tile[data-tile="810000"]')).toHaveAttribute('role', 'img');
-  await expect(page.locator('.bs-region-tile[data-tile="810000"]')).toHaveClass(/is-gray/);
+  // 港澳台可选化（反馈 6）：香港→华南；台湾→全区（全区=清掉 URL 的 region 参数，同「全区按钮」）
+  await expect(page.locator('.bs-region-tile[data-tile="810000"]')).toHaveAttribute('role', 'button');
+  await page.locator('.bs-region-tile[data-tile="810000"]').click();
+  await expect(page).toHaveURL(/region=SOUTH/);
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
+  await page.locator('.bs-region-tile[data-tile="710000"]').click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
 
   // 切到实景：六角卸载、ECharts 就绪、偏好写入 localStorage
   await page.locator('.bs-region-viewswitch__btn[data-view="real"]').click();

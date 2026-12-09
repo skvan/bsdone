@@ -248,7 +248,7 @@ async function init() {
     chart.on('click', (params) => {
       if (params?.componentType !== 'series' || params?.seriesType !== 'map') return;
       const item = params.data || {};
-      if (!item.selectable) return; // 港澳台/九段线不可选
+      if (!item.selectable) return; // 九段线等未纳入分区的面不可选（台湾→ALL、港澳→SOUTH 现已可选）
       // 省份面用 value（大区 code）；等大标记用 markerRegion
       emit('select', String(item.markerRegion ?? item.value ?? ''));
     });

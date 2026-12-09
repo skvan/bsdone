@@ -27,10 +27,20 @@
 //      被合围时由「救援转移」（相邻富余省让出有出路的一格）兜底；
 //      最后在全部成功的 lattice 参数组中，按「格到本省质心格距离平方和 + bbox 面积」选最优组。
 //   5. labelCell：簇内「到其他格距离和最小」的格（近似质心格）。
-//   6. 自检（渲染口径邻接）：34 省、每省 ≥1 格、每簇 BFS 连通、两两无重叠、总数精确
-//      命中目标且在 80–100、cells 全在 lattice 内、labelCell 属于本省、EMPHASIZED_ADCODES 五项在列。
+//   6. 人工锚点覆盖表（ANCHOR_OVERRIDES，adcode → [lon, lat]）：按真实地理方位微调质心，
+//      消除 lattice 粗分辨率（每格 ≈3.2–3.6°）与 BFS 生长造成的方位漂移；
+//      只点名的省（山东/山西/陕西/河南/湖北/湖南/四川/云南/北京/天津）与岛屿必覆。
+//   7. 离岸保护区（ISLAND_ADCODES = 台湾/海南）：离岸省质心格及其切比雪夫距离 ≤1 的
+//      邻域为保留格，大陆省不得认领（claim/生长/救援转移一律排除），保证岛屿格子与
+//      任何其他省格子切比雪夫距离 ≥2（不共边不共角，独立落在空白海域）。
+//   8. 自检（渲染口径邻接）：34 省、每省 ≥1 格、每簇 BFS 连通、两两无重叠、总数精确
+//      命中目标且在 80–100、cells 全在 lattice 内、labelCell 属于本省、EMPHASIZED_ADCODES
+//      五项在列、岛屿离岸（切比雪夫 ≥2）、位置审计（见下）。
+//   9. 位置审计：对每省比较「真实锚点相对全图中心的角度」与「lattice 簇质心相对已用格
+//      中心的角度」（连续格坐标口径，与 lattice 拉伸一致）；偏差 >45° 即 FAIL，
+//      点名 9 省（山东/山西/陕西/河南/湖北/湖南/四川/云南/北京/天津）要求 <30°。
 //
-// 输出：stdout 为机器可读 JSON（provinces[].cells 为 1 基 {r,c}）；
+// 输出：stdout 为机器可读 JSON（provinces[].cells 为 1 基 {r,c}，含 audit 明细）；
 //       stderr 为人类可读摘要。运行期间不读写任何临时文件。
 
 import { readFileSync } from 'node:fs';
@@ -38,10 +48,58 @@ import { readFileSync } from 'node:fs';
 // ---------- 可调参数 ----------
 const TARGET_TOTAL = 88; // 全国总格数目标（硬约束区间 80–100）
 const AREA_EXPONENT = 0.4; // 幂压缩指数
-const LATTICE_FILL = 0.38; // 中国轮廓对 bbox 格位的经验填充率（决定 lattice 规模；越小分辨率越高、簇越贴质心）
+const LATTICE_FILL = 0.26; // 中国轮廓对 bbox 格位的经验填充率（决定 lattice 规模；越小分辨率越高、簇越贴质心）
 const LATTICE_MARGIN = 3; // 排布网格在质心映射范围外预留的边距（格数）
 const JD_ADCODE = '100000_JD'; // 九段线，不参与排布
 const EMPHASIZED_ADCODES = ['110000', '120000', '310000', '810000', '820000']; // 真实面积 <0.2%，需强调
+
+// ---------- 人工锚点覆盖表（adcode → [lon, lat]） ----------
+// 真实质心（GeoJSON 最大外环形心）为基础，按用户反馈微调：
+//   - 山东：东移至半岛沿海，落在河南（微西移）东侧临海位（反馈 4）；
+//   - 山西/陕西：南压，纠正「陕西跑到山西北边」的 BFS 漂移（反馈 4/7）；
+//   - 河北：西南移让出京津位，北京/天津在河北中北部偏东（反馈 7）；
+//   - 天津：东移错开列，保持「北京西北 — 天津东南」；
+//   - 台湾：东南海上离岸锚（配合保护区保证切比雪夫 ≥2，反馈 2）；
+//   - 海南：雷州半岛以南海上离岸锚（反馈 2）；
+//   - 港澳：珠江口以南海上微调，避免与广东质心格重叠。
+const ANCHOR_OVERRIDES = {
+  '110000': [116.6, 40.6], // 北京（微北）
+  '120000': [118.2, 39.1], // 天津（东移，北京东南）
+  '130000': [115.3, 38.6], // 河北（西南移，让出京津）
+  '140000': [111.9, 37.0], // 山西（微西南）
+  '370000': [119.3, 36.5], // 山东（东移至半岛，河南东侧临海）
+  '410000': [113.1, 34.2], // 河南（微西北，拉开湖北/山东）
+  '610000': [108.6, 34.2], // 陕西（南压，山西西南）
+  '420000': [112.3, 31.0], // 湖北
+  '430000': [111.7, 27.6], // 湖南
+  '510000': [102.7, 30.6], // 四川
+  '530000': [101.5, 25.0], // 云南
+  '350000': [117.6, 26.3], // 福建（微西，让出台湾海域）
+  '440000': [115.2, 24.3], // 广东（东北微移，错开香港质心格）
+  '710000': [124.8, 22.0], // 台湾（东南海域离岸锚）
+  '460000': [108.2, 18.0], // 海南（雷州半岛以南海域离岸锚）
+  '810000': [116.2, 21.9], // 香港（珠江口以东海域，错开台湾保护区）
+  '820000': [112.0, 21.5] // 澳门（珠江口以南海域，与香港错列）
+};
+
+// 钔子省偏移表（adcode → [dr, dc]）：单格小省在质心格基础上偏移一格落位，
+// 解决 lattice 粗分辨率下「质心格重叠 → BFS 挤走」的漂移（京津沪）。
+// 钔子省在轮转开始前优先 claim（claim 顺序：钉子省 → 按格数降序的序贯轮转）。
+const PIN_CELL_SHIFTS = {
+  '120000': [0, 1], // 天津：北京东侧错列（高清 lattice 下 [1,1] 会推过东南，审计偏差超标）
+  '310000': [0, 1] // 上海：浙江东侧一格
+};
+
+// 离岸岛屿省：格子与任何其他省格子切比雪夫距离 ≥2（保护区机制保证，自检兜底）。
+const ISLAND_ADCODES = new Set(['710000', '460000']);
+
+// 位置审计阈值：点名省 <30°，其余省 <45°（角度制，相对全图中心的方位偏差）。
+const AUDIT_STRICT_ADCODES = new Set([
+  '370000', '140000', '610000', '410000', '420000',
+  '430000', '510000', '530000', '110000', '120000'
+]);
+const AUDIT_MAX_DEG = 45;
+const AUDIT_STRICT_MAX_DEG = 30;
 
 // 34 个省级行政区 adcode 白名单（与 v2.5/dev datav-bound 完全一致）。
 const PROVINCE_ADCODES = [
@@ -203,11 +261,13 @@ function main() {
         bestRing = poly[0];
       }
     });
-    const [lon, lat] = ringCentroid(bestRing);
+    const anchored = ANCHOR_OVERRIDES[adcode];
+    const [lon, lat] = anchored || ringCentroid(bestRing);
     provinces.push({
       adcode,
       name: shortName(f.properties.name),
       area,
+      anchored: Boolean(anchored),
       centroidLon: lon,
       centroidLat: lat
     });
@@ -316,6 +376,19 @@ function main() {
     const cellLists = provinces.map(() => []);
     const remaining = provinces.map((p) => p.n);
 
+    // 离岸保护区：离岸省质心格及其切比雪夫距离 ≤1 邻域为保留格，
+    // 大陆省不得认领（claim/生长/救援转移一律排除），保证岛屿离岸（切比雪夫 ≥2）。
+    const reserveKeys = new Set();
+    for (let i = 0; i < provinces.length; i += 1) {
+      if (!ISLAND_ADCODES.has(provinces[i].adcode)) continue;
+      const t = centroidCells[i];
+      for (let dr = -1; dr <= 1; dr += 1) {
+        for (let dc = -1; dc <= 1; dc += 1) reserveKeys.add(key(t.r + dr, t.c + dc));
+      }
+    }
+    const isIsland = (provIdx) => ISLAND_ADCODES.has(provinces[provIdx].adcode);
+    const forbidden = (provIdx, r, c) => !isIsland(provIdx) && reserveKeys.has(key(r, c));
+
     // 连片偏好（防回归门槛）：候选格与本省已认领簇相邻时打分轻微减免，
     // 使「与簇边界相邻」的候选优先于同距游离格；只在空格上打分，不引入重叠、不挤占他省。
     const CONTIGUITY_BIAS = 0.25;
@@ -330,6 +403,7 @@ function main() {
       for (let r = 0; r < gridRows; r += 1) {
         for (let c = 0; c < gridCols; c += 1) {
           if (occupied.has(key(r, c))) continue;
+          if (forbidden(provIdx, r, c)) continue;
           const d = axialDistance(offsetToAxial(r, c), srcAxial)
             - (mineSet && neighborsOf(r, c).some(([nr, nc]) => mineSet.has(key(nr, nc))) ? CONTIGUITY_BIAS : 0);
           if (!best || d < best.d || (d === best.d && (r < best.r || (r === best.r && c < best.c)))) {
@@ -375,6 +449,7 @@ function main() {
         for (const cl of mine) {
           for (const [nr, nc] of neighborsOf(cl.r, cl.c)) {
             if (!inGrid(nr, nc)) continue;
+            if (forbidden(i, nr, nc)) continue;
             const owner = occupied.get(key(nr, nc));
             if (owner === undefined || owner === i) continue;
             if (cellLists[owner].length < 2) continue;
@@ -419,6 +494,22 @@ function main() {
         process.stderr.write(`[轮${round}] ${provinces[i].name} <- (${r + 1},${c + 1}) ${kind} ${cellLists[i].length}/${provinces[i].n}\n`);
       }
     };
+    // 钔子省优先落位（claim 顺序在最前）：锚点偏移格被占/入保护区/出格时逐级退让
+    // （偏移格 → 质心格 → nearestFreeFrom），保证京津沪不随大省 BFS 漂移。
+    for (let i = 0; i < provinces.length; i += 1) {
+      const shift = PIN_CELL_SHIFTS[provinces[i].adcode];
+      if (!shift || provinces[i].n !== 1) continue;
+      const t = centroidCells[i];
+      let target = { r: t.r + shift[0], c: t.c + shift[1] };
+      if (!inGrid(target.r, target.c) || occupied.has(key(target.r, target.c)) || forbidden(i, target.r, target.c)) {
+        target = { r: t.r, c: t.c };
+      }
+      if (!inGrid(target.r, target.c) || occupied.has(key(target.r, target.c)) || forbidden(i, target.r, target.c)) {
+        const f = nearestFreeFrom(t.r, t.c, i);
+        if (f) target = { r: f.r, c: f.c };
+      }
+      claim(i, target.r, target.c, 0);
+    }
     // 序贯轮转：每轮按格数降序逐省认领 1 格，保证每省每轮都向质心推进、不被饿死
     const order = provinces
       .map((_, i) => i)
@@ -430,7 +521,9 @@ function main() {
         const mine = cellLists[i];
         if (mine.length === 0) {
           const t = centroidCells[i];
-          if (!occupied.has(key(t.r, t.c))) {
+          // 簇空省优先取质心格；但离岸保护区对非岛屿省一律禁入（否则质心格落进
+          // 保护区时，港澳这类首轮 claim 的小省会混进海南/台湾保护区，破坏切比雪夫 ≥2）
+          if (!occupied.has(key(t.r, t.c)) && !forbidden(i, t.r, t.c)) {
             claim(i, t.r, t.c, round);
             progressed = true;
           } else {
@@ -442,11 +535,12 @@ function main() {
             }
           }
         } else {
-          // 簇边界取「距本省质心格最近」的空格（BFS 区域生长）
+          // 簇边界取「距本省质心格最近」的空格（BFS 区域生长；大陆省跳过离岸保护区）
           let best = null;
           for (const cl of mine) {
             for (const [nr, nc] of neighborsOf(cl.r, cl.c)) {
               if (!inGrid(nr, nc) || occupied.has(key(nr, nc))) continue;
+              if (forbidden(i, nr, nc)) continue;
               if (mine.some((m2) => m2.r === nr && m2.c === nc)) continue;
               const d = axialDistance(offsetToAxial(nr, nc), centroidAxials[i]);
               if (!best || d < best.d || (d === best.d && (nr < best.r || (nr === best.r && nc < best.c)))) {
@@ -515,9 +609,15 @@ function main() {
     try {
       const lay = attemptLayout(cand.colsT, cand.rowsT);
       okCount += 1;
-      const score = scoreOf(lay);
+      // 选组双优先：① 位置审计全 PASS（每项瑕疵重惩，避免选中 score 最小但点名省偏差超标的组）；
+      // ② 质量分：全部格到本省质心格的距离平方和（越小越贴质心）+ bbox 面积微惩
+      const auditFails = auditPositions(lay).filter((row) => !row.pass).length;
+      const rawScore = scoreOf(lay);
+      const score = rawScore + auditFails * 100;
       if (process.env.TILEGRAM_DEBUG) {
-        process.stderr.write(`  组 colsT=${cand.colsT} rowsT=${cand.rowsT} 成功 score=${score.toFixed(1)}` + (score < bestScore ? ' *' : '') + '\n');
+        process.stderr.write(`  组 colsT=${cand.colsT} rowsT=${cand.rowsT} 成功 score=${rawScore.toFixed(1)}`
+          + (auditFails ? ` 审计瑕疵x${auditFails}` : ' 审计全过')
+          + (score < bestScore ? ' *' : '') + '\n');
       }
       if (score < bestScore) {
         bestScore = score;
@@ -563,6 +663,53 @@ function main() {
   for (const prov of provinces) {
     prov.cells.sort((a, b) => (a.r - b.r) || (a.c - b.c));
     prov.labelCell = { ...prov.labelCell };
+  }
+
+  // ---------- 位置审计（连续格坐标口径，与 lattice 拉伸一致） ----------
+  // 真实侧：锚点 → (xn, yn)（toCellAt 同款映射）；lattice 侧：簇质心 = mean(cellCenter)，
+  // 其中 x 同单位、y 除以 1.5（cellCenter y 以 1.5 为行距，xn/yn 以 1 行为 1 单位）。
+  function auditPositions(lay) {
+    const xnOf = (lon) => (lon - lonMin) * cosMid * ((lay.colsT - 1) / lonExtent);
+    const ynOf = (lat) => (latMax - lat) * ((lay.rowsT - 1) / latExtent);
+    const geoXY = provinces.map((p) => ({ x: xnOf(p.centroidLon), y: ynOf(p.centroidLat) }));
+    const tileXY = provinces.map((p, i) => {
+      let sx = 0;
+      let sy = 0;
+      for (const cl of lay.cellLists[i]) {
+        const cc = cellCenter(cl.r, cl.c);
+        sx += cc.x;
+        sy += cc.y;
+      }
+      return { x: sx / lay.cellLists[i].length, y: sy / lay.cellLists[i].length / 1.5 };
+    });
+    const meanOf = (arr) => ({
+      x: arr.reduce((acc, p) => acc + p.x, 0) / arr.length,
+      y: arr.reduce((acc, p) => acc + p.y, 0) / arr.length
+    });
+    const geoC = meanOf(geoXY);
+    const tileC = meanOf(tileXY);
+    const angleDeg = (p, c) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+    const wrapDeg = (deg) => {
+      const d = Math.abs(deg) % 360;
+      return d > 180 ? 360 - d : d;
+    };
+    return provinces.map((p, i) => {
+      const deg = wrapDeg(angleDeg(geoXY[i], geoC) - angleDeg(tileXY[i], tileC));
+      const strict = AUDIT_STRICT_ADCODES.has(p.adcode);
+      const limit = strict ? AUDIT_STRICT_MAX_DEG : AUDIT_MAX_DEG;
+      return {
+        adcode: p.adcode,
+        name: p.name,
+        strict,
+        limit,
+        deg: Number(deg.toFixed(1)),
+        pass: deg <= limit
+      };
+    });
+  }
+  const audits = auditPositions(layout);
+  for (const row of audits) {
+    if (!row.pass) failures.push(`位置审计：${row.adcode}（${row.name}）偏差 ${row.deg}° > ${row.limit}°`);
   }
 
   // ---------- 自检 ----------
@@ -617,6 +764,21 @@ function main() {
   for (const ad of EMPHASIZED_ADCODES) {
     if (!adcodeSet.has(ad)) failures.push(`强调省 ${ad} 缺失`);
   }
+  // 7) 岛屿离岸：ISLAND 省每格与任何其他省格子切比雪夫距离 ≥2（不共边不共角）
+  const chebyshev = (a, b) => Math.max(Math.abs(a.r - b.r), Math.abs(a.c - b.c));
+  for (const isl of provinces) {
+    if (!ISLAND_ADCODES.has(isl.adcode)) continue;
+    for (const other of provinces) {
+      if (other.adcode === isl.adcode) continue;
+      for (const a of isl.cells) {
+        for (const b of other.cells) {
+          if (chebyshev(a, b) < 2) {
+            failures.push(`离岸不足：${isl.adcode}(${a.r + 1},${a.c + 1}) 与 ${other.adcode}(${b.r + 1},${b.c + 1}) 切比雪夫距离 <2`);
+          }
+        }
+      }
+    }
+  }
 
   // 已用格 bbox（1 基）
   const usedR = provinces.flatMap((p) => p.cells.map((cl) => cl.r + 1));
@@ -641,13 +803,16 @@ function main() {
       cols: bbox.cMax - bbox.cMin + 1,
       rows: bbox.rMax - bbox.rMin + 1
     },
-    provinces: provinces.map((p) => ({
+    provinces: provinces.map((p, idx) => ({
       adcode: p.adcode,
       name: p.name,
       share: Number((p.share * 100).toFixed(2)),
+      anchored: p.anchored,
+      centroid: [Number(p.centroidLon.toFixed(2)), Number(p.centroidLat.toFixed(2))],
       cells: p.cells.map((cl) => ({ r: cl.r + 1, c: cl.c + 1 })),
       labelCell: { r: p.labelCell.r + 1, c: p.labelCell.c + 1 },
-      emphasized: EMPHASIZED_ADCODES.includes(p.adcode)
+      emphasized: EMPHASIZED_ADCODES.includes(p.adcode),
+      audit: audits[idx]
     })),
     checks: { passed: failures.length === 0, failures, totalCells: total, provinceCount: provinces.length }
   };
@@ -663,6 +828,11 @@ function main() {
   }
   const single = provinces.filter((p) => p.cells.length === 1).map((p) => p.name).join('、');
   lines.push(`# 单格省：${single}`);
+  const auditSorted = [...audits].sort((a, b) => b.deg - a.deg);
+  lines.push('# 位置审计（偏差降序，点名省限 30°/其余 45°）：');
+  for (const row of auditSorted) {
+    lines.push(`#   ${row.adcode} ${row.name.padEnd(3, '　')} ${row.strict ? '[点名]' : '     '} ${row.deg}° / ${row.limit}° ${row.pass ? 'PASS' : 'FAIL'}`);
+  }
   lines.push(`# 自检：${failures.length === 0 ? 'PASS' : `FAIL ${failures.join('; ')}`}`);
   process.stderr.write(`${lines.join('\n')}\n`);
 

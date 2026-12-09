@@ -6,7 +6,9 @@ export const REGION_ALL = 'ALL';
 // 七大区固定顺序（与后端目录一致：华北、东北、华东、华中、华南、西南、西北）
 export const PORTAL_REGION_CODES = ['NORTH', 'NORTHEAST', 'EAST', 'CENTRAL', 'SOUTH', 'SOUTHWEST', 'NORTHWEST'];
 
-// 省份 adcode 前两位 → 大区 code（仅 31 个大陆省级行政区；港澳台不纳入）
+// 省份 adcode 前两位 → 大区 code：31 个大陆省级按地理归属；
+// 台湾（71）归属「全区」（反馈 6：可选取但仅作为全区代表，不能单独筛出）；
+// 香港/澳门（81/82）归属「华南」（反馈 6：可选取，随华南筛选）
 const PREFIX_TO_REGION = {
   11: 'NORTH', 12: 'NORTH', 13: 'NORTH', 14: 'NORTH', 15: 'NORTH',
   21: 'NORTHEAST', 22: 'NORTHEAST', 23: 'NORTHEAST',
@@ -14,7 +16,8 @@ const PREFIX_TO_REGION = {
   41: 'CENTRAL', 42: 'CENTRAL', 43: 'CENTRAL',
   44: 'SOUTH', 45: 'SOUTH', 46: 'SOUTH',
   50: 'SOUTHWEST', 51: 'SOUTHWEST', 52: 'SOUTHWEST', 53: 'SOUTHWEST', 54: 'SOUTHWEST',
-  61: 'NORTHWEST', 62: 'NORTHWEST', 63: 'NORTHWEST', 64: 'NORTHWEST', 65: 'NORTHWEST'
+  61: 'NORTHWEST', 62: 'NORTHWEST', 63: 'NORTHWEST', 64: 'NORTHWEST', 65: 'NORTHWEST',
+  71: 'ALL', 81: 'SOUTH', 82: 'SOUTH'
 };
 
 /** 大区 code 归一化：缺省/空串/未知值一律回退 ALL（前端不抛错，避免脏 URL 打挂页面）。 */
@@ -28,10 +31,13 @@ export function normalizeRegionCode(value) {
 export function normalizeProvinceAdcode(value) {
   const raw = String(Array.isArray(value) ? value[0] ?? '' : value ?? '').trim();
   if (!/^\d{6}$/.test(raw)) return '';
+  // 港澳台（71/81/82）不参与省份下钻：台湾仅是「全区」的地图代表、港澳归华南，
+  // 不得作为 provinceAdcode 合法化（否则 URL 会带出后端不认的省份参数）
+  if (['71', '81', '82'].includes(raw.slice(0, 2))) return '';
   return regionCodeFromProvinceAdcode(raw) ? raw : '';
 }
 
-/** 6 位省份 adcode → 大区 code；港澳台/非法值返回空串。 */
+/** 6 位省份 adcode → 大区 code；台湾→ALL（全区）、港澳→SOUTH（华南）、非法值返回空串。 */
 export function regionCodeFromProvinceAdcode(adcode) {
   const raw = String(adcode ?? '').trim();
   if (!/^\d{6}$/.test(raw)) return '';

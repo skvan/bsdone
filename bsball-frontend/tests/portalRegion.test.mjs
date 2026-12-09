@@ -65,19 +65,22 @@ test('buildRegionQuery：大区 / 省份 / 冲突口径（省份优先）', () =
   assert.deepEqual(buildRegionQuery('SOUTH', '71'), { region: 'SOUTH' });
 });
 
-test('provinceAdcode 映射：31 省可映射，港澳台/九段线不纳入', () => {
+test('provinceAdcode 映射：31 省按地理归属，台湾→ALL（全区）、港澳→SOUTH（华南），九段线不纳入', () => {
   assert.equal(regionCodeFromProvinceAdcode('110000'), 'NORTH');
   assert.equal(regionCodeFromProvinceAdcode('310000'), 'EAST');
   assert.equal(regionCodeFromProvinceAdcode('440000'), 'SOUTH');
   assert.equal(regionCodeFromProvinceAdcode('510000'), 'SOUTHWEST');
   assert.equal(regionCodeFromProvinceAdcode('620000'), 'NORTHWEST');
-  assert.equal(regionCodeFromProvinceAdcode('710000'), ''); // 台湾
-  assert.equal(regionCodeFromProvinceAdcode('810000'), ''); // 香港
-  assert.equal(regionCodeFromProvinceAdcode('820000'), ''); // 澳门
+  assert.equal(regionCodeFromProvinceAdcode('710000'), 'ALL'); // 台湾：可选取，归属全区（不能单独筛出）
+  assert.equal(regionCodeFromProvinceAdcode('810000'), 'SOUTH'); // 香港：可选取，归华南
+  assert.equal(regionCodeFromProvinceAdcode('820000'), 'SOUTH'); // 澳门：可选取，归华南
   assert.equal(regionCodeFromProvinceAdcode('100000_JD'), ''); // 九段线
+  // 港澳台不参与省份下钻：不得作为 provinceAdcode 合法化（防 URL 带出后端不认的省份参数）
   assert.equal(normalizeProvinceAdcode('440000'), '440000');
   assert.equal(normalizeProvinceAdcode('44000'), '');
   assert.equal(normalizeProvinceAdcode('710000'), '');
+  assert.equal(normalizeProvinceAdcode('810000'), '');
+  assert.equal(normalizeProvinceAdcode('820000'), '');
 });
 
 test('parseRegionQuery：URL 脏值归一 + 冲突以省份为准', () => {
