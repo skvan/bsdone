@@ -2863,7 +2863,7 @@
     },
     "inning": {
       "accept": "Accept & Change Sides",
-      "summary": "This half: {runs} R; game: {hits} H, opponent errors: {oppE}",
+      "summary": "This half: {runs} R, {hits} H, opponent errors: {oppE}",
       "pitcherNp": "Pitcher {name} has thrown {np} pitches (NP) this half",
       "upNext": "Up next (top 3)",
       "endTop": "End of Top {inning}",

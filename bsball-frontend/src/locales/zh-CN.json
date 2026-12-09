@@ -2870,7 +2870,7 @@
     },
     "inning": {
       "accept": "接受并交换攻守",
-      "summary": "本半局 {runs} 分；本场累计 {hits} 安打，对方失误 {oppE}",
+      "summary": "本半局 {runs} 分，{hits} 安打，对方失误 {oppE}",
       "pitcherNp": "防守投手 {name} 本半局已累计 {np} 球（NP）",
       "upNext": "即将登场打序（前三名）",
       "endTop": "第 {inning} 局上半结束",
