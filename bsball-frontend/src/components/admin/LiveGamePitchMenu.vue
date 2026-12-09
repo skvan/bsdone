@@ -356,7 +356,6 @@ const DK3_RESULTS = {
     { cmd: 'dk3:sw:o1', cn: '在一垒出局', en: 'Batter Out at 1st', tone: 'danger' },
   ],
   dropped_3rd_look: [
-    { cmd: 'dk3:lk:wp', cn: '暴投上一垒', en: 'Safe on First (WP)' },
     { cmd: 'dk3:lk:pb', cn: '捕逸上一垒', en: 'Safe on First (PB)' },
     { cmd: 'dk3:lk:e', cn: '守备失误上一垒', en: 'Safe on First (E)' },
     { cmd: 'dk3:lk:o1', cn: '在一垒出局', en: 'Batter Out at 1st', tone: 'danger' },

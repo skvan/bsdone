@@ -65,12 +65,12 @@ test('失误/野选/捕手妨碍/漏接三振接入强迫推进计划', () => {
   assert.match(ci, /resolveBatterForceAdvance\(\{batterBase:1,runners:l\.runners,batter:a\}\)/);
   assert.match(ci, /startForceQueue\(plan,/);
 
-  const dk3 = sliceBetween('function ii(e,t,a){', 'function So(e,t){');
+  const dk3 = sliceBetween('function ii(e,t){', 'function So(e,t){');
   assert.match(dk3, /resolveBatterForceAdvance\(\{/);
   assert.match(dk3, /applyForcePlanMoves\(plan,\{runCause:origin,origin,reasonCn/);
   assert.ok(!dk3.includes('ti({origin:'));
 
-  const dk3e = sliceBetween('function dk3ReachOnError(e,t){', 'function jf(e){');
+  const dk3e = sliceBetween('function dk3ReachOnError(e,errorFielders,chain=[]){', 'function dk3ErrorToChain(){');
   assert.match(dk3e, /resolveBatterForceAdvance\(\{batterBase:1,runners:l\.runners,batter:a\}\)/);
   assert.match(dk3e, /startForceQueue\(plan,/);
 });

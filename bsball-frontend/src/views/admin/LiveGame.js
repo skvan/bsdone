@@ -379,7 +379,7 @@ function _i(u){
 function chainDisp(u,f){
   return u==="DP"||u==="TP"?LgChainDisplay(u,f):_i(f)
 }
-// #696：漏接三振“在一垒出局”的传球链（steps 存在即链式；WP/PB/E 仍为单点选择）
+// #696：漏接三振链式流程（steps 存在即链式）；WP/PB 直接记账，E 为“失误人→传球链”两阶段
 function isDk3ChainFlow(u){
   return!!u&&u.type==="DK3_FIELDER_PICK"&&Array.isArray(u.steps)
 }
@@ -2041,21 +2041,6 @@ var hm=["aria-label"],ym={
         class:"lgpfm__en"
       }
       ,"Batter Out at 1st")],-1))])])):M.value==="dropped_3rd_look"?(h(),C("div",Rm,[n("button",{
-        type:"button",class:"lgpfm__item",onClick:i[26]||(i[26]=k=>I("dk3:lk:wp"))
-      }
-      ,[v(B,{
-        variant:c(o)("dk3:lk:wp")
-      }
-      ,null,8,["variant"]),i[175]||(i[175]=n("span",{
-        class:"lgpfm__item-main"
-      }
-      ,[n("span",{
-        class:"lgpfm__cn"
-      }
-      ,"暴投上一垒"),n("span",{
-        class:"lgpfm__en"
-      }
-      ,"Safe on First (WP)")],-1))]),n("button",{
         type:"button",class:"lgpfm__item",onClick:i[27]||(i[27]=k=>I("dk3:lk:pb"))
       }
       ,[v(B,{
@@ -5888,15 +5873,7 @@ var sg={
         if(dpException){
           applyChainFieldingStats("FC",e.fielders),recordPlayOut(e.fielders,"batterContact"),m="FC",y=`${a.name}: 双杀机会传球失误，实际一出局，按野手选择记录（不计 E）`
         }else{
-          for(const pos of computeErrorChainAssists(e.fielders,chain)){
-            const fielder=resolveFieldingCreditTarget(pos,Vt(pos),s);
-            fielder?.stats?.fielding&&(fielder.stats.fielding.a=(fielder.stats.fielding.a??0)+1,accrueFieldingPlay(fielder.stats.fielding,pos,{a:1}))
-          }
-          const chainPutout=computeErrorChainPutout(e.fielders,chain);
-          if(chainPutout){
-            const fielder=resolveFieldingCreditTarget(chainPutout,Vt(chainPutout),s);
-            fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,chainPutout,{po:1}))
-          }
+          creditErrorChain(e.fielders,chain,s);
           m="E",y=g(sacType?`${a.name}: 失误 + 牺牲打 (Error + Sac)`:`${a.name}: ${chainText}${Un("E",e.fielders)||"失误 (E) 上垒"}`),y+=errorCreditNote(e.fielders)
         }
         D(y)
@@ -7145,11 +7122,17 @@ var sg={
       if(e.type==="PK")return e.selectRunner?`投手牵制：${t}`:e.pkFailOptionsShown?"牵制失败后局面：":"牵制成功还是失败？";
       if(e.type==="PK_PE")return"牵制暴传：选择失误者，再选择目标垒";
       if(e.type==="DK3_FIELDER_PICK"){
-        if(e.dk3Code?.endsWith(":e"))return"漏接三振：请点击失误责任守备员";
+        // #696：失误阶段先选失误责任守备员（可多选），选好再进传球链
+        if(e.dk3Phase==="error"){
+          const names=errorCreditNames(e.errorFielders??[]);
+          return names?`漏接三振：失误责任守备员 ${names}（各记 1E）— 可继续点选，或点「进入传球链」`:"漏接三振：请点选失误责任守备员（可多选），选好后点「进入传球链」"
+        }
         if(isDk3ChainFlow(e)){
           const dk3Steps=e.steps??[],dk3Len=dk3Steps.length,dk3Chain=chainDisp("DK3",dk3Steps).map(dk3Pos=>vi[dk3Pos]??dk3Pos).join("-");
           if(dk3Len>=hu)return`漏接三振：${dk3Chain}（已达上限 ${hu} 步）— 请点「完成记录」收尾`;
-          return dk3Len<=1?"漏接三振：捕手已接球 — 直接点「完成记录」记捕手触杀，或点选接球守备员形成传球链；开始下一动作也会自动收尾":`漏接三振：${dk3Chain}（已可完成）— 可继续点选后续传球，或点「完成记录」；开始下一动作也会自动收尾`
+          if(!dk3Len)return e.dk3Code?.endsWith(":e")?"漏接三振：请按传球顺序点选守备员（链尾为接球者；失误者不计助杀）":"漏接三振：请按传球顺序点选守备员（单点捕手/投手=触杀，连成链=传杀一垒出局）";
+          if(dk3Len===1)return`漏接三振：${dk3Chain}（已可完成，单人=触杀）— 可继续点选形成传杀链，或点「完成记录」`;
+          return`漏接三振：${dk3Chain}（已可完成）— 可继续点选后续传球，或点「完成记录」；开始下一动作也会自动收尾`
         }
         return"漏接三振：请选择完成处理的守备员"
       }
@@ -8906,6 +8889,18 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         p.stats.fielding.a=(p.stats.fielding.a??0)+r.a,accrueFieldingPlay(p.stats.fielding,r.pos,{po:r.po,a:r.a})
       }
     }
+    // 失误传球链（#695）：链上除链尾外记 A，失误责任者不计 A；链尾非失误者时记 PO
+    function creditErrorChain(errorFielders,chain,pitcher=Se.value){
+      for(const pos of computeErrorChainAssists(errorFielders,chain)){
+        const fielder=resolveFieldingCreditTarget(pos,Vt(pos),pitcher);
+        fielder?.stats?.fielding&&(fielder.stats.fielding.a=(fielder.stats.fielding.a??0)+1,accrueFieldingPlay(fielder.stats.fielding,pos,{a:1}))
+      }
+      const putout=computeErrorChainPutout(errorFielders,chain);
+      if(putout){
+        const fielder=resolveFieldingCreditTarget(putout,Vt(putout),pitcher);
+        fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,putout,{po:1}))
+      }
+    }
     function canSecondPlayOut(firstKind,kind){
       if(firstKind==="strikeout")return kind==="steal";
       if(firstKind==="batterCatch")return kind==="tag"||kind==="force";
@@ -8945,7 +8940,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       type==="DP"&&creditDoublePlayFielders(s.map(r=>r.pos))
     }
-    // #483：三振守备记账。caught=普通/擦棒被捕三振（捕手 PO）；dropped=漏接三振（C 自己触杀=捕手 PO，其他守备员=捕手 A + 该守备员 PO）。
+    // #483：三振守备记账（caught=普通/擦棒被捕三振捕手 PO）；dropped 分支保留给旧快照兼容，
+    // #696 后漏接三振「在一垒出局」改走实际传球链 Dn（末位 PO、前位 A），不再按捕手固定口径特判。
     function creditStrikeoutFielding(kind,fielderCode){
       const credit=strikeoutFieldingCredit(kind,fielderCode),catcher=resolveFieldingCreditTarget("C",Vt("C"),Se.value);
       if(credit.catcherPo&&catcher?.stats?.fielding)catcher.stats.fielding.po=(catcher.stats.fielding.po??0)+credit.catcherPo,accrueFieldingPlay(catcher.stats.fielding,"C",{po:credit.catcherPo});
@@ -9281,7 +9277,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       
     }
-    function ii(e,t,a){
+    function ii(e,t){
       const s=be.value,r=Se.value;
       if(!s)return;
       if(ue(s),ue(r??void 0),s.stats.batting.so=(s.stats.batting.so??0)+1,s.stats.batting.ab=(s.stats.batting.ab??0)+1,t?s.stats.batting.so_looking=(s.stats.batting.so_looking??0)+1:s.stats.batting.so_swing=(s.stats.batting.so_swing??0)+1,r?.stats?.pitching&&(r.stats.pitching.pitchSo=(r.stats.pitching.pitchSo??0)+1),e){
@@ -9300,10 +9296,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       );
       applyForcePlanMoves(plan,{runCause:origin,origin,reasonCn,batter:s,pitcher:r});
-      const g=t?"判进":"挥空",m=e?"暴投":"捕逸",y=a?It[a]??a:"",b=`${s.name}: 漏接三振（${g}）：因${m}安全上一垒 (K+${e?"WP":"PB"})${y?`；守备处理 ${
-        y
-      }
-      `:""}`,finish=()=>{
+      const g=t?"判进":"挥空",m=e?"暴投":"捕逸",b=`${s.name}: 漏接三振（${g}）：因${m}安全上一垒 (K+${e?"WP":"PB"})`,finish=()=>{
         l.balls=0,l.strikes=0,D(b),Je(e?"DK3_REACH_WP":"DK3_REACH_PB",b),Qe()
       };
       if(startForceQueue(plan,outcomes=>{
@@ -9315,28 +9308,37 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       ))return;
       fn.value||Ge(forcePlanAnimation(plan)),finish()
     }
-    // #696：漏接三振出局按传球链记账——直接完成=捕手触杀 PO；C→1B=捕手 A + 一垒 PO。
+    // #696：漏接三振出局按实际传球链记账——单点=该守备员触杀（PO），多人链末位 PO、前位 A
     function So(e,t){
       const a=be.value,s=Se.value;
       if(!a)return;
-      const chain=_i(Array.isArray(t)&&t.length?t:["C"]);
+      const chain=_i(Array.isArray(t)?t:[]);
       ue(a),ue(s??void 0),Bt(Gt(a,"漏接三振出局")),a.stats.batting.so=(a.stats.batting.so??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,e?a.stats.batting.so_looking=(a.stats.batting.so_looking??0)+1:a.stats.batting.so_swing=(a.stats.batting.so_swing??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSo=(s.stats.pitching.pitchSo??0)+1);
-      // ≤2 步沿用 #483 单点规则（C=捕手PO；C→X=捕手A+X PO）；更长链用单出局链补中间助杀
-      chain.length<=2?creditStrikeoutFielding("dropped",chain[chain.length-1]):Dn(chain),recordPlayOut([],"strikeout");
-      const p=e?"判进":"挥空",g=Un2("DK3",chain),m=`${a.name}: 漏接三振（${p}）：${g||"捕手触杀出局"} (K)`;
+      Dn(chain),recordPlayOut([],"strikeout");
+      const p=e?"判进":"挥空",g=Un2("DK3",chain),m=`${a.name}: 漏接三振（${p}）：${g||"触杀出局"} (K)`;
       D(m),Je("DK3_OUT_1ST",m),l.balls=0,l.strikes=0,Qe()
     }
-    function dk3ReachOnError(e,t){
+    // #696：漏接三振失误上一垒——先选失误责任守备员（可多选），再按传球链记录；沿用 #695 失误链 A/PO 口径
+    function dk3ReachOnError(e,errorFielders,chain=[]){
       const a=be.value,s=Se.value;
       if(!a)return;
+      const errors=(Array.isArray(errorFielders)?errorFielders:[errorFielders]).map(pos=>String(pos??"").trim().toUpperCase()).filter(Boolean);
+      if(!errors.length){
+        J("请先点选失误责任守备员","warning");
+        return
+      }
+      const seq=_i(Array.isArray(chain)?chain:[]);
       ue(a),ue(s??void 0);
       beginPlayLedger();
-      const plan=resolveBatterForceAdvance({batterBase:1,runners:l.runners,batter:a}),g=e?"判进":"挥空",y=`${a.name}: 漏接三振（${g}）：因守备失误安全上一垒 (K+E)${errorCreditNote([t])}`;
+      const plan=resolveBatterForceAdvance({batterBase:1,runners:l.runners,batter:a}),g=e?"判进":"挥空",chainNote=seq.length>1?`；传球链 ${nu(seq)}`:"",y=`${a.name}: 漏接三振（${g}）：因守备失误安全上一垒 (K+E)${chainNote}${errorCreditNote(errors)}`;
       const applyPlay=(outcomes,wouldScoreWithoutError=null)=>{
         applyForcedHomeOutcomes(plan,outcomes,{
           runCause:"ERROR",origin:"ERROR",reasonCn:"失误推进",batter:a,pitcher:s,wouldScoreWithoutError
         }
-        ),applyForcePlanMoves(plan,{runCause:"ERROR",origin:"ERROR",reasonCn:"失误推进",batter:a,pitcher:s}),a.stats.batting.so=(a.stats.batting.so??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,e?a.stats.batting.so_looking=(a.stats.batting.so_looking??0)+1:a.stats.batting.so_swing=(a.stats.batting.so_swing??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSo=(s.stats.pitching.pitchSo??0)+1),creditFieldingError(Vt(t)),l.balls=0,l.strikes=0,D(y),Je("DK3_REACH_E",y),Qe()
+        ),applyForcePlanMoves(plan,{runCause:"ERROR",origin:"ERROR",reasonCn:"失误推进",batter:a,pitcher:s}),a.stats.batting.so=(a.stats.batting.so??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,e?a.stats.batting.so_looking=(a.stats.batting.so_looking??0)+1:a.stats.batting.so_swing=(a.stats.batting.so_swing??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSo=(s.stats.pitching.pitchSo??0)+1);
+        for(const pos of errors)creditFieldingError(Vt(pos));
+        creditErrorChain(errors,seq,s);
+        l.balls=0,l.strikes=0,D(y),Je("DK3_REACH_E",y),Qe()
       };
       if(startForceQueue(plan,async outcomes=>{
         const decision=await decideForcedErrorRbi(plan,outcomes);
@@ -9346,39 +9348,52 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       ))return;
       fn.value||Ge(forcePlanAnimation(plan)),applyPlay([])
     }
-    function jf(e){
-      if(_o()){
-        if(l.strikes<2&&l.flow?.type!=="K_CHOOSE"){
-          J("漏接三振应在至少两好球后记录","warning");
-          return
-        }
-        if(!["dk3:sw:wp","dk3:sw:pb","dk3:sw:e","dk3:sw:o1","dk3:lk:wp","dk3:lk:pb","dk3:lk:e","dk3:lk:o1"].includes(e)){
-          D(LgSys({kind:"dk3_guard",code:e}));
-          return
-        }
-        const chain=e.endsWith(":o1"),flow={
-          type:"DK3_FIELDER_PICK",dk3Code:e,selectRunner:!1
-        };
-        chain&&(flow.steps=["C"],flow.required=1),l.flow=flow;
-        const catcherReadyHint="漏接三振：捕手已接球 — 直接点「完成记录」记捕手触杀，或点选接球守备员形成传球链；开始下一动作也会自动收尾",fielderHint=e.endsWith(":e")?"漏接三振：请点击失误责任守备员":"漏接三振：请点击完成处理的守备员";
-        J(chain?catcherReadyHint:fielderHint,"info");
-        chain&&syncChainVisualFromFlow()
+    // #696：失误责任守备员选好后进入传球链
+    function dk3ErrorToChain(){
+      const f=l.flow;
+      if(!f||!f.dk3Code?.endsWith(":e")||f.dk3Phase!=="error")return;
+      if(!(f.errorFielders?.length??0)){
+        J("请先点选失误责任守备员","warning");
+        return
       }
-      
+      f.dk3Phase="chain",syncChainVisualFromFlow(),pt(),J("漏接三振：请按传球顺序点选守备员（链尾为接球者），完成后点「完成记录」","info")
+    }
+    function jf(e){
+      if(!_o())return;
+      if(l.strikes<2&&l.flow?.type!=="K_CHOOSE"){
+        J("漏接三振应在至少两好球后记录","warning");
+        return
+      }
+      // #696：目送三振不再提供暴投上一垒（判进好球与暴投冲突）
+      if(!["dk3:sw:wp","dk3:sw:pb","dk3:sw:e","dk3:sw:o1","dk3:lk:pb","dk3:lk:e","dk3:lk:o1"].includes(e)){
+        D(LgSys({kind:"dk3_guard",code:e}));
+        return
+      }
+      const looking=e.includes(":lk:");
+      // 暴投/捕逸上一垒：直接给投手/捕手记账，不再要求选择处理人
+      if(e.endsWith(":wp")||e.endsWith(":pb")){
+        de(`漏接三振:${e}`),qf(),l.flow=null,ii(e.endsWith(":wp"),looking);
+        return
+      }
+      // 失误上一垒：先选失误责任守备员（可多选）再进传球链；在一垒出局：直接进空传球链
+      const err=e.endsWith(":e"),flow={
+        type:"DK3_FIELDER_PICK",dk3Code:e,selectRunner:!1,steps:[],required:1
+      };
+      err&&(flow.dk3Phase="error",flow.errorFielders=[]),l.flow=flow;
+      J(err?"漏接三振：请点选失误责任守备员（可多选），选好后点「进入传球链」":"漏接三振：请按传球顺序点选守备员（单点捕手/投手=触杀，连成链=传杀一垒出局）","info");
+      err||syncChainVisualFromFlow()
     }
     function Jf(e){
       const t=l.flow,a=t?.type==="DK3_FIELDER_PICK"?t.dk3Code:void 0;
       if(isDk3ChainFlow(t))return;
       if(a)switch(de(`漏接三振:${a}`),qf(),l.flow=null,a){
-        case"dk3:sw:wp":ii(!0,!1,e);
+        case"dk3:sw:wp":ii(!0,!1);
         break;
-        case"dk3:sw:pb":ii(!1,!1,e);
+        case"dk3:sw:pb":ii(!1,!1);
         break;
         case"dk3:sw:e":dk3ReachOnError(!1,e);
         break;
-        case"dk3:lk:wp":ii(!0,!0,e);
-        break;
-        case"dk3:lk:pb":ii(!1,!0,e);
+        case"dk3:lk:pb":ii(!1,!0);
         break;
         case"dk3:lk:e":dk3ReachOnError(!0,e);
         break;
@@ -9776,13 +9791,20 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         return settleRunnerOut(e),!0
       }
       if(isDk3ChainFlow(e)){
+        if(e.dk3Phase==="error")return!1;
         if(!LgChainReady(e.type,e.steps??[],e.required??us(e.type)))return!1;
         if(!be.value){
           J("缺少击球员，无法完成漏接三振记录","warning");
           return!1
         }
-        const a=_i(e.steps??[]);
-        de(`漏接三振:${e.dk3Code}`),qf(),l.flow=null,So(e.dk3Code?.includes(":lk:"),a),finishChainVisual(a[a.length-1]??"C");
+        if(e.dk3Code?.endsWith(":e")&&!(e.errorFielders?.length??0)){
+          J("请先点选失误责任守备员","warning");
+          return!1
+        }
+        const a=_i(e.steps??[]),looking=e.dk3Code?.includes(":lk:");
+        de(`漏接三振:${e.dk3Code}`),qf(),l.flow=null;
+        e.dk3Code?.endsWith(":e")?dk3ReachOnError(looking,e.errorFielders??[],a):So(looking,a);
+        finishChainVisual(a[a.length-1]??"C");
         return!0
       }
       if(!CHAIN_TYPES.has(e.type))return!1;
@@ -10465,6 +10487,16 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       if(a?.type==="DK3_FIELDER_PICK"){
         if(isDk3ChainFlow(a)){
+          // #696：失误阶段先维护失误责任守备员列表（可多选，再点取消），进入传球链后再记录传球
+          if(a.dk3Phase==="error"){
+            const list=Array.isArray(a.errorFielders)?a.errorFielders:[];
+            if(!list.includes(e)&&list.length>=hu){
+              J(`单次最多记录 ${hu} 名失误责任者`,"warning");
+              return
+            }
+            a.errorFielders=selectErrorFielder(a.errorFielders,e,!0),pt();
+            return
+          }
           if(a.steps.length>=hu){
             J(`单次最多记录 ${hu} 步传球，请「完成记录」收尾`,"warning");
             return
@@ -12032,16 +12064,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         applyForcePlanMoves(plan,{runCause:"ERROR",reasonCn:"失误推进",batter:r,pitcher:p}),fn.value||Ge(forcePlanAnimation(plan));
         sacType?sacType==="SF"?(r.stats.batting.sf=(r.stats.batting.sf??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSf=(p.stats.pitching.pitchSf??0)+1)):(r.stats.batting.sh=(r.stats.batting.sh??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSh=(p.stats.pitching.pitchSh??0)+1)):r.stats.batting.ab=(r.stats.batting.ab??0)+1;
         for(const b of t)creditFieldingError(Vt(b));
-        // 失误传球链（#695）：链上除最后一人外记 A，失误责任者不计 A；链尾不是失误者时记 PO
-        for(const pos of computeErrorChainAssists(t,chain)){
-          const fielder=resolveFieldingCreditTarget(pos,Vt(pos),Se.value);
-          fielder?.stats?.fielding&&(fielder.stats.fielding.a=(fielder.stats.fielding.a??0)+1,accrueFieldingPlay(fielder.stats.fielding,pos,{a:1}))
-        }
-        const chainPutout=computeErrorChainPutout(t,chain);
-        if(chainPutout){
-          const fielder=resolveFieldingCreditTarget(chainPutout,Vt(chainPutout),Se.value);
-          fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,chainPutout,{po:1}))
-        }
+        creditErrorChain(t,chain);
         const chainText=chain.length>1?`${nu(chain)} `:"";
         g="E",m=sacType?y(`${r.name}: 失误 + 牺牲打 (Error + Sac)`):`${r.name}: ${chainText}${Un("E",t)||"失误 (E) 上垒"}`,m+=errorCreditNote(t),D(m),s("E",0)
       }
@@ -13197,6 +13220,12 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
         ,{
           default:L(()=>[Q(lgText("liveGame.flow.editOuts"))]),_:1
+        }
+        )):W("",!0),c(l).flow?.type==="DK3_FIELDER_PICK"&&c(l).flow.dk3Phase==="error"&&(c(l).flow.errorFielders?.length??0)>0?(h(),Oe(s,{
+          key:"dk3-error-next",size:"small",type:"primary",onClick:dk3ErrorToChain
+        }
+        ,{
+          default:L(()=>[Q("进入传球链")]),_:1
         }
         )):W("",!0),LgChainReady(c(l).flow.type,c(l).flow.steps??[],c(l).flow.required??us(c(l).flow.type))?(h(),Oe(s,{
           key:0,size:"small",type:"primary",onClick:completeChainFlow
