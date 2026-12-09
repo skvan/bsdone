@@ -3,7 +3,7 @@
     <svg
       ref="svg"
       class="bs-region-tile__svg"
-      :viewBox="`0 0 ${viewBox.width} ${viewBox.height}`"
+      :viewBox="`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`"
       preserveAspectRatio="xMidYMid meet"
       role="group"
       :aria-label="t('region.selectTitle')"
@@ -27,9 +27,22 @@
         @click="tile.code && emit('select', tile.code)"
         @keydown="onKeydown($event, tile)"
       >
-        <polygon class="bs-region-tile__shape" :points="tile.points" :fill="tile.fill" />
+        <polygon
+          v-for="(cell, i) in tile.cells"
+          :key="i"
+          class="bs-region-tile__shape"
+          :points="cell.points"
+          :fill="tile.fill"
+        />
+        <polygon
+          v-if="tile.emphasized"
+          class="bs-region-tile__ring"
+          :points="tile.ring"
+          aria-hidden="true"
+          pointer-events="none"
+        />
         <text class="bs-region-tile__label" :x="tile.cx" :y="tile.cy">{{ tile.name }}</text>
-        <title>{{ tile.label }}</title>
+        <title>{{ tile.title }}</title>
       </g>
     </svg>
     <p class="bs-region-map__tip">{{ t('region.mapTipTile') }}</p>
@@ -37,9 +50,11 @@
 </template>
 
 <script setup>
-// #751 —— 分区页「六角蜂巢」视图（tile cartogram）
-// 每省固定一格、等大可点：小行政区（沪/津/京/港/澳）不再被大省淹没。
-// 纯 SVG、无第三方依赖；分色与选区口径与 PortalRegionMap.vue 完全一致（共用 portalRegionPalette）。
+// #751 —— 分区页「等大六角 × 面积枚数」tilegram 视图（tile cartogram）。
+// 色块面积按实际占比呈现：每省由若干等大六角拼成（格数 ∝ 面积^0.4，总数 88），
+// 京津沪港澳（真实面积 <0.2%）各保留 1 格并加强调外环以便点选。
+// 布局数据来自 portalRegionTileLayout.js（由 scripts/generate-region-tilegram.mjs 生成，
+// 以常量提交，运行时不读 GeoJSON）；分色与选区口径与 PortalRegionMap.vue 完全一致（共用 portalRegionPalette）。
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { regionCodeFromProvinceAdcode } from '../../utils/portalRegionQuery';
@@ -49,9 +64,7 @@ import {
   SELECTED_FALLBACK
 } from '../../utils/portalRegionPalette';
 import {
-  REGION_TILES,
-  TILE_COLS,
-  TILE_ROWS,
+  REGION_TILEGRAM,
   hexGeometry,
   tileCenter,
   tileViewBox
@@ -64,17 +77,19 @@ const emit = defineEmits(['select']);
 const { t, te } = useI18n();
 
 const HEX_SIZE = 40; // 外接圆半径（用户单位）
+const RING_GAP = 6; // 强调外环相对六角的半径增量（外一圈细描边光环）
 const THEME_ATTRS = ['class', 'data-portal-theme'];
 const MIN_LABEL_PX = 11; // 设计契约：正文字级下限 11px
 
 const svg = ref(null);
 const selectedColor = ref(SELECTED_FALLBACK);
-const scale = ref(1); // 渲染宽度 / viewBox 宽度
+const scale = ref(1); // 渲染区对 viewBox 的最小缩放比（宽/高取小者）
 let themeObserver = null;
 let resizeObserver = null;
 
-const viewBox = tileViewBox(HEX_SIZE, TILE_COLS, TILE_ROWS);
+const viewBox = tileViewBox(HEX_SIZE);
 const { pointsAt } = hexGeometry(HEX_SIZE);
+const { pointsAt: ringPointsAt } = hexGeometry(HEX_SIZE + RING_GAP, 0);
 
 // 字级按实际渲染比例保底：窄屏下不小于 11px（SVG 用户单位会随缩放变化）
 const fontSize = computed(() => Math.max(13, MIN_LABEL_PX / (scale.value || 1)));
@@ -92,22 +107,33 @@ const activeCode = computed(() => {
 
 const tiles = computed(() => {
   const highlight = selectedColor.value;
-  return REGION_TILES.map((tile) => {
+  return REGION_TILEGRAM.map((tile) => {
     const code = regionCodeFromProvinceAdcode(tile.adcode);
-    const { cx, cy } = tileCenter(tile, HEX_SIZE);
     const selected = !!code && activeCode.value === code;
     const dim = !!code && !!activeCode.value && !selected;
     const regionName = code ? regionLabel(code) : t('region.tileOutOfScope');
+    const label = `${tile.name}（${regionName}）`;
+    // 该省全部格子同色渲染；强调省另画非交互外环，省名标在 labelCell 中心
+    const cells = tile.cells.map((cell) => {
+      const { cx, cy } = tileCenter(cell, HEX_SIZE);
+      return { points: pointsAt(cx, cy) };
+    });
+    const { cx, cy } = tileCenter(tile.labelCell, HEX_SIZE);
+    const title = tile.emphasized ? `${label} · ${t('region.mapTipTile')}` : label;
     return {
-      ...tile,
+      adcode: tile.adcode,
+      name: tile.name,
       code,
+      cells,
       cx,
       cy,
-      points: pointsAt(cx, cy),
+      ring: tile.emphasized ? ringPointsAt(cx, cy) : '',
+      emphasized: tile.emphasized,
       selected,
       dim,
       fill: !code ? UNASSIGNED_COLOR : selected ? highlight : REGION_COLORS[code],
-      label: `${tile.name}（${regionName}）`
+      label,
+      title
     };
   });
 });
@@ -128,8 +154,11 @@ function onKeydown(event, tile) {
 function measure() {
   const el = svg.value;
   if (!el) return;
-  const rendered = el.getBoundingClientRect().width;
-  if (rendered > 0) scale.value = rendered / viewBox.width;
+  // 修复：按宽/高两个方向的缩放取小者，避免 SVG 定高时横向溢出导致字级偏大
+  const rect = el.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    scale.value = Math.min(rect.width / viewBox.width, rect.height / viewBox.height);
+  }
 }
 
 onMounted(() => {
@@ -181,6 +210,12 @@ onBeforeUnmount(() => {
 .bs-region-tile__shape {
   stroke: rgba(7, 26, 51, 0.22);
   stroke-width: 1;
+}
+.bs-region-tile__ring {
+  fill: none;
+  stroke: var(--bs-accent);
+  stroke-width: 1.5;
+  opacity: 0.85;
 }
 .bs-region-tile__label {
   font-family: var(--bs-font-sans);

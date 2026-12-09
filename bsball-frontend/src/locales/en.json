@@ -533,7 +533,7 @@
     "viewSwitch": "Map view",
     "viewTile": "Hex map",
     "viewReal": "Geographic map",
-    "mapTipTile": "Click a tile to select its whole region (Hong Kong, Macao and Taiwan are out of scope).",
+    "mapTipTile": "Click a province tile to select its whole region; tile areas are shown in proportion to real area. Tianjin, Shanghai, Hong Kong and Macao are enlarged for easier tapping (Hong Kong, Macao and Taiwan are out of scope).",
     "tileOutOfScope": "Out of scope",
     "barHint": "This page is filtered by the selected region.",
     "eventsScopeHint": "Events and schedules are filtered by the selected region; only events with games in this region are listed.",
