@@ -39,6 +39,10 @@
 //   9. 位置审计：对每省比较「真实锚点相对全图中心的角度」与「lattice 簇质心相对已用格
 //      中心的角度」（连续格坐标口径，与 lattice 拉伸一致）；偏差 >45° 即 FAIL，
 //      点名 9 省（山东/山西/陕西/河南/湖北/湖南/四川/云南/北京/天津）要求 <30°。
+//   10. 配色区分度（Issue #751 QA 复验防回归）：能 import 到 src/utils/portalRegionPalette.js
+//       的 PROVINCE_COLORS 时，对渲染口径全部共边省对校验 HSV 距离 ≥0.15
+//       （口径 hypot(环形dh/360, Δs, Δv)；四川赭石 vs 陕西卡其曾为 0.139 不达标），
+//       任一 FAIL 即退出非零；palette 缺失/不可导入时优雅跳过并提示（布局生成不依赖色盘）。
 //
 // 输出：stdout 为机器可读 JSON（provinces[].cells 为 1 基 {r,c}，含 audit 明细）；
 //       stderr 为人类可读摘要。运行期间不读写任何临时文件。
@@ -211,7 +215,7 @@ function shortName(rawName) {
   return String(rawName || '').replace(NAME_SUFFIX, '');
 }
 
-function main() {
+async function main() {
   const geo = readGeoJson();
   const features = (geo.features || []).filter((f) => {
     const adcode = String(f.properties && f.properties.adcode);
@@ -779,6 +783,85 @@ function main() {
       }
     }
   }
+  // 8) 配色区分度（防回归固化，Issue #751 QA 复验）：能 import 到 src/utils/portalRegionPalette.js
+  //    的 PROVINCE_COLORS（相对路径引入）时，对渲染口径全部共边省对校验 HSV 距离 ≥0.15
+  //    （口径 hypot(环形dh/360, Δs, Δv)）；任一 FAIL 即退出非零。
+  //    palette 缺失/不可导入时优雅跳过并提示（布局生成不依赖色盘文件）。
+  let paletteCheckLine = '';
+  let provinceColors = null;
+  try {
+    const paletteMod = await import('../src/utils/portalRegionPalette.js');
+    if (paletteMod && paletteMod.PROVINCE_COLORS && typeof paletteMod.PROVINCE_COLORS === 'object') {
+      provinceColors = paletteMod.PROVINCE_COLORS;
+    }
+  } catch {
+    // 优雅跳过：色盘文件缺失或不可解析时不阻塞布局自检
+  }
+  if (provinceColors) {
+    const hexToHsv = (hex) => {
+      const m = String(hex).replace('#', '');
+      const r = parseInt(m.slice(0, 2), 16) / 255;
+      const g = parseInt(m.slice(2, 4), 16) / 255;
+      const b = parseInt(m.slice(4, 6), 16) / 255;
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const d = max - min;
+      let h = 0;
+      if (d > 0) {
+        if (max === r) h = 60 * (((g - b) / d) % 6);
+        else if (max === g) h = 60 * ((b - r) / d + 2);
+        else h = 60 * ((r - g) / d + 4);
+      }
+      if (h < 0) h += 360;
+      return { h, s: max === 0 ? 0 : d / max, v: max };
+    };
+    const hsvDistance = (a, b) => {
+      const dhRaw = Math.abs(a.h - b.h) % 360;
+      const dh = Math.min(dhRaw, 360 - dhRaw); // 色相环形距离
+      return Math.hypot(dh / 360, a.s - b.s, a.v - b.v);
+    };
+    // 共边省对（渲染口径）：与 neighborsOf 同源的六邻关系推导，不另维护邻接表
+    const cellOwner = new Map();
+    for (let i = 0; i < provinces.length; i += 1) {
+      for (const cl of layout.cellLists[i]) cellOwner.set(key(cl.r, cl.c), i);
+    }
+    const colorPairs = new Set();
+    for (const [cellKey, i] of cellOwner) {
+      const [r, c] = cellKey.split(',').map(Number);
+      for (const [nr, nc] of neighborsOf(r, c)) {
+        const j = cellOwner.get(key(nr, nc));
+        if (j === undefined || j === i) continue;
+        colorPairs.add([Math.min(i, j), Math.max(i, j)].join('-'));
+      }
+    }
+    let paletteFails = 0;
+    let worst = null;
+    let checked = 0;
+    for (const pairKey of colorPairs) {
+      const [i, j] = pairKey.split('-').map(Number);
+      const pa = provinces[i];
+      const pb = provinces[j];
+      const colorA = provinceColors[pa.adcode];
+      const colorB = provinceColors[pb.adcode];
+      if (!colorA || !colorB) {
+        paletteFails += 1;
+        failures.push(`配色区分度：${pa.adcode}（${pa.name}）或 ${pb.adcode}（${pb.name}）在 PROVINCE_COLORS 缺色`);
+        continue;
+      }
+      const d = hsvDistance(hexToHsv(colorA), hexToHsv(colorB));
+      checked += 1;
+      if (!worst || d < worst.d) worst = { pair: `${pa.name}-${pb.name}`, d };
+      if (d < 0.15) {
+        paletteFails += 1;
+        failures.push(`配色区分度：${pa.name}-${pb.name}（${colorA} vs ${colorB}）HSV 距离 ${d.toFixed(3)} < 0.15`);
+      }
+    }
+    if (checked > 0) {
+      paletteCheckLine = `# 自检[配色区分度] 共边省对 ${checked} 对，阈值 0.15，最差 ${worst.pair} ${worst.d.toFixed(3)} → ${paletteFails === 0 ? 'PASS' : `FAIL(${paletteFails})`}`;
+    }
+  } else {
+    paletteCheckLine = '# 自检[配色区分度] 未能导入 ../src/utils/portalRegionPalette.js 的 PROVINCE_COLORS，优雅跳过';
+  }
 
   // 已用格 bbox（1 基）
   const usedR = provinces.flatMap((p) => p.cells.map((cl) => cl.r + 1));
@@ -834,10 +917,14 @@ function main() {
     lines.push(`#   ${row.adcode} ${row.name.padEnd(3, '　')} ${row.strict ? '[点名]' : '     '} ${row.deg}° / ${row.limit}° ${row.pass ? 'PASS' : 'FAIL'}`);
   }
   lines.push(`# 自检：${failures.length === 0 ? 'PASS' : `FAIL ${failures.join('; ')}`}`);
+  if (paletteCheckLine) lines.push(paletteCheckLine);
   process.stderr.write(`${lines.join('\n')}\n`);
 
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   if (failures.length > 0) process.exitCode = 1;
 }
 
-main();
+main().catch((err) => {
+  process.stderr.write(`${(err && err.stack) || err}\n`);
+  process.exitCode = 1;
+});
