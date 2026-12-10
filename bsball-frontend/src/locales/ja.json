@@ -899,6 +899,7 @@
   },
   "home": {
     "eventsTitle": "大会",
+    "regionSelect": "地域選択",
     "teamsTitle": "チーム",
     "newsTitle": "ニュース",
     "newsTitleEn": "news",

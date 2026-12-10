@@ -898,6 +898,7 @@
   },
   "home": {
     "eventsTitle": "대회",
+    "regionSelect": "지역 선택",
     "teamsTitle": "팀",
     "newsTitle": "소식",
     "newsTitleEn": "news",

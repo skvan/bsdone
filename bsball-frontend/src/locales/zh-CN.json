@@ -936,6 +936,7 @@
   },
   "home": {
     "eventsTitle": "赛事一览",
+    "regionSelect": "分区选择",
     "teamsTitle": "球队",
     "newsTitle": "资讯公告",
     "newsTitleEn": "news",

@@ -936,6 +936,7 @@
   },
   "home": {
     "eventsTitle": "賽事一覽",
+    "regionSelect": "分區選擇",
     "teamsTitle": "球隊",
     "newsTitle": "資訊公告",
     "newsTitleEn": "news",

@@ -808,7 +808,15 @@ var Ct={
       ,{
         default:d(()=>[A(c(t(u)("home.more")),1)]),_:1
       }
-      ,8,["to"])])])])):_("",!0),C==="teams"?(o(),i("section",xa,[a("div",Ta,[a("div",Ea,[a("h2",ba,c(t(u)("home.teamsTitle")),1),s(p,{
+      ,8,["to"])])])])):_("",!0),C==="teams"?(o(),i("section",xa,[a("div",Ta,[a("div",Ea,[
+        // #751 任务26：区块头部左侧「分区选择」入口（带边框按钮，回到 /:tenantCode/region）——登记性偏离
+        a("div",{class:"section-card-head-left"},[s(p,{
+          to:t(h)("region"),class:"home-region-entry","data-testid":"home-region-entry"
+        }
+        ,{
+          default:d(()=>[A(c(t(u)("home.regionSelect")),1)]),_:1
+        }
+        ,8,["to"]),a("h2",ba,c(t(u)("home.teamsTitle")),1)]),s(p,{
         to:t(h)("teams"),class:"more-link section-card-more section-card-more--desktop"
       }
       ,{

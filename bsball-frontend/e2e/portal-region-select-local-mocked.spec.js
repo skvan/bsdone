@@ -10,6 +10,7 @@
 //   7) 评审 M4：统计页切换大区只发一轮请求（不再被路由 watcher 重复触发）
 //   8) 评审 N1：分区页点击清除后仍停留在分区页（落点不跳走）
 //   9) 评审 M1 回归：赛事页加载进行中清除大区不被丢弃，最终列表回退全量
+//   10) 任务26：首页球队区块头部左侧「分区选择」入口可见，点击回到分区页（/:tenantCode/region）
 // 运行：npx playwright test e2e/portal-region-select-local-mocked.spec.js
 import { test, expect } from '@playwright/test';
 
@@ -711,4 +712,17 @@ test('详情页不受全局大区影响：event 详情的 game/list 不带 regio
   const detailCalls = await pollEntry(captured, 'GET /game/list', (entry) => entry.includes('eventId=11'));
   expect(detailCalls.length).toBeGreaterThan(0);
   expect(detailCalls.every((entry) => !entry.includes('region='))).toBe(true);
+});
+
+test('首页：左侧「分区选择」入口可见，点击回到分区页（/:tenantCode/region）', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  await page.goto(`/bs-ball/${TENANT}/`);
+  const entry = page.getByTestId('home-region-entry');
+  await expect(entry).toBeVisible();
+  await expect(entry).toContainText('分区选择');
+  await entry.click();
+  await expect(page).toHaveURL(new RegExp(`/bs-ball/${TENANT}/region$`));
+  await expect(page.getByTestId('region-entries')).toBeVisible();
 });

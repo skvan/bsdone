@@ -930,6 +930,7 @@
   },
   "home": {
     "eventsTitle": "Events",
+    "regionSelect": "Region Select",
     "teamsTitle": "Teams",
     "newsTitle": "News",
     "newsTitleEn": "latest",
