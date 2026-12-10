@@ -104,6 +104,7 @@ const ENLARGED_SIZE_STEPS = [ENLARGED_BLOCK_SIZE_DEG, 1.0, 0.8, 0.65]; // C 放�
 const MIN_ENLARGED_SCALE = 1.6; // A 放大块线性倍数下限（低于此值不再视为「放大」）
 const OVERLAP_EPS_DEG = 0.02; // 量化后（渲染数据）重叠判定容差（平面度）：侵入深度 ≤ 该值视为「擦边」而非重叠
 const REPAIR_EPS_DEG = 0.012; // 未量化收敛门槛：比 OVERLAP_EPS_DEG 更严，给量化舍入（实测最多放大 ≈0.006°）留余量
+const MERGE_MAX_DEV_DEG = 0.02; // 共享链配对：两条同端点段判定为「同一条省界」的最大几何偏离（度）
 const NAME_SUFFIX = /(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/;
 
 // 放大块落位海域（lon/lat 范围）：京津→渤海/黄海北部、沪→东海、港澳→南海。
@@ -792,13 +793,37 @@ function buildHexLayout(provinces, proj) {
 /** 拓扑保持简化：以共享顶点建 arc，每条 arc 只 DP 一次并回填给所有共享省。 */
 function buildBlockLayout(provinces, proj) {
   const vKey = (pt) => `${pt[0]},${pt[1]}`; // 原始经纬度（数据源内共享顶点数值严格相等）
+  const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 
-  // ① 顶点 → 省集合
+  // ⓪ 环清洗：源数据存在「相邻重复顶点」（[v, v]），会把顶点出现次数翻倍，并制造出
+  //    「首尾同 key 的假闭合段」。这里按环去掉连续重复点与闭合尾点（环改用循环下标）。
+  const provRings = provinces.map((p) =>
+    p.rawPolygons.map((rawPoly, pi) =>
+      rawPoly.map((srcRaw, ri) => {
+        const srcProj = p.polygons[pi][ri];
+        let n = srcRaw.length;
+        if (n > 1 && vKey(srcRaw[0]) === vKey(srcRaw[n - 1])) n -= 1;
+        const keep = [];
+        for (let k = 0; k < n; k += 1) {
+          if (keep.length && vKey(srcRaw[keep[keep.length - 1]]) === vKey(srcRaw[k])) continue;
+          keep.push(k);
+        }
+        while (keep.length > 1 && vKey(srcRaw[keep[0]]) === vKey(srcRaw[keep[keep.length - 1]])) keep.pop();
+        return { raw: keep.map((k) => srcRaw[k]), proj: keep.map((k) => srcProj[k]) };
+      })
+    )
+  );
+
+  // ① 顶点 → 省集合 + 在所有保留环中出现的总次数 occ
+  //    occ ≥ 3 = 该顶点被 3 个以上的环共用（三省交汇点 / 同省多环自接触 / 环自触），
+  //    必须切分，否则一条 arc 会横跨两条不同边界（例如河北主环 + 北三县飞地环在同一点
+  //    与天津相接，若不切，天津一侧会把两条边界连成一条 arc，河北一侧却是两条）。
   const vertProvs = new Map();
-  for (let i = 0; i < provinces.length; i += 1) {
-    for (const poly of provinces[i].rawPolygons) {
+  const occ = new Map();
+  for (let i = 0; i < provRings.length; i += 1) {
+    for (const poly of provRings[i]) {
       for (const ring of poly) {
-        for (const pt of ring) {
+        for (const pt of ring.raw) {
           const k = vKey(pt);
           let s = vertProvs.get(k);
           if (!s) {
@@ -806,83 +831,57 @@ function buildBlockLayout(provinces, proj) {
             vertProvs.set(k, s);
           }
           s.add(i);
+          occ.set(k, (occ.get(k) || 0) + 1);
         }
       }
     }
   }
-  const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
-  const ptStr = (p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`;
-  /** 闭合 arc 的旋转 / 方向对齐：返回 segPts 每个顶点在 arcPts 中的下标（按 seg 方向）。 */
-  const alignClosed = (arcPts, segPts) => {
-    const m = arcPts.length - 1;
-    const eq = (p, q) => p[0] === q[0] && p[1] === q[1];
-    for (let off = 0; off < m; off += 1) {
-      for (const dir of [1, -1]) {
-        let ok = true;
-        for (let t = 0; t < segPts.length; t += 1) {
-          let idx = off + dir * t;
-          idx = ((idx % m) + m) % m;
-          if (!eq(arcPts[idx], segPts[t])) {
-            ok = false;
-            break;
+
+  // ② 切点：本地规则 + **全局化**
+  //    本地规则：occ(v) ≥ 3，或 |S(v)| ≥ 2 且相邻顶点的省集合与 S(v) 不同。
+  //    全局化：任一环判为切点的顶点，在**所有**包含它的环里都切 —— 这是「共享省界两侧
+  //    切点一致」的关键。逐环本地判定会让同一条省界在两省里被切成不同的段，arc key
+  //    因此失配，两侧各自生成单省 arc 并各自 DP → 省界开缝（#751 QA 复验的 P1 缺陷）。
+  const cutKeys = new Set();
+  for (let i = 0; i < provRings.length; i += 1) {
+    for (const poly of provRings[i]) {
+      for (const ring of poly) {
+        const n = ring.raw.length;
+        if (n === 0) continue;
+        const sets = ring.raw.map((pt) => vertProvs.get(vKey(pt)));
+        for (let k = 0; k < n; k += 1) {
+          const key = vKey(ring.raw[k]);
+          if ((occ.get(key) || 0) >= 3) {
+            cutKeys.add(key);
+            continue;
           }
-        }
-        if (ok) {
-          const out = [];
-          for (let t = 0; t < segPts.length; t += 1) {
-            let idx = off + dir * t;
-            idx = ((idx % m) + m) % m;
-            out.push(idx);
-          }
-          return out;
+          const s = sets[k];
+          if (s.size < 2) continue;
+          const prev = sets[(k - 1 + n) % n];
+          const next = sets[(k + 1) % n];
+          if (!sameSet(s, prev) || !sameSet(s, next)) cutKeys.add(key);
         }
       }
     }
-    return null;
-  };
+  }
 
-  // ② 每环按「切点」切 arc：
-  //    切点 = 顶点 v 满足 |S(v)| ≥ 3（≥3 省交汇点），或 |S(v)| = 2 且相邻顶点存在 |S| = 1
-  //    （共享边界在海岸终止——不切的话两侧省会各自带上自己的海岸顶点，arc 逐字失配）。
-  //    arc = 相邻两切点之间的顶点序列（含两端）；共享它的省拿到**同一组顶点**。
-  const arcs = new Map(); // arcKey → { points, provs: Set, simplified, origToNew }
-  const provArcs = []; // provArcs[i][polyIdx][ringIdx] = [{ arcKey, origIdx }]
-  for (let i = 0; i < provinces.length; i += 1) {
-    const polyArcs = [];
-    for (let pi = 0; pi < provinces[i].rawPolygons.length; pi += 1) {
-      const rawPoly = provinces[i].rawPolygons[pi];
-      const projPoly = provinces[i].polygons[pi];
-      const ringArcs = [];
-      for (let ri = 0; ri < rawPoly.length; ri += 1) {
-        const rawRing = rawPoly[ri];
-        const projRing = projPoly[ri];
-        let n = rawRing.length;
-        if (n > 1 && vKey(rawRing[0]) === vKey(rawRing[n - 1])) n -= 1; // 去闭合重复尾点
-        const sets = [];
-        for (let k = 0; k < n; k += 1) sets.push(vertProvs.get(vKey(rawRing[k])));
+  // ③ 按切点把每个环切成段（段 = 相邻两切点之间的顶点序列，含两端）
+  const ringSegs = provRings.map((polys) => polys.map((rings) => rings.map(() => [])));
+  const allSegs = [];
+  for (let i = 0; i < provRings.length; i += 1) {
+    for (let pi = 0; pi < provRings[i].length; pi += 1) {
+      for (let ri = 0; ri < provRings[i][pi].length; ri += 1) {
+        const ring = provRings[i][pi][ri];
+        const n = ring.raw.length;
+        if (n === 0) continue;
         const cuts = [];
-        for (let k = 0; k < n; k += 1) {
-          const s = sets[k];
-          if (s.size >= 3) {
-            cuts.push(k);
-            continue;
-          }
-          if (s.size === 2) {
-            const prev = sets[(k - 1 + n) % n];
-            const next = sets[(k + 1) % n];
-            if (prev.size === 1 || next.size === 1) cuts.push(k);
-            else if ((prev.size === 2 && !sameSet(s, prev)) || (next.size === 2 && !sameSet(s, next))) cuts.push(k);
-          }
-        }
-        const segs = [];
-        if (cuts.length === 0) {
+        for (let k = 0; k < n; k += 1) if (cutKeys.has(vKey(ring.raw[k]))) cuts.push(k);
+        const lists = [];
+        if (cuts.length <= 1) {
+          const c0 = cuts.length === 1 ? cuts[0] : 0;
           const idxs = [];
-          for (let k = 0; k <= n; k += 1) idxs.push(k % n); // 整环一条闭合 arc
-          segs.push(idxs);
-        } else if (cuts.length === 1) {
-          const idxs = [];
-          for (let k = 0; k <= n; k += 1) idxs.push((cuts[0] + k) % n);
-          segs.push(idxs);
+          for (let k = 0; k <= n; k += 1) idxs.push((c0 + k) % n);
+          lists.push(idxs);
         } else {
           for (let s = 0; s < cuts.length; s += 1) {
             const a = cuts[s];
@@ -895,59 +894,234 @@ function buildBlockLayout(provinces, proj) {
               idxs.push(k);
               guard += 1;
             }
-            segs.push(idxs);
+            lists.push(idxs);
           }
         }
-        const segRefs = [];
-        for (const idxs of segs) {
-          const pts = idxs.map((k) => projRing[k]);
-          const a = vKey(rawRing[idxs[0]]);
-          const b = vKey(rawRing[idxs[idxs.length - 1]]);
-          let ak;
-          let canon;
-          if (a === b) {
-            // 闭合 arc：key 必须旋转无关 + 方向无关
-            const body = pts.slice(0, -1);
-            const m = body.length;
-            let best = null;
-            for (let off = 0; off < m; off += 1) {
-              const rot = body.slice(off).concat(body.slice(0, off));
-              const f = rot.map(ptStr).join(';');
-              const r = rot.slice().reverse().map(ptStr).join(';');
-              const kk = f <= r ? f : r;
-              if (best === null || kk < best) best = kk;
-            }
-            ak = `C|${best}`;
-            canon = pts;
-          } else {
-            const forward = a <= b; // 方向规范化，保证共享 arc 的 key 唯一
-            canon = forward ? pts : pts.slice().reverse();
-            ak = `${forward ? a : b}|${canon.slice(1, -1).map(ptStr).join(';')}|${forward ? b : a}`;
-          }
-          if (!arcs.has(ak)) arcs.set(ak, { points: canon, provs: new Set(), anchors: new Set() });
-          const arc = arcs.get(ak);
-          arc.provs.add(i);
-          let origIdx;
-          if (a === b) {
-            origIdx = alignClosed(arc.points, pts);
-            if (!origIdx) throw new Error(`闭合 arc 对齐失败：${provinces[i].name}`);
-          } else {
-            origIdx = pts.map((_, t) => (canon === pts ? t : pts.length - 1 - t));
-          }
-          segRefs.push({ arcKey: ak, origIdx });
+        for (const idxs of lists) {
+          const rawKeys = idxs.map((k) => vKey(ring.raw[k]));
+          const pts = idxs.map((k) => ring.proj[k]);
+          // cover：整段**所有**顶点都与该外省共享 → 这一段确实落在该省界上
+          const any = new Set();
+          for (const k of rawKeys) for (const p of vertProvs.get(k)) if (p !== i) any.add(p);
+          const cover = [...any].filter((c) => rawKeys.every((k) => vertProvs.get(k).has(c)));
+          const seg = { i, pi, ri, rawKeys, pts, cover, arcKey: null, origIdx: null };
+          ringSegs[i][pi][ri].push(seg);
+          allSegs.push(seg);
         }
-        ringArcs.push(segRefs);
       }
-      polyArcs.push(ringArcs);
     }
-    provArcs.push(polyArcs);
   }
 
-  // ③ 每条 arc 只 DP 一次（保留原始下标映射，回填时两侧省拿到同一组简化顶点）
+  // ④ 共享省界配对 → 规范 arc
+  //    旧实现拿「端点 + 中间顶点串逐字相同」当 arc key。源数据里同一条省界在两省的
+  //    中间顶点采样常常不同（一侧 4 个点、另一侧 2 个点），key 因此失配 → 两侧各自
+  //    生成单省 arc → 各自 DP / 各自加锚点 / 各自量化 → 省界开缝（#751 QA 复验 P1）。
+  //    新实现：同端点对的段按「cover 互指 + 几何偏离最小」贪心配对，配对后只建**一条**
+  //    规范 arc（取顶点数较多的那段作参考），两侧省都拿到**同一组顶点**（方向相反）。
+  //    之后 DP / 锚点 / 容差减半 / 量化全部只作用于共享 arc，两侧永远逐点一致。
+  const projectOnSeg = (p, a, b) => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return { d: Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy)), t };
+  };
+  const distToPolyline = (p, line) => {
+    let best = Infinity;
+    for (let u = 0; u + 1 < line.length; u += 1) {
+      const d = projectOnSeg(p, line[u], line[u + 1]).d;
+      if (d < best) best = d;
+    }
+    return best;
+  };
+  const polylineDev = (A, B) => {
+    let m = 0;
+    for (const p of A) m = Math.max(m, distToPolyline(p, B));
+    for (const p of B) m = Math.max(m, distToPolyline(p, A));
+    return m;
+  };
+  const sameKeySet = (A, B) => {
+    if (A.rawKeys.length !== B.rawKeys.length) return false;
+    const s = new Set(A.rawKeys);
+    return B.rawKeys.every((k) => s.has(k));
+  };
+  const segDev = (A, B) => (sameKeySet(A, B) ? 0 : polylineDev(A.pts, B.pts));
+  const ptDist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+
+  // 开放段按**无序端点对**分组；闭合段（首尾同 key）统一进一个桶（起点可能不同）。
+  const openGroups = new Map();
+  const closedBucket = [];
+  for (const s of allSegs) {
+    const a = s.rawKeys[0];
+    const b = s.rawKeys[s.rawKeys.length - 1];
+    if (a === b) {
+      closedBucket.push(s);
+      continue;
+    }
+    const gk = a <= b ? `${a}~${b}` : `${b}~${a}`;
+    if (!openGroups.has(gk)) openGroups.set(gk, []);
+    openGroups.get(gk).push(s);
+  }
+
+  const pairs = [];
+  const pairIn = (list) => {
+    const shared = list.filter((s) => s.cover.length > 0);
+    const cands = [];
+    for (let x = 0; x < shared.length; x += 1) {
+      for (let y = x + 1; y < shared.length; y += 1) {
+        const A = shared[x];
+        const B = shared[y];
+        if (A.i === B.i) continue;
+        if (!A.cover.includes(B.i) || !B.cover.includes(A.i)) continue;
+        const dev = segDev(A, B);
+        if (dev > MERGE_MAX_DEV_DEG) continue;
+        cands.push({ x, y, dev });
+      }
+    }
+    cands.sort((p, q) => p.dev - q.dev);
+    const used = new Set();
+    for (const c of cands) {
+      if (used.has(c.x) || used.has(c.y)) continue;
+      used.add(c.x);
+      used.add(c.y);
+      pairs.push([shared[c.x], shared[c.y]]);
+    }
+  };
+  for (const list of openGroups.values()) pairIn(list);
+  pairIn(closedBucket);
+
+  const arcs = new Map(); // arcKey → { points, provs: Set, anchors: Set, simplified, origToNew }
+  let arcSeq = 0;
+  /**
+   * 用 members 的并集建一条规范 arc：参考段 = 顶点数最多者，其余成员**独有**的顶点
+   * 按其在参考折线上的投影位置插入；随后所有成员都拿**整条 arc**（方向 / 旋转按各自
+   * 环的走向对齐），因此两侧省的边界顶点序列逐点一致。
+   */
+  const registerArc = (members) => {
+    const ref = members.reduce((m, s) => (s.rawKeys.length > m.rawKeys.length ? s : m), members[0]);
+    const closed = ref.rawKeys[0] === ref.rawKeys[ref.rawKeys.length - 1];
+    const refLen = closed ? ref.rawKeys.length - 1 : ref.rawKeys.length;
+    const items = [];
+    const seen = new Set();
+    for (let t = 0; t < refLen; t += 1) {
+      seen.add(ref.rawKeys[t]);
+      items.push({ key: ref.rawKeys[t], pos: t, pt: ref.pts[t] });
+    }
+    for (const s of members) {
+      if (s === ref) continue;
+      const sClosed = s.rawKeys[0] === s.rawKeys[s.rawKeys.length - 1];
+      const sLen = sClosed ? s.rawKeys.length - 1 : s.rawKeys.length;
+      for (let t = 0; t < sLen; t += 1) {
+        const k = s.rawKeys[t];
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const p = s.pts[t];
+        let best = Infinity;
+        let bestPos = 0;
+        for (let u = 0; u + 1 < ref.pts.length; u += 1) {
+          const r = projectOnSeg(p, ref.pts[u], ref.pts[u + 1]);
+          if (r.d < best) {
+            best = r.d;
+            bestPos = u + r.t;
+          }
+        }
+        items.push({ key: k, pos: bestPos, pt: p });
+      }
+    }
+    items.sort((x, y) => x.pos - y.pos);
+    const points = items.map((it) => it.pt);
+    if (closed) points.push(points[0]); // 闭合 arc 补回尾点（与首点严格相等）
+    const n = points.length;
+    const L = closed ? n - 1 : n;
+    const keyIdx = new Map();
+    for (let t = 0; t < L; t += 1) if (!keyIdx.has(items[t].key)) keyIdx.set(items[t].key, t);
+
+    const ak = `A${arcSeq++}`;
+    const arc = { points, provs: new Set(), anchors: new Set(), simplified: null, origToNew: null, closed };
+    arcs.set(ak, arc);
+
+    for (const s of members) {
+      arc.provs.add(s.i);
+      s.arcKey = ak;
+      if (s === ref) {
+        s.origIdx = Array.from({ length: n }, (_, t) => t);
+        continue;
+      }
+      // 起点：段首顶点在规范 arc 中的下标（开放段必命中端点；闭合段取最近点）
+      let startIdx = keyIdx.get(s.rawKeys[0]);
+      if (startIdx === undefined) {
+        let bd = Infinity;
+        startIdx = 0;
+        for (let t = 0; t < L; t += 1) {
+          const d = ptDist(s.pts[0], points[t]);
+          if (d < bd) {
+            bd = d;
+            startIdx = t;
+          }
+        }
+      }
+      let dir;
+      if (!closed) {
+        dir = startIdx === 0 ? 1 : -1;
+      } else {
+        // 闭合段：用「最近点下标单调性」判正反
+        const sLen = s.rawKeys.length - 1;
+        const circ = (x, y) => {
+          const d = Math.abs(x - y) % L;
+          return Math.min(d, L - d);
+        };
+        let sf = 0;
+        let sb = 0;
+        for (let t = 0; t < sLen; t += 1) {
+          let bd = Infinity;
+          let bi = 0;
+          for (let u = 0; u < L; u += 1) {
+            const d = ptDist(s.pts[t], points[u]);
+            if (d < bd) {
+              bd = d;
+              bi = u;
+            }
+          }
+          sf += circ(bi, (startIdx + t) % L);
+          sb += circ(bi, (((startIdx - t) % L) + L) % L);
+        }
+        dir = sf <= sb ? 1 : -1;
+      }
+      const origIdx = [];
+      for (let t = 0; t < n; t += 1) {
+        if (!closed) origIdx.push(dir === 1 ? t : n - 1 - t);
+        else origIdx.push((((startIdx + dir * t) % L) + L) % L);
+      }
+      s.origIdx = origIdx;
+    }
+    return ak;
+  };
+
+  for (const [A, B] of pairs) registerArc([A, B]);
+  const brokenSegs = []; // 未配对但 cover≠∅ 的共享段（诊断用；理想为 0）
+  for (const s of allSegs) {
+    if (s.arcKey) continue;
+    registerArc([s]);
+    if (s.cover.length > 0) brokenSegs.push(s);
+  }
+
+  // provArcs[i][polyIdx][ringIdx] = [{ arcKey, origIdx }]
+  const provArcs = ringSegs.map((polys) =>
+    polys.map((rings) => rings.map((segs) => segs.map((s) => ({ arcKey: s.arcKey, origIdx: s.origIdx }))))
+  );
+
+  // ⑤ 每条 arc 只 DP 一次（保留原始下标映射，回填时两侧省拿到同一组简化顶点）
   //    支持「锚点」（arc.anchors）：被锚住的原始顶点在 DP 中强制保留，用于在重叠处
   //    局部恢复原始形状而不必把整条 arc 的容差减半（否则顶点数与体积爆炸）。
   const simplifyArc = (arc, tol) => {
     const n = arc.points.length;
+    // 容差上限 = 本 arc 自身尺度（bbox 对角线）的 1/4：否则极小 arc（飞地 / 岛屿 / 洞的
+    // 边界）会被 DP 压成一条线段甚至一个点，整块几何被**静默删除**（量化后 <3 个不同点
+    // → 子路径丢弃）。arc 是共享的，两侧省同步受益，不因此开缝。
+    const abb = bboxOf(arc.points);
+    const span = Math.hypot(abb.maxX - abb.minX, abb.maxY - abb.minY);
+    const tolEff = Math.min(tol, span * 0.25);
     const stops = [0, n - 1];
     for (const a of arc.anchors) if (a > 0 && a < n - 1) stops.push(a);
     stops.sort((x, y) => x - y);
@@ -957,7 +1131,7 @@ function buildBlockLayout(provinces, proj) {
     for (let s = 0; s < uniq.length - 1; s += 1) {
       const a = uniq[s];
       const b = uniq[s + 1];
-      const sub = douglasPeuckerIdx(arc.points.slice(a, b + 1), tol);
+      const sub = douglasPeuckerIdx(arc.points.slice(a, b + 1), tolEff);
       for (let t = 0; t < sub.length - 1; t += 1) kept.push(sub[t] + a);
     }
     kept.push(uniq[uniq.length - 1]);
@@ -969,7 +1143,7 @@ function buildBlockLayout(provinces, proj) {
   };
   for (const arc of arcs.values()) simplifyArc(arc, DP_TOLERANCE_DEG);
 
-  // ④ 回填重建各省环（共享 arc 两侧拿到同一顶点序列 → 不开缝、不重叠）
+  // ⑥ 回填重建各省环（共享 arc 两侧拿到同一顶点序列 → 不开缝、不重叠）
   const rebuild = () => {
     const out = [];
     for (let i = 0; i < provinces.length; i += 1) {
@@ -1007,7 +1181,7 @@ function buildBlockLayout(provinces, proj) {
     return out;
   };
 
-  // ⑤ 收敛循环：极小省钳制 + 简化越界修复
+  // ⑦ 收敛循环：极小省钳制 + 简化越界修复
   //    · 钳制：简化后最大环顶点数 < MIN_VERTICES 或面积 < 原始 × MIN_AREA_RATIO
   //      → 该省参与的 arc **容差逐级减半**（共享邻省同步受益），末几轮退回原始顶点
   //    · 越界：简化后两省块出现面积重叠（DP 把某条 arc 推过了邻省边界）
@@ -1114,13 +1288,13 @@ function buildBlockLayout(provinces, proj) {
     }
   }
 
-  // ⑥ 标签：简化后最大环的 polylabel（保证落在简化后的块内）
+  // ⑧ 标签：简化后最大环的 polylabel（保证落在简化后的块内）
   const blockLabel = new Map();
   for (let i = 0; i < provinces.length; i += 1) {
     blockLabel.set(i, polylabel(largestPolyOf(blockPolys[i])));
   }
 
-  // ⑦ 放大块：该省简化形状等比放大至最长边 ENLARGED_BLOCK_SIZE_DEG，落在海域空白处
+  // ⑨ 放大块：该省简化形状等比放大至最长边 ENLARGED_BLOCK_SIZE_DEG，落在海域空白处
   const blockBbox = blockPolys.map(bboxOfPolys);
   const enlargedPolyOf = (polys, cx, cy, targetDeg) => {
     const ring = largestPolyOf(polys)[0];
@@ -1196,7 +1370,7 @@ function buildBlockLayout(provinces, proj) {
     });
   }
 
-  // ⑧ 共享省对（配色共边关系用）
+  // ⑩ 共享省对（配色共边关系用）
   //    · sharedPairs：共享**边**（同一条 arc）的省对 —— 块状图上真正共边
   //    · vertexPairs：共享**顶点**的省对（含仅在一点相接），与调研口径（70 对）交叉校验
   const sharedPairs = [];
@@ -1219,6 +1393,7 @@ function buildBlockLayout(provinces, proj) {
   return {
     arcs,
     provArcs,
+    brokenSegs,
     blockPolys,
     blockLabel,
     blockBbox,
@@ -1478,6 +1653,455 @@ function countQuantizedOverlaps(ringsByProv, provinces) {
   return { overlaps, maxDepth, detail, eps };
 }
 
+/**
+ * 开缝检测 ①：共享边界链**逐顶点**比对（#751 QA 复验的 P1 缺陷形态）。
+ *
+ * 链的定义：省 i 的环上，**相邻两个与省 j 共享的顶点之间的完整路径**（含两端）。
+ * 中间顶点**不要求**属于 j —— 这正是关键：若要求整条链的顶点都属于对方，
+ * 「端点相同但中间顶点不同」的开缝链会被切成碎片（中间顶点是单侧 DP 出来的），
+ * 检测器直接空转（旧数据上实测 mismatchCount = 0）。
+ *
+ * 两侧同端点的链必须**逐顶点完全一致**（方向相反）。端点相同但中间不同 =
+ * 两侧各自简化 = 省界开缝。既有断言（同向共享边 = 0 / 三省共边 = 0 / 侵入深度 ≤ eps）
+ * 都拦不住这种缺陷：两端点相同时既不产生同向边，也不产生侵入。
+ *
+ * 三类**不算开缝**的情形不参与比对（仅计数）：
+ *   · impure    ：链的中间顶点属于 i / j 以外的第三个省 —— 两省只在两端点接触，
+ *                 中间那段是各自的边界（如河北/天津被北京隔开），不是共享省界；
+ *   · degenerate：链内顶点重复 —— 省界在该处自触（零面积尖刺 / 内联气泡），
+ *                 量化后两个不同源顶点可能并成同一个整数点；
+ *   · wholeRing ：整条环的顶点全部属于对方（微飞地 / 微洞）。两个省各自的微环
+ *                 顶点集常常只是部分重合，不是同一条省界；只有顶点集完全相同的才比对。
+ *
+ * 端点相同但中间顶点不同的链（候选开缝）还要过**偏差覆盖校验**：
+ * 源数据里存在「微气泡」——省 i 的主环在该处绕一个零面积尖刺（A→M→B），
+ * 同时省 i 另有一个 3 顶点微环正好是三角形 ABM，把偏差填平；省 j 则直接走弦 AB。
+ * 此时两侧链确实「端点相同、中间不同」，但**没有任何像素露底**。
+ * 因此用 deviationHolePixels 在偏差闭环内以 1/4 量化单位做局部栅格裁决：
+ * 偏差区域内存在未被任何省覆盖的像素 → 真实开缝（mismatchCount）；否则记为 compensated。
+ *
+ * 返回：
+ *   chains / matched / unpaired / impure / degenerate / wholeRing / compensated
+ *   mismatchCount = 端点相同、中间不同、**且偏差区域露底** —— 真实开缝，**必须为 0**
+ */
+const keysToPts = (keys) => keys.map((k) => k.split(',').map(Number));
+
+/**
+ * 偏差覆盖校验：链 A / B 端点相同但中间顶点不同。
+ * 构造偏差闭环 D = A ⊕ reverse(B)，在其 bbox 内以 res（默认 1/4 量化单位）做局部栅格：
+ *   · covered = 任一省多边形（evenodd 跨该省全部环）覆盖的像素
+ *   · insideD = 偏差闭环 evenodd 填充的像素
+ * 返回 insideD 中未被 covered 的像素数（跳过中心落在 D 边界上的像素）；> 0 ⇒ 偏差区域存在真实空洞 = 开缝。
+ */
+function deviationHolePixels(chainA, chainB, ringsByProv, res = 0.25) {
+  const A = keysToPts(chainA);
+  const B = keysToPts(chainB).reverse();
+  const loop = A.concat(B.slice(1, Math.max(1, B.length - 1)));
+  if (loop.length < 3) return 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of loop) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const pad = 2;
+  minX -= pad;
+  minY -= pad;
+  maxX += pad;
+  maxY += pad;
+  const MAXDIM = 4096;
+  const eff = Math.max(res, (maxX - minX) / MAXDIM, (maxY - minY) / MAXDIM);
+  const W = Math.max(1, Math.ceil((maxX - minX) / eff));
+  const H = Math.max(1, Math.ceil((maxY - minY) / eff));
+
+  const scanFill = (ring, target) => {
+    const n = ring.length;
+    for (let py = 0; py < H; py += 1) {
+      const y = minY + (py + 0.5) * eff;
+      const xs = [];
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const [x1, y1] = ring[i];
+        const [x2, y2] = ring[j];
+        if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+          xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+        }
+      }
+      if (xs.length < 2) continue;
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const from = Math.max(0, Math.ceil((xs[k] - minX) / eff - 0.5));
+        const to = Math.min(W - 1, Math.floor((xs[k + 1] - minX) / eff - 0.5));
+        for (let px = from; px <= to; px += 1) target[py * W + px] ^= 1;
+      }
+    }
+  };
+
+  const covered = new Uint8Array(W * H);
+  const mask = new Uint8Array(W * H);
+  for (const rings of ringsByProv) {
+    for (const ring of rings) scanFill(ring, mask);
+    for (let t = 0; t < mask.length; t += 1) {
+      if (mask[t]) {
+        covered[t] = 1;
+        mask[t] = 0;
+      }
+    }
+  }
+  const insideD = new Uint8Array(W * H);
+  scanFill(loop, insideD);
+  // 像素中心恰好落在偏差闭环边上的像素必须跳过：那条边同时也是省界本身，
+  // 扫描线填充的舍入方向在「偏差闭环」与「省覆盖」两侧可能不一致，会产生
+  // 边界假象（实测：山东/河南 微三角 4 个像素中心全部落在 A→M 边上）。
+  const distToLoop = (px, py) => {
+    let best = Infinity;
+    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+      const d = pointToSegDist(px, py, loop[j][0], loop[j][1], loop[i][0], loop[i][1]);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+  let holes = 0;
+  for (let t = 0; t < insideD.length; t += 1) {
+    if (!insideD[t] || covered[t]) continue;
+    const px = t % W;
+    const py = (t - px) / W;
+    if (distToLoop(minX + (px + 0.5) * eff, minY + (py + 0.5) * eff) < eff) continue;
+    holes += 1;
+  }
+  return holes;
+}
+
+function findSeamChainMismatches(ringsByProv, provinces) {
+  const key = (p) => `${p[0]},${p[1]}`;
+  const vertSets = ringsByProv.map((rings) => {
+    const s = new Set();
+    for (const ring of rings) for (const p of ring) s.add(key(p));
+    return s;
+  });
+  // 顶点 → 所属省集合（判断链的中间顶点是否牵涉第三个省）
+  const vertProvs = new Map();
+  for (let i = 0; i < ringsByProv.length; i += 1) {
+    for (const ring of ringsByProv[i]) {
+      for (const p of ring) {
+        const k = key(p);
+        let s = vertProvs.get(k);
+        if (!s) {
+          s = new Set();
+          vertProvs.set(k, s);
+        }
+        s.add(i);
+      }
+    }
+  }
+  /** 取省 i 的所有环上「相邻两个与省 j 共享的顶点之间的完整路径」 */
+  const chainsOf = (i, j) => {
+    const other = vertSets[j];
+    const out = [];
+    for (const ring of ringsByProv[i]) {
+      const n = ring.length;
+      if (n < 2) continue;
+      const mark = ring.map((p) => other.has(key(p)));
+      if (mark.every(Boolean)) {
+        out.push({ keys: ring.map(key), closed: true });
+        continue;
+      }
+      const start = mark.indexOf(false);
+      const anchors = [];
+      for (let t = 1; t <= n; t += 1) {
+        const k = (start + t) % n;
+        if (mark[k]) anchors.push(k);
+      }
+      if (anchors.length < 2) continue;
+      for (let u = 0; u < anchors.length; u += 1) {
+        const a = anchors[u];
+        const b = anchors[(u + 1) % anchors.length];
+        const keys = [];
+        let k = a;
+        let guard = 0;
+        do {
+          keys.push(key(ring[k]));
+          if (k === b) break;
+          k = (k + 1) % n;
+          guard += 1;
+        } while (guard <= n);
+        // 中间顶点牵涉第三个省 → 不是 i/j 共享省界
+        let impure = false;
+        for (let t = 1; t + 1 < keys.length; t += 1) {
+          const s = vertProvs.get(keys[t]);
+          for (const p of s) {
+            if (p !== i && p !== j) {
+              impure = true;
+              break;
+            }
+          }
+          if (impure) break;
+        }
+        out.push({ keys, closed: false, impure });
+      }
+    }
+    return out;
+  };
+  const sameSeq = (a, b) =>
+    a.length === b.length &&
+    (a.every((k, t) => k === b[t]) || a.every((k, t) => k === b[b.length - 1 - t]));
+  const sameCyclic = (a, b) => {
+    if (a.length !== b.length) return false;
+    const m = a.length;
+    for (let off = 0; off < m; off += 1) {
+      let fwd = true;
+      let rev = true;
+      for (let t = 0; t < m; t += 1) {
+        if (a[t] !== b[(off + t) % m]) fwd = false;
+        if (a[t] !== b[(((off - t) % m) + m) % m]) rev = false;
+      }
+      if (fwd || rev) return true;
+    }
+    return false;
+  };
+  const hasDup = (keys) => new Set(keys).size !== keys.length;
+  const sameKeySet = (a, b) =>
+    a.length === b.length && new Set(a).size === new Set(b).size && a.every((k) => b.includes(k));
+
+  let chains = 0;
+  let matched = 0;
+  let unpaired = 0;
+  let impure = 0;
+  let degenerate = 0;
+  let wholeRing = 0;
+  let compensated = 0;
+  let mismatchCount = 0;
+  const mismatches = [];
+  const compensatedSamples = [];
+  for (let i = 0; i < ringsByProv.length; i += 1) {
+    for (let j = i + 1; j < ringsByProv.length; j += 1) {
+      const A = chainsOf(i, j);
+      if (A.length === 0) continue;
+      const B = chainsOf(j, i);
+      for (const a of A) {
+        chains += 1;
+        let cand = null;
+        if (a.closed) {
+          const cands = B.filter((b) => b.closed && sameKeySet(a.keys, b.keys));
+          if (cands.length === 0) {
+            wholeRing += 1;
+            continue;
+          }
+          if (cands.some((b) => sameCyclic(a.keys, b.keys))) {
+            matched += 1;
+            continue;
+          }
+          cand = cands[0];
+        } else {
+          if (a.impure) {
+            impure += 1;
+            continue;
+          }
+          if (hasDup(a.keys)) {
+            degenerate += 1;
+            continue;
+          }
+          const a0 = a.keys[0];
+          const a1 = a.keys[a.keys.length - 1];
+          const cands = B.filter((b) => {
+            if (b.closed || b.impure || hasDup(b.keys)) return false;
+            const b0 = b.keys[0];
+            const b1 = b.keys[b.keys.length - 1];
+            return (b0 === a0 && b1 === a1) || (b0 === a1 && b1 === a0);
+          });
+          if (cands.length === 0) {
+            unpaired += 1;
+            continue;
+          }
+          if (cands.some((b) => sameSeq(a.keys, b.keys))) {
+            matched += 1;
+            continue;
+          }
+          cand = cands[0];
+        }
+        // 端点相同但中间顶点不同 → 偏差覆盖校验裁决（见函数头注释）
+        const holePx = deviationHolePixels(a.keys, cand.keys, ringsByProv);
+        const rec = {
+          a: provinces?.[i]?.adcode ?? i,
+          b: provinces?.[j]?.adcode ?? j,
+          nameA: provinces?.[i]?.name,
+          nameB: provinces?.[j]?.name,
+          lenA: a.keys.length,
+          lenB: cand.keys.length,
+          seqA: a.keys,
+          seqB: cand.keys,
+          holePixels: holePx
+        };
+        if (holePx > 0) {
+          mismatchCount += 1;
+          if (mismatches.length < 20) mismatches.push(rec);
+        } else {
+          compensated += 1;
+          if (compensatedSamples.length < 20) compensatedSamples.push(rec);
+        }
+      }
+    }
+  }
+  return {
+    chains,
+    matched,
+    unpaired,
+    impure,
+    degenerate,
+    wholeRing,
+    compensated,
+    mismatchCount,
+    mismatches,
+    compensatedSamples
+  };
+}
+
+/**
+ * 开缝检测 ②：并集栅格 + 外部洪泛 + PIP 双向交叉校验（QA 独立复验的同款方法）。
+ *
+ * · 栅格**必须留 PAD**（默认 20 量化单位）：否则陆地同时触左右边界时，外部会被切成两块，
+ *   洪泛从四条边界出发仍会把中间那块的空洞误报成「封闭空洞」。
+ * · evenodd 扫描线填充（像素取中心 x+0.5, y+0.5），多环 / 洞按 evenodd 合并。
+ * · 从四条边界 BFS 洪泛未覆盖像素 = 外部；未覆盖且外部不可达 = **封闭空洞**。
+ * · PIP 交叉校验：空洞像素中心不得落在任何省多边形内（evenodd 跨该省全部环）；若落入
+ *   说明栅格填充漏判，该空洞是测量假象而非真实开缝。
+ */
+function countClosedHoles(ringsByProv, provinces, pad = 20) {
+  const all = [];
+  for (let i = 0; i < ringsByProv.length; i += 1) {
+    for (const ring of ringsByProv[i]) all.push({ i, ring });
+  }
+  const bb = bboxOf(all.flatMap((r) => r.ring));
+  const minX = Math.floor(bb.minX) - pad;
+  const minY = Math.floor(bb.minY) - pad;
+  const W = Math.ceil(bb.maxX) - minX + pad;
+  const H = Math.ceil(bb.maxY) - minY + pad;
+
+  // evenodd 扫描线填充
+  const covered = new Uint8Array(W * H);
+  for (const { ring } of all) {
+    const n = ring.length;
+    for (let py = 0; py < H; py += 1) {
+      const y = minY + py + 0.5;
+      const xs = [];
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const [x1, y1] = ring[i];
+        const [x2, y2] = ring[j];
+        if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+          xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+        }
+      }
+      if (xs.length < 2) continue;
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const from = Math.max(0, Math.ceil(xs[k] - minX - 0.5));
+        const to = Math.min(W - 1, Math.floor(xs[k + 1] - minX - 0.5));
+        for (let px = from; px <= to; px += 1) covered[py * W + px] = 1;
+      }
+    }
+  }
+
+  // 外部洪泛：从四条边界出发，只走未覆盖像素
+  const outside = new Uint8Array(W * H);
+  const queue = new Int32Array(W * H);
+  let qh = 0;
+  let qt = 0;
+  const push = (idx) => {
+    if (outside[idx] || covered[idx]) return;
+    outside[idx] = 1;
+    queue[qt++] = idx;
+  };
+  for (let x = 0; x < W; x += 1) {
+    push(x);
+    push((H - 1) * W + x);
+  }
+  for (let y = 0; y < H; y += 1) {
+    push(y * W);
+    push(y * W + W - 1);
+  }
+  while (qh < qt) {
+    const idx = queue[qh++];
+    const x = idx % W;
+    if (x > 0) push(idx - 1);
+    if (x < W - 1) push(idx + 1);
+    if (idx >= W) push(idx - W);
+    if (idx < (H - 1) * W) push(idx + W);
+  }
+
+  // 封闭空洞 = 未覆盖且外部不可达；按连通域统计
+  const seen = new Uint8Array(W * H);
+  let holePixels = 0;
+  const comps = [];
+  for (let start = 0; start < covered.length; start += 1) {
+    if (covered[start] || outside[start] || seen[start]) continue;
+    let h2 = 0;
+    let t2 = 0;
+    queue[t2++] = start;
+    seen[start] = 1;
+    let minPx = W;
+    let maxPx = 0;
+    let minPy = H;
+    let maxPy = 0;
+    const samples = [];
+    while (h2 < t2) {
+      const idx = queue[h2++];
+      holePixels += 1;
+      const x = idx % W;
+      const y = (idx - x) / W;
+      if (x < minPx) minPx = x;
+      if (x > maxPx) maxPx = x;
+      if (y < minPy) minPy = y;
+      if (y > maxPy) maxPy = y;
+      if (samples.length < 4) samples.push([minX + x + 0.5, minY + y + 0.5]);
+      const tryPush = (nIdx) => {
+        if (covered[nIdx] || outside[nIdx] || seen[nIdx]) return;
+        seen[nIdx] = 1;
+        queue[t2++] = nIdx;
+      };
+      if (x > 0) tryPush(idx - 1);
+      if (x < W - 1) tryPush(idx + 1);
+      if (idx >= W) tryPush(idx - W);
+      if (idx < (H - 1) * W) tryPush(idx + W);
+    }
+    comps.push({
+      pixels: t2,
+      bbox: [minPx + minX, minPy + minY, maxPx + minX, maxPy + minY],
+      samples
+    });
+  }
+  comps.sort((a, b) => b.pixels - a.pixels);
+
+  // PIP 交叉校验：空洞像素中心不得落在任何省多边形内
+  let pipConflicts = 0;
+  const pipDetail = [];
+  for (const c of comps.slice(0, 200)) {
+    for (const [px, py] of c.samples) {
+      for (let i = 0; i < ringsByProv.length; i += 1) {
+        if (!pointToRingsDist(px, py, ringsByProv[i]).inside) continue;
+        pipConflicts += 1;
+        if (pipDetail.length < 10) {
+          pipDetail.push({ x: px, y: py, adcode: provinces?.[i]?.adcode ?? i, name: provinces?.[i]?.name });
+        }
+        break;
+      }
+    }
+  }
+
+  return {
+    pad,
+    width: W,
+    height: H,
+    holePixels,
+    components: comps.length,
+    topComponents: comps.slice(0, 10).map((c) => ({ pixels: c.pixels, bbox: c.bbox })),
+    pipConflicts,
+    pipDetail
+  };
+}
+
 /** odd-r 六角 6 邻接（与 tileCenter 的行相位一致：奇数行右移半格）。 */
 function hexNeighbors(r, c) {
   const odd = r % 2 === 1;
@@ -1647,10 +2271,12 @@ function emitBlockModule(provinces, block, stats) {
   const rows = [];
   const pts = [];
   const empties = [];
+  const emittedVerts = [];
   let droppedRings = 0;
   for (let i = 0; i < provinces.length; i += 1) {
     const p = provinces[i];
     const polys = block.blockPolys[i];
+    let v = 0;
     for (const poly of polys) {
       for (const ring of poly) {
         const r = cleanRing(ring);
@@ -1659,8 +2285,10 @@ function emitBlockModule(provinces, block, stats) {
           continue;
         }
         for (const pt of r) pts.push(pt);
+        v += r.length;
       }
     }
+    emittedVerts.push(v);
     const lb = block.blockLabel.get(i);
     const d = polys.map(polyPath).join('');
     if (d === '') empties.push(p.adcode);
@@ -1683,6 +2311,13 @@ function emitBlockModule(provinces, block, stats) {
     rows.push(`  { ${parts.join(', ')} }`);
   }
   stats.emit = { droppedRings, empties };
+  // 头注释统计一律用**实际落盘（量化 + 清理后）**的顶点数，避免与实测值漂移。
+  stats.totalVertices = emittedVerts.reduce((s, n) => s + n, 0);
+  stats.minVerts = Math.min(...emittedVerts);
+  stats.maxVerts = Math.max(...emittedVerts);
+  provinces.forEach((_, i) => {
+    if (stats.perProvince?.[i]) stats.perProvince[i].verts = emittedVerts[i];
+  });
   const bb = bboxOf(pts);
   const head = [
     '// 门户分区页「C 块状拼接」布局常量（Issue #751 任务 #13）—— 运行时零数据依赖。',
@@ -1695,8 +2330,14 @@ function emitBlockModule(provinces, block, stats) {
     '//   （本模块被生成器 import，落盘必须用 --write；不要用 shell 重定向覆盖本文件。）',
     '//',
     '// 形态口径（真实省界拓扑保持简化，大小不一的直边块拼成中国轮廓）：',
-    '//   - 以共享顶点建 arc（junction = ≥3 省交汇点，或整环无 junction 时取环首），',
-    '//     **每条 arc 只做一次 Douglas-Peucker 简化（容差 0.2°）并回填给共享它的两个省**，',
+    '//   - 以共享顶点建 arc：切点 = 被 ≥3 个环共用的顶点，或相邻顶点的省集合发生变化的顶点；',
+    '//     **切点全局化**（任一环判为切点的顶点，在所有包含它的环里都切）。',
+    '//   - 同端点对的段按「cover 互指 + 几何偏离最小」配对成一条**规范 arc**（取顶点数较多',
+    '//     的那段作参考，其余独有顶点按投影位置并入），两侧省拿到**同一组顶点**（方向相反）。',
+    '//     源数据里同一条省界在两省的中间顶点采样常常不同，旧的「逐字相同」arc key 会失配，',
+    '//     两侧各自 DP → 省界开缝。',
+    '//   - **每条 arc 只做一次 Douglas-Peucker 简化**（容差 0.2°，且不超过 arc 自身尺度的 1/4，',
+    '//     防止飞地 / 岛屿 / 洞的边界被压成线段而静默删除），再回填给共享它的两个省；',
     '//     省界不开缝、不重叠（逐省独立 DP 会在 70 对省界上全部开缝）。',
     '//   - 极小省做最小面积/最少顶点钳制（不得塌缩成退化三角形）。',
     '//   - 九段线不参与；南海诸岛等极小环按面积阈值过滤（避免 bbox 向南拉远）。',
@@ -1721,7 +2362,7 @@ function emitBlockModule(provinces, block, stats) {
     '//   leader    仅 5 省：引线两端 { from: [x, y], to: [x, y] }（from=原位标注点，to=放大块中心）',
     '//',
     `// 本次产出统计：arc ${stats.arcs} 条（其中 2 省共享 ${stats.sharedArcs} 条 / ${stats.sharedPairs} 对省；` +
-      `顶点级共享 ${stats.sharedVertexPairs} 对），简化后总顶点 ${stats.totalVertices}，` +
+      `顶点级共享 ${stats.sharedVertexPairs} 对），落盘总顶点 ${stats.totalVertices}，` +
       `每省 ${stats.minVerts}–${stats.maxVerts} 顶点，极小省钳制 ${stats.clamp.length} 次，` +
       `重叠修复 ${stats.overlapRepairs.length} 次，放大块 ${stats.enlarged.length}，` +
       `量化后退化子路径丢弃 ${stats.emit.droppedRings} 条。`
@@ -1982,6 +2623,38 @@ function runSelfChecks(ctx) {
     add('⑨', '几何口径单一来源（模块函数与生成器所用函数逐字同源）', ok, {});
   }
 
+  // ⑩ 开缝检测 ①：共享边界链逐顶点一致（端点相同但中间顶点不同 = 0）
+  {
+    const r = findSeamChainMismatches(ctx.quantizedRings, provinces);
+    add('⑩', 'C 开缝检测①：共享边界链两侧逐顶点一致（端点相同但中间不同 = 0）', r.mismatchCount === 0, {
+      chains: r.chains,
+      matched: r.matched,
+      unpaired: r.unpaired,
+      impure: r.impure,
+      degenerate: r.degenerate,
+      wholeRing: r.wholeRing,
+      compensated: r.compensated,
+      compensatedSamples: r.compensatedSamples,
+      mismatchCount: r.mismatchCount,
+      mismatchSamples: r.mismatches
+    });
+  }
+
+  // ⑪ 开缝检测 ②：并集栅格 + 外部洪泛 + PIP 交叉校验，封闭空洞像素 = 0
+  {
+    const r = countClosedHoles(ctx.quantizedRings, provinces, 20);
+    add('⑪', 'C 开缝检测②：并集栅格 + 外部洪泛 + PIP 交叉校验，封闭空洞像素 = 0',
+      r.holePixels === 0 && r.pipConflicts === 0, {
+        pad: r.pad,
+        raster: `${r.width}×${r.height}`,
+        holePixels: r.holePixels,
+        components: r.components,
+        topComponents: r.topComponents,
+        pipConflicts: r.pipConflicts,
+        pipDetail: r.pipDetail
+      });
+  }
+
   return checks;
 }
 
@@ -2025,6 +2698,7 @@ function main() {
     sharedArcs: [...block.arcs.values()].filter((a) => a.provs.size === 2).length,
     sharedPairs: new Set(block.sharedPairs.map(([a, b]) => `${a}-${b}`)).size,
     sharedVertexPairs: new Set(block.vertexPairs.map(([a, b]) => `${a}-${b}`)).size,
+    unpairedSharedSegs: block.brokenSegs.length,
     refineIters: block.overlapLog.length,
     totalVertices: vertCounts.reduce((s, n) => s + n, 0),
     minVerts: Math.min(...vertCounts),
@@ -2069,7 +2743,7 @@ function main() {
   for (const f of hexStats.forced) log(`  · 强制格 ${f.adcode} @(${f.r},${f.c}) ← ${f.from ?? '海域空白'}`);
   for (const m of hexStats.islandMoves) log(`  · 岛屿外推 ${m.adcode} dr=${m.dr} dc=${m.dc}`);
   for (const e of hexStats.enlarged) log(`  · 放大块 ${e.name}(${e.adcode}) → ${e.zone} 格(${e.cell.r},${e.cell.c}) ×${e.scale} lon=${e.lon} lat=${e.lat} 引线 ${e.leaderLenDeg}°`);
-  log(`[C 块状] arc ${blockStats.arcs} 条（2 省共享 ${blockStats.sharedArcs} 条 / ${blockStats.sharedPairs} 对省；顶点级共享 ${blockStats.sharedVertexPairs} 对），顶点 ${blockStats.totalVertices}，每省 ${blockStats.minVerts}–${blockStats.maxVerts}，钳制 ${blockStats.clamp.length} 次，重叠修复 ${blockStats.overlapRepairs.length} 次`);
+  log(`[C 块状] arc ${blockStats.arcs} 条（2 省共享 ${blockStats.sharedArcs} 条 / ${blockStats.sharedPairs} 对省；顶点级共享 ${blockStats.sharedVertexPairs} 对），顶点 ${blockStats.totalVertices}，每省 ${blockStats.minVerts}–${blockStats.maxVerts}，钳制 ${blockStats.clamp.length} 次，重叠修复 ${blockStats.overlapRepairs.length} 次，未配对共享段 ${blockStats.unpairedSharedSegs} 条`);
   for (const c of blockStats.clamp) log(`  · 钳制 ${c.name}(${c.adcode}) 第 ${c.iter} 轮 verts=${c.verts} areaRatio=${c.areaRatio}`);
   for (const o of blockStats.overlapRepairs) log(`  · 重叠修复 ${o.a}/${o.b} 第 ${o.iter} 轮`);
   for (const e of blockStats.enlarged) log(`  · 放大块 ${e.name}(${e.adcode}) → ${e.zone} center=(${e.center[0]},${e.center[1]}) ${e.sizeDeg}° lon=${e.lon} lat=${e.lat} 引线 ${e.leaderLenDeg}°`);

@@ -3,6 +3,8 @@
 //   ① 34 省齐全、两形态 adcode 集合一致
 //   ② A：每省 ≥1 格、格两两无重叠、label ∈ 本省格、岛屿离岸、放大块不相交、相位单一
 //   ③ C：共享 arc 一致（无开缝：无同向共享边 / 共享省对 ≥ 51 / 两两侵入深度 ≤ 2 量化单位）
+//   ⑨ C：开缝检测① —— 共享边界链两侧逐顶点一致（端点相同但中间不同且露底 = 0）
+//   ⑩ C：开缝检测② —— 并集栅格 + 外部洪泛 + PIP 交叉校验，封闭空洞像素 = 0
 //   ④ 标签点落在本省多边形内（5 小省落在放大块上）
 //   ⑤ 放大块与省块 / 其他放大块无重叠
 //   ⑥ 九段线缺席
@@ -191,6 +193,383 @@ function ringsAreaOverlap(ringsA, ringsB) {
     }
   }
   return false;
+}
+
+// ---------- 开缝检测（与生成器自检 ⑩⑪ 同款；只用模块导出数据复算，不 import 生成器） ----------
+// 背景（#751 QA 独立复验的 P1 缺陷）：block 形态有 4 处真实开缝，形态为
+// 「共享 arc 两端点相同、但中间顶点不同」——两侧各自 DP 简化。
+// 既有的 ③ 断言拦不住它：两端点相同时既不产生同向共享边，也不产生侵入深度。
+
+/**
+ * 偏差覆盖校验：链 A / B 端点相同但中间顶点不同。
+ * 构造偏差闭环 D = A ⊕ reverse(B)，在其 bbox 内以 res（1/4 量化单位）做局部栅格：
+ *   · covered = 任一省多边形（evenodd 跨该省全部环）覆盖的像素
+ *   · insideD = 偏差闭环 evenodd 填充的像素
+ * 返回 insideD 中未被 covered 的像素数（跳过中心落在 D 边界上的像素，避免填充舍入假象）；
+ * > 0 ⇒ 偏差区域存在真实空洞 = 开缝。
+ */
+function deviationHolePixels(chainA, chainB, ringsByProv, res = 0.25) {
+  const A = chainA.map((k) => k.split(',').map(Number));
+  const B = chainB.map((k) => k.split(',').map(Number)).reverse();
+  const loop = A.concat(B.slice(1, Math.max(1, B.length - 1)));
+  if (loop.length < 3) return 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of loop) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  const pad = 2;
+  minX -= pad;
+  minY -= pad;
+  maxX += pad;
+  maxY += pad;
+  const MAXDIM = 4096;
+  const eff = Math.max(res, (maxX - minX) / MAXDIM, (maxY - minY) / MAXDIM);
+  const W = Math.max(1, Math.ceil((maxX - minX) / eff));
+  const H = Math.max(1, Math.ceil((maxY - minY) / eff));
+  const scanFill = (ring, target) => {
+    const n = ring.length;
+    for (let py = 0; py < H; py += 1) {
+      const y = minY + (py + 0.5) * eff;
+      const xs = [];
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const [x1, y1] = ring[i];
+        const [x2, y2] = ring[j];
+        if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+          xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+        }
+      }
+      if (xs.length < 2) continue;
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const from = Math.max(0, Math.ceil((xs[k] - minX) / eff - 0.5));
+        const to = Math.min(W - 1, Math.floor((xs[k + 1] - minX) / eff - 0.5));
+        for (let px = from; px <= to; px += 1) target[py * W + px] ^= 1;
+      }
+    }
+  };
+  const covered = new Uint8Array(W * H);
+  const mask = new Uint8Array(W * H);
+  for (const rings of ringsByProv) {
+    for (const ring of rings) scanFill(ring, mask);
+    for (let t = 0; t < mask.length; t += 1) {
+      if (mask[t]) {
+        covered[t] = 1;
+        mask[t] = 0;
+      }
+    }
+  }
+  const insideD = new Uint8Array(W * H);
+  scanFill(loop, insideD);
+  const distToLoop = (px, py) => {
+    let best = Infinity;
+    for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+      const d = pointToSegDist(px, py, loop[j][0], loop[j][1], loop[i][0], loop[i][1]);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+  let holes = 0;
+  for (let t = 0; t < insideD.length; t += 1) {
+    if (!insideD[t] || covered[t]) continue;
+    const px = t % W;
+    const py = (t - px) / W;
+    if (distToLoop(minX + (px + 0.5) * eff, minY + (py + 0.5) * eff) < eff) continue;
+    holes += 1;
+  }
+  return holes;
+}
+
+/**
+ * 开缝检测①：共享边界链逐顶点比对。
+ * 链 = 省 i 的环上「相邻两个与省 j 共享的顶点之间的完整路径」（含两端）。
+ * 中间顶点**不要求**属于 j —— 这是关键：若要求整条链的顶点都属于对方，
+ * 「端点相同但中间顶点不同」的开缝链会被切成碎片，检测器直接空转。
+ * 不参与比对的三类（仅计数）：impure / degenerate / wholeRing。
+ */
+function findSeamMismatches(ringsByProv) {
+  const key = (p) => `${p[0]},${p[1]}`;
+  const vertSets = ringsByProv.map((rings) => {
+    const s = new Set();
+    for (const ring of rings) for (const p of ring) s.add(key(p));
+    return s;
+  });
+  const vertProvs = new Map();
+  for (let i = 0; i < ringsByProv.length; i += 1) {
+    for (const ring of ringsByProv[i]) {
+      for (const p of ring) {
+        const k = key(p);
+        let s = vertProvs.get(k);
+        if (!s) {
+          s = new Set();
+          vertProvs.set(k, s);
+        }
+        s.add(i);
+      }
+    }
+  }
+  const chainsOf = (i, j) => {
+    const other = vertSets[j];
+    const out = [];
+    for (const ring of ringsByProv[i]) {
+      const n = ring.length;
+      if (n < 2) continue;
+      const mark = ring.map((p) => other.has(key(p)));
+      if (mark.every(Boolean)) {
+        out.push({ keys: ring.map(key), closed: true });
+        continue;
+      }
+      const start = mark.indexOf(false);
+      const anchors = [];
+      for (let t = 1; t <= n; t += 1) {
+        const k = (start + t) % n;
+        if (mark[k]) anchors.push(k);
+      }
+      if (anchors.length < 2) continue;
+      for (let u = 0; u < anchors.length; u += 1) {
+        const a = anchors[u];
+        const b = anchors[(u + 1) % anchors.length];
+        const keys = [];
+        let k = a;
+        let guard = 0;
+        do {
+          keys.push(key(ring[k]));
+          if (k === b) break;
+          k = (k + 1) % n;
+          guard += 1;
+        } while (guard <= n);
+        let impure = false;
+        for (let t = 1; t + 1 < keys.length; t += 1) {
+          const s = vertProvs.get(keys[t]);
+          for (const p of s) {
+            if (p !== i && p !== j) {
+              impure = true;
+              break;
+            }
+          }
+          if (impure) break;
+        }
+        out.push({ keys, closed: false, impure });
+      }
+    }
+    return out;
+  };
+  const sameSeq = (a, b) =>
+    a.length === b.length &&
+    (a.every((k, t) => k === b[t]) || a.every((k, t) => k === b[b.length - 1 - t]));
+  const sameCyclic = (a, b) => {
+    if (a.length !== b.length) return false;
+    const m = a.length;
+    for (let off = 0; off < m; off += 1) {
+      let fwd = true;
+      let rev = true;
+      for (let t = 0; t < m; t += 1) {
+        if (a[t] !== b[(off + t) % m]) fwd = false;
+        if (a[t] !== b[(((off - t) % m) + m) % m]) rev = false;
+      }
+      if (fwd || rev) return true;
+    }
+    return false;
+  };
+  const hasDup = (keys) => new Set(keys).size !== keys.length;
+  const sameKeySet = (a, b) =>
+    a.length === b.length && new Set(a).size === new Set(b).size && a.every((k) => b.includes(k));
+
+  let chains = 0;
+  let matched = 0;
+  let unpaired = 0;
+  let impure = 0;
+  let degenerate = 0;
+  let wholeRing = 0;
+  let compensated = 0;
+  let mismatchCount = 0;
+  const mismatches = [];
+  for (let i = 0; i < ringsByProv.length; i += 1) {
+    for (let j = i + 1; j < ringsByProv.length; j += 1) {
+      const A = chainsOf(i, j);
+      if (A.length === 0) continue;
+      const B = chainsOf(j, i);
+      for (const a of A) {
+        chains += 1;
+        let cand = null;
+        if (a.closed) {
+          const cands = B.filter((b) => b.closed && sameKeySet(a.keys, b.keys));
+          if (cands.length === 0) {
+            wholeRing += 1;
+            continue;
+          }
+          if (cands.some((b) => sameCyclic(a.keys, b.keys))) {
+            matched += 1;
+            continue;
+          }
+          cand = cands[0];
+        } else {
+          if (a.impure) {
+            impure += 1;
+            continue;
+          }
+          if (hasDup(a.keys)) {
+            degenerate += 1;
+            continue;
+          }
+          const a0 = a.keys[0];
+          const a1 = a.keys[a.keys.length - 1];
+          const cands = B.filter((b) => {
+            if (b.closed || b.impure || hasDup(b.keys)) return false;
+            const b0 = b.keys[0];
+            const b1 = b.keys[b.keys.length - 1];
+            return (b0 === a0 && b1 === a1) || (b0 === a1 && b1 === a0);
+          });
+          if (cands.length === 0) {
+            unpaired += 1;
+            continue;
+          }
+          if (cands.some((b) => sameSeq(a.keys, b.keys))) {
+            matched += 1;
+            continue;
+          }
+          cand = cands[0];
+        }
+        const holePx = deviationHolePixels(a.keys, cand.keys, ringsByProv);
+        const rec = { i, j, lenA: a.keys.length, lenB: cand.keys.length, seqA: a.keys, seqB: cand.keys, holePixels: holePx };
+        if (holePx > 0) {
+          mismatchCount += 1;
+          mismatches.push(rec);
+        } else {
+          compensated += 1;
+        }
+      }
+    }
+  }
+  return { chains, matched, unpaired, impure, degenerate, wholeRing, compensated, mismatchCount, mismatches };
+}
+
+/**
+ * 开缝检测②：并集栅格 + 外部洪泛 + PIP 交叉校验（QA 独立复验的同款方法）。
+ * 栅格**必须留 PAD**：否则陆地同时触左右边界时，外部会被切成两块而误报巨型空洞。
+ */
+function countClosedHoles(ringsByProv, pad = 20) {
+  const all = [];
+  for (let i = 0; i < ringsByProv.length; i += 1) {
+    for (const ring of ringsByProv[i]) all.push({ i, ring });
+  }
+  const bb = bboxOf(all.map((r) => r.ring));
+  const minX = Math.floor(bb.minX) - pad;
+  const minY = Math.floor(bb.minY) - pad;
+  const W = Math.ceil(bb.maxX) - minX + pad;
+  const H = Math.ceil(bb.maxY) - minY + pad;
+
+  const covered = new Uint8Array(W * H);
+  for (const { ring } of all) {
+    const n = ring.length;
+    for (let py = 0; py < H; py += 1) {
+      const y = minY + py + 0.5;
+      const xs = [];
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const [x1, y1] = ring[i];
+        const [x2, y2] = ring[j];
+        if ((y1 <= y && y2 > y) || (y2 <= y && y1 > y)) {
+          xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+        }
+      }
+      if (xs.length < 2) continue;
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const from = Math.max(0, Math.ceil(xs[k] - minX - 0.5));
+        const to = Math.min(W - 1, Math.floor(xs[k + 1] - minX - 0.5));
+        for (let px = from; px <= to; px += 1) covered[py * W + px] = 1;
+      }
+    }
+  }
+
+  const outside = new Uint8Array(W * H);
+  const queue = new Int32Array(W * H);
+  let qh = 0;
+  let qt = 0;
+  const push = (idx) => {
+    if (outside[idx] || covered[idx]) return;
+    outside[idx] = 1;
+    queue[qt++] = idx;
+  };
+  for (let x = 0; x < W; x += 1) {
+    push(x);
+    push((H - 1) * W + x);
+  }
+  for (let y = 0; y < H; y += 1) {
+    push(y * W);
+    push(y * W + W - 1);
+  }
+  while (qh < qt) {
+    const idx = queue[qh++];
+    const x = idx % W;
+    if (x > 0) push(idx - 1);
+    if (x < W - 1) push(idx + 1);
+    if (idx >= W) push(idx - W);
+    if (idx < (H - 1) * W) push(idx + W);
+  }
+
+  const seen = new Uint8Array(W * H);
+  let holePixels = 0;
+  const comps = [];
+  for (let start = 0; start < covered.length; start += 1) {
+    if (covered[start] || outside[start] || seen[start]) continue;
+    let h2 = 0;
+    let t2 = 0;
+    queue[t2++] = start;
+    seen[start] = 1;
+    let cminX = W;
+    let cmaxX = 0;
+    let cminY = H;
+    let cmaxY = 0;
+    const samples = [];
+    while (h2 < t2) {
+      const idx = queue[h2++];
+      holePixels += 1;
+      const x = idx % W;
+      const y = (idx - x) / W;
+      if (x < cminX) cminX = x;
+      if (x > cmaxX) cmaxX = x;
+      if (y < cminY) cminY = y;
+      if (y > cmaxY) cmaxY = y;
+      if (samples.length < 4) samples.push([minX + x + 0.5, minY + y + 0.5]);
+      const tryPush = (nIdx) => {
+        if (covered[nIdx] || outside[nIdx] || seen[nIdx]) return;
+        seen[nIdx] = 1;
+        queue[t2++] = nIdx;
+      };
+      if (x > 0) tryPush(idx - 1);
+      if (x < W - 1) tryPush(idx + 1);
+      if (idx >= W) tryPush(idx - W);
+      if (idx < (H - 1) * W) tryPush(idx + W);
+    }
+    comps.push({ pixels: t2, bbox: [cminX + minX, cminY + minY, cmaxX + minX, cmaxY + minY], samples });
+  }
+  comps.sort((a, b) => b.pixels - a.pixels);
+
+  let pipConflicts = 0;
+  for (const c of comps.slice(0, 200)) {
+    for (const [px, py] of c.samples) {
+      for (let i = 0; i < ringsByProv.length; i += 1) {
+        if (!pointToRingsDist(px, py, ringsByProv[i]).inside) continue;
+        pipConflicts += 1;
+        break;
+      }
+    }
+  }
+  return {
+    pad,
+    width: W,
+    height: H,
+    holePixels,
+    components: comps.length,
+    topComponents: comps.slice(0, 8).map((c) => ({ pixels: c.pixels, bbox: c.bbox })),
+    pipConflicts
+  };
 }
 
 /** 尖顶六角 6 顶点（与 hexGeometry().pointsAt 同角度口径）。 */
@@ -550,6 +929,36 @@ test('③ C：无重叠 —— 两两侵入深度 ≤ OVERLAP_EPS（量化单位
   }
   assert.deepEqual(problems, []);
   assert.ok(maxDepth <= OVERLAP_EPS_UNITS, `最大侵入 ${maxDepth.toFixed(3)} > ${OVERLAP_EPS_UNITS}`);
+});
+
+// ---------- ⑨⑩ 开缝检测（#751 QA 独立复验的 P1 缺陷形态） ----------
+test('⑨ C：开缝检测① —— 共享边界链两侧逐顶点一致（端点相同但中间不同且露底 = 0）', () => {
+  const ringsByProv = REGION_BLOCKS.map((b) => blockRings.get(b.adcode));
+  const r = findSeamMismatches(ringsByProv);
+  assert.ok(r.chains > 0, '未检出任何共享边界链');
+  assert.ok(r.matched > 0, '未检出任何逐顶点一致的共享链');
+  const detail = r.mismatches
+    .slice(0, 5)
+    .map((m) => {
+      const a = REGION_BLOCKS[m.i];
+      const b = REGION_BLOCKS[m.j];
+      return (
+        `${a.name}(${a.adcode}) / ${b.name}(${b.adcode}) 偏差露底 ${m.holePixels} px\n` +
+        `      A(${m.lenA}): ${m.seqA.join(' → ')}\n` +
+        `      B(${m.lenB}): ${m.seqB.join(' → ')}`
+      );
+    })
+    .join('\n');
+  assert.equal(r.mismatchCount, 0, `共享边界链开缝 ${r.mismatchCount} 处：\n${detail}`);
+});
+
+test('⑩ C：开缝检测② —— 并集栅格 + 外部洪泛 + PIP 交叉校验，封闭空洞像素 = 0', () => {
+  const ringsByProv = REGION_BLOCKS.map((b) => blockRings.get(b.adcode));
+  const r = countClosedHoles(ringsByProv, 20);
+  assert.ok(r.width > 0 && r.height > 0);
+  assert.equal(r.pipConflicts, 0, '空洞像素落入了某个省多边形（栅格填充漏判，测量假象）');
+  const detail = r.topComponents.map((c) => `   px=${c.pixels} bbox=${c.bbox.join(',')}`).join('\n');
+  assert.equal(r.holePixels, 0, `封闭空洞 ${r.components} 个连通域 / ${r.holePixels} px：\n${detail}`);
 });
 
 // ---------- ④ 标签 ----------
