@@ -1,7 +1,8 @@
 // 门户分区页双形态布局常量冒烟单测（Issue #751 任务 #13）：
 //   A 六角蜂巢（portalRegionHexLayout.js） + C 块状拼接（portalRegionBlockLayout.js）
 //   ① 34 省齐全、两形态 adcode 集合一致
-//   ② A：每省 ≥1 格、格两两无重叠、label ∈ 本省格、岛屿离岸、放大块不相交、相位单一
+//   ② A：每省 ≥1 格、格两两无重叠、label ∈ 本省格、岛屿离岸、放大块不相交、相位单一、
+//        陆区无白色空洞（≥4 邻口径 + 封闭空洞洪泛独立复算）、outline = 去同省共享边的边界边集
 //   ③ C：共享 arc 一致（无开缝：无同向共享边 / 共享省对 ≥ 51 / 两两侵入深度 ≤ 2 量化单位）
 //   ⑨ C：开缝检测① —— 共享边界链两侧逐顶点一致（端点相同但中间不同且露底 = 0）
 //   ⑩ C：开缝检测② —— 并集栅格 + 外部洪泛 + PIP 交叉校验，封闭空洞像素 = 0
@@ -761,7 +762,14 @@ test('② A：label 落在本省格；5 小省 label === enlarged 且 leader 端
       assert.ok(tile.leader, `${tile.name} 缺 leader`);
       assert.equal(tile.label.r, tile.enlarged.r, `${tile.name} label 未落在放大块`);
       assert.equal(tile.label.c, tile.enlarged.c, `${tile.name} label 未落在放大块`);
-      assert.equal(tile.enlarged.scale, ENLARGED_HEX_SCALE);
+      // 放大块倍数由生成器落位决定（0.6° 布局统一 1.95，≤ 上限 ENLARGED_HEX_SCALE）
+      assert.ok(
+        typeof tile.enlarged.scale === 'number' &&
+        Number.isFinite(tile.enlarged.scale) &&
+        tile.enlarged.scale > 1 &&
+        tile.enlarged.scale <= ENLARGED_HEX_SCALE,
+        `${tile.name} enlarged.scale 非法：${tile.enlarged.scale}`
+      );
       assert.ok(hasCell(tile.leader.from), `${tile.name} leader.from 不在本省格`);
       assert.equal(tile.leader.to.r, tile.enlarged.r);
       assert.equal(tile.leader.to.c, tile.enlarged.c);
@@ -854,6 +862,157 @@ test('② A：hexViewBox 覆盖全部格心与放大块（含 pad）', () => {
   assert.equal(hexViewBox(size, 16).y, base.y - 16);
 });
 
+test('② A：陆区无白色空洞（≥4 邻已认领的空白格 = 0；封闭空洞 = 0；独立复算）', () => {
+  // 反馈 1：IMG_5191 红色省块中的白色六角空洞。独立复算口径（不依赖生成器）：
+  //   栅格 = 数据格 bbox 外扩 2 圈；空白格满足「已认领邻居 ≥4」或「外部洪泛不可达」即违例。
+  //   豁免（生成器 ③b 同款，属于「真正的外海」的一部分）：
+  //     a) 台湾/海南 2R+0.02 缓冲带（岛屿离岸约束刻意留白）；
+  //     b) SEA_ZONES 放大块落位海域矩形（京津→渤海/黄海、沪→东海、港澳→南海）。
+  //     注：PROJ 常数与生成器报告同步（来源 v2.5/dev 的 100000_full.json）；
+  //     生成器更换 GeoJSON 或调整环过滤后须更新此处（否则违例格会以坐标形式显式报错）。
+  const R = HEX_EDGE_DEG;
+  let maxR = 0;
+  let maxC = 0;
+  for (const k of hexOwner.keys()) {
+    const [r, c] = k.split(',').map(Number);
+    if (r > maxR) maxR = r;
+    if (c > maxC) maxC = c;
+  }
+  const rows = maxR + 2;
+  const cols = maxC + 2;
+  const adjacent = (r, c) => {
+    const offs = r % 2
+      ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+      : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]];
+    return offs
+      .map(([dr, dc]) => [r + dr, c + dc])
+      .filter(([nr, nc]) => nr >= 0 && nc >= 0 && nr < rows && nc < cols);
+  };
+  const islandCenters = [];
+  for (const tile of REGION_HEX) {
+    if (!ISLAND_ADCODES.includes(tile.adcode)) continue;
+    for (let i = 0; i < tile.cells.length; i += 2) {
+      islandCenters.push(tileCenter({ r: tile.cells[i], c: tile.cells[i + 1] }, R));
+    }
+  }
+  const PROJ = { lon0: 73.502355, latTop: 53.563269, cos0: 0.8191520442889918 };
+  const SEA_ZONE_RECTS = [
+    { lon: [117.6, 124.6], lat: [33.5, 40.6] },
+    { lon: [121.8, 126.8], lat: [25.8, 31.8] },
+    { lon: [110.0, 118.5], lat: [15.5, 21.8] }
+  ];
+  const isExempt = (r, c) => {
+    const { cx, cy } = tileCenter({ r, c }, R);
+    if (islandCenters.some((o) => Math.hypot(cx - o.cx, cy - o.cy) <= 2 * R + 0.02)) return true;
+    const lon = PROJ.lon0 + cx / PROJ.cos0;
+    const lat = PROJ.latTop - cy;
+    return SEA_ZONE_RECTS.some((z) => lon >= z.lon[0] && lon <= z.lon[1] && lat >= z.lat[0] && lat <= z.lat[1]);
+  };
+  // 口径 1（用户指定）：不存在「周围 ≥4 邻均为已认领格」的空白格
+  const crowded = [];
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      if (hexOwner.has(`${r},${c}`) || isExempt(r, c)) continue;
+      const n = adjacent(r, c).filter(([nr, nc]) => hexOwner.has(`${nr},${nc}`)).length;
+      if (n >= 4) crowded.push(`${r},${c}（${n} 邻）`);
+    }
+  }
+  assert.deepEqual(
+    crowded,
+    [],
+    `存在 ≥4 邻已认领的空白格（陆区空洞/浅湾残留）：${crowded.join('; ')}`
+  );
+  // 口径 2：封闭空洞（从栅格边缘 + 豁免格种子向内洪泛，不可达的空白格 = 0）
+  const outside = new Set();
+  const stack = [];
+  const push = (r, c) => {
+    const k = `${r},${c}`;
+    if (r < 0 || c < 0 || r >= rows || c >= cols || hexOwner.has(k) || outside.has(k)) return;
+    outside.add(k);
+    stack.push([r, c]);
+  };
+  for (let r = 0; r < rows; r += 1) {
+    push(r, 0);
+    push(r, cols - 1);
+  }
+  for (let c = 0; c < cols; c += 1) {
+    push(0, c);
+    push(rows - 1, c);
+  }
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      if (isExempt(r, c)) push(r, c);
+    }
+  }
+  while (stack.length) {
+    const [r, c] = stack.pop();
+    for (const [nr, nc] of adjacent(r, c)) push(nr, nc);
+  }
+  const enclosed = [];
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      if (!hexOwner.has(`${r},${c}`) && !outside.has(`${r},${c}`)) enclosed.push(`${r},${c}`);
+    }
+  }
+  assert.deepEqual(
+    enclosed,
+    [],
+    `存在外部洪泛不可达的空白格（封闭陆区空洞）：${enclosed.join('; ')}`
+  );
+});
+
+test('② A：outline 省界轮廓 = 该省格边集去同省共享边（独立复算、逐边相等）', () => {
+  // 反馈 1/5：IMG_5191 黑缝 = pad 缝 + 同省内部六角描边。组件省界描边只画 outline；
+  // 本测试独立复算「该省全部格的边去掉同省共享边（count==1）」的边界边集合，
+  // 逐边与数据 outline 比对：同省共享边必须被去掉、跨省边保留（两省 outline 在
+  // 共享边两侧顶点完全一致 = 自然贴合）；含洞省（河北围京津）须有外环+洞环子路径。
+  const R = HEX_EDGE_DEG;
+  const q = (v) => Math.round(v * BLOCK_UNIT);
+  for (const tile of REGION_HEX) {
+    assert.ok(typeof tile.outline === 'string' && tile.outline.length > 0, `${tile.name} 缺 outline`);
+    const rings = parseD(tile.outline);
+    assert.ok(rings.length >= 1, `${tile.name} outline 解析为空`);
+    const gotEdges = new Set();
+    for (const ring of rings) {
+      assert.ok(ring.length >= 3, `${tile.name} outline 子路径顶点 <3`);
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j];
+        const b = ring[i];
+        const fwd = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+        gotEdges.add(fwd ? `${a[0]},${a[1]}>${b[0]},${b[1]}` : `${b[0]},${b[1]}>${a[0]},${a[1]}`);
+      }
+    }
+    const counts = new Map();
+    for (let i = 0; i < tile.cells.length; i += 2) {
+      const { cx, cy } = tileCenter({ r: tile.cells[i], c: tile.cells[i + 1] }, R);
+      const vs = [];
+      for (let vi = 0; vi < 6; vi += 1) {
+        const angle = (Math.PI / 180) * (60 * vi - 90);
+        vs.push([q(cx + R * Math.cos(angle)), q(cy + R * Math.sin(angle))]);
+      }
+      for (let vi = 0; vi < 6; vi += 1) {
+        const a = vs[vi];
+        const b = vs[(vi + 1) % 6];
+        const fwd = a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+        const key = fwd ? `${a[0]},${a[1]}>${b[0]},${b[1]}` : `${b[0]},${b[1]}>${a[0]},${a[1]}`;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    }
+    const want = new Set();
+    for (const [key, n] of counts) {
+      assert.ok(n === 1 || n === 2, `${tile.name} 边被 ${n} 格共享（不可能）`);
+      if (n === 1) want.add(key);
+    }
+    assert.equal(gotEdges.size, want.size, `${tile.name} outline 边数 ${gotEdges.size} ≠ 独立复算边界边 ${want.size}`);
+    for (const key of want) {
+      assert.ok(gotEdges.has(key), `${tile.name} outline 缺边界边 ${key}（多描了同省共享边或坐标漂移）`);
+    }
+  }
+  // 含洞省抽查：河北（围京津）outline 必须有 ≥2 子路径（外环 + 洞环）
+  const hb = REGION_HEX.find((t) => t.adcode === '130000');
+  assert.ok(parseD(hb.outline).length >= 2, '河北 outline 应含洞环（外环+洞环 ≥2 子路径）');
+});
+
 // ---------- ③ C 形态 ----------
 test('③ C：d 格式合法、量化后无退化子路径与相邻重复点', () => {
   const SUBPATH = 'M-?\\d+,-?\\d+(?:L-?\\d+,-?\\d+)+Z';
@@ -873,6 +1032,85 @@ test('③ C：d 格式合法、量化后无退化子路径与相邻重复点', (
         assert.ok(Number.isInteger(x) && Number.isInteger(y), `${b.name} 顶点未量化为整数`);
       }
     }
+  }
+});
+
+test('③ C：河北京津洞区被北京/天津块精确覆盖（PIP + 共享边贴合核查）', () => {
+  // 反馈 1：IMG_5192 河北/天津一带深色空洞的核查口径。河北 d 的子路径结构 =
+  //   主环（环京津 C 形，含京津大洞，洞经渤海湾口与外海连通）+ 廊坊/北三县飞地环
+  //   （evenodd 下飞地单独填河北色，属正常语义，不是洞）。独立复算三口径：
+  //   1) 京津块内采样点不得侵入河北主环本体（洞区语义成立）；
+  //   2) 主环中两端点均与京津块共享的边（洞边界候选）必须逐边出现在京/津块无向
+  //      边集中 —— 共享 arc 贴合 = 洞区除渤海开口外被京津块精确覆盖、无露背景缝隙；
+  //   3) 每个飞地环内存在「环内且主环外」的采样点（evenodd 飞地语义生效）。
+  const rings = blockRings.get('130000');
+  assert.ok(rings.length >= 2, `河北应有主环+飞地环（实际 ${rings.length} 个子路径）`);
+  const areaOf = (ring) => {
+    let a = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      a += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    }
+    return Math.abs(a / 2);
+  };
+  const sorted = [...rings].sort((x, y) => areaOf(y) - areaOf(x));
+  const main = sorted[0];
+  const enclaves = sorted.slice(1);
+  const bjRings = blockRings.get('110000');
+  const tjRings = blockRings.get('120000');
+  assert.ok(bjRings.length >= 1 && tjRings.length >= 1, '缺北京/天津块环');
+  const step = BLOCK_UNIT * HEX_EDGE_DEG / 6; // ≈0.1° 网格采样
+  // 口径 1：京津块内采样不侵入河北本体
+  let sampledIn = 0;
+  const scanBloc = (bbox, blocRings, label) => {
+    for (let x = bbox.minX + step / 2; x < bbox.maxX; x += step) {
+      for (let y = bbox.minY + step / 2; y < bbox.maxY; y += step) {
+        if (!blocRings.some((r) => pointInRing(x, y, r))) continue;
+        sampledIn += 1;
+        assert.equal(pointInRing(x, y, main), false, `${label}块内采样点 (${x},${y}) 侵入河北主环本体`);
+      }
+    }
+  };
+  scanBloc(bboxOf(bjRings), bjRings, '北京');
+  scanBloc(bboxOf(tjRings), tjRings, '天津');
+  assert.ok(sampledIn >= 20, `京津块采样点过少（${sampledIn}）`);
+  // 口径 2：主环洞边界边与京津块边集逐边贴合
+  const edgeKey = (a, b) =>
+    a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])
+      ? `${a[0]},${a[1]}>${b[0]},${b[1]}`
+      : `${b[0]},${b[1]}>${a[0]},${a[1]}`;
+  const borderVerts = new Set();
+  const borderEdges = new Set();
+  for (const r of [...bjRings, ...tjRings]) {
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      borderVerts.add(`${r[i][0]},${r[i][1]}`);
+      borderEdges.add(edgeKey(r[j], r[i]));
+    }
+  }
+  let holeEdges = 0;
+  for (let i = 0, j = main.length - 1; i < main.length; j = i++) {
+    const ka = `${main[j][0]},${main[j][1]}`;
+    const kb = `${main[i][0]},${main[i][1]}`;
+    if (!borderVerts.has(ka) || !borderVerts.has(kb)) continue;
+    holeEdges += 1;
+    assert.ok(
+      borderEdges.has(edgeKey(main[j], main[i])),
+      `河北主环洞边界边 ${ka}~${kb} 不在京/津块边集中（洞区露背景缝隙）`
+    );
+  }
+  assert.ok(holeEdges >= 6, `主环洞边界候选边过少（${holeEdges}），口径可能退化`);
+  // 口径 3：每个飞地环内存在「环内且主环外」的采样点（evenodd 飞地语义生效）
+  for (let ei = 0; ei < enclaves.length; ei += 1) {
+    const en = enclaves[ei];
+    const eb = bboxOf([en]);
+    // 北三县等飞地环极小（bbox 可能 < 常规步长），步长按 bbox 自适应
+    const enStep = Math.max(1, Math.min(step, (eb.maxX - eb.minX) / 4, (eb.maxY - eb.minY) / 4));
+    let ok = false;
+    for (let x = eb.minX + enStep / 2; x < eb.maxX && !ok; x += enStep) {
+      for (let y = eb.minY + enStep / 2; y < eb.maxY && !ok; y += enStep) {
+        if (pointInRing(x, y, en) && !pointInRing(x, y, main)) ok = true;
+      }
+    }
+    assert.ok(ok, `河北飞地环 ${ei} 无「环内且主环外」采样点（evenodd 飞地语义失效）`);
   }
 });
 

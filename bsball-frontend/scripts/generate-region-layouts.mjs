@@ -654,6 +654,146 @@ function buildHexLayout(provinces, proj) {
     }
   }
 
+  // ③b 陆区空洞填充（反馈 1：IMG_5191 红块中的白色六角空洞）：
+  //    未被认领的格满足下列之一即按「已认领邻居多数省」迭代归属，直到收敛——
+  //    (a) 外部洪泛不可达（被已认领格封闭包围：封闭小海湾一并填掉）；
+  //    (b) 格心落在中国并集内（PIP 漏判的陆地格）；
+  //    (c) 已认领邻居 ≥4（开口浅湾的蚕食残留，与自检/单测独立复算口径一致）。
+  //    真正的外海（开阔水域）保持空白；台湾/海南 2R 缓冲带不填（保住 ③ 的离岸约束）。
+  const chinaOwnerAt = (cx, cy) => {
+    for (let i = 0; i < provinces.length; i += 1) {
+      if (pointInProvince(cx, cy, provinces[i])) return i;
+    }
+    return -1;
+  };
+  const hexAdj = (r, c) => {
+    const offs = r % 2
+      ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+      : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]];
+    const out = [];
+    for (const [dr, dc] of offs) {
+      const nr = r + dr;
+      const nc = c + dc;
+      if (nr < 0 || nc < 0 || nr >= rows || nc >= cols) continue;
+      out.push([nr, nc]);
+    }
+    return out;
+  };
+  // 外部洪泛：与栅格边缘空白格 6 连通可达 = 真外海（填充只会减少空白格，洪泛一次即可）
+  const outside = new Set();
+  {
+    const stack = [];
+    const pushBlank = (r, c) => {
+      const k = key(r, c);
+      if (owner.has(k) || outside.has(k)) return;
+      outside.add(k);
+      stack.push([r, c]);
+    };
+    for (let r = 0; r < rows; r += 1) {
+      pushBlank(r, 0);
+      pushBlank(r, cols - 1);
+    }
+    for (let c = 0; c < cols; c += 1) {
+      pushBlank(0, c);
+      pushBlank(rows - 1, c);
+    }
+    while (stack.length) {
+      const [r, c] = stack.pop();
+      for (const [nr, nc] of hexAdj(r, c)) pushBlank(nr, nc);
+    }
+  }
+  const islandCenters = [];
+  for (const [k, i] of owner) {
+    if (!islandSet.has(provinces[i].adcode)) continue;
+    const [r, c] = parseKey(k);
+    islandCenters.push(cellCenter(r, c));
+  }
+  const nearIsland = (r, c) => {
+    const { cx, cy } = cellCenter(r, c);
+    return islandCenters.some((o) => Math.hypot(cx - o.cx, cy - o.cy) <= 2 * R + 0.02);
+  };
+  // 放大块落位海域（SEA_ZONES 矩形）内空白格豁免填充：这些格必须保持空白供京津沪港澳
+  // 放大块落位（zone 即「真正的外海」的一部分，视觉上本来就该留白）；渤海湾顶贴岸格若被
+  // ≥4 邻口径蚕食，京津放大块会被挤到黄海（引线 >7°，观感不可接受）。自检 ②+ 与单测同步豁免。
+  const inSeaZone = (r, c) => {
+    const { cx, cy } = cellCenter(r, c);
+    const lon = proj.lon0 + cx / proj.COS0;
+    const lat = proj.latTop - cy;
+    for (const z of Object.values(SEA_ZONES)) {
+      if (lon >= z.lon[0] && lon <= z.lon[1] && lat >= z.lat[0] && lat <= z.lat[1]) return true;
+    }
+    return false;
+  };
+  // PIP 种子：格心落在中国并集内的空白格（几何属性不随填充变化，一次性判定）
+  const pipOwner = new Map();
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      if (owner.has(key(r, c)) || nearIsland(r, c) || inSeaZone(r, c)) continue;
+      const { cx, cy } = cellCenter(r, c);
+      const pi = chinaOwnerAt(cx, cy);
+      if (pi >= 0) pipOwner.set(key(r, c), pi);
+    }
+  }
+  const fillLog = { pip: 0, enclosed: 0, edge: 0, byProv: new Map() };
+  const bumpFill = (pi, why) => {
+    fillLog[why] += 1;
+    fillLog.byProv.set(pi, (fillLog.byProv.get(pi) || 0) + 1);
+  };
+  const pickMajority = (r, c) => {
+    const cnt = new Map();
+    for (const [nr, nc] of hexAdj(r, c)) {
+      const o = owner.get(key(nr, nc));
+      if (o !== undefined) cnt.set(o, (cnt.get(o) || 0) + 1);
+    }
+    let best = -1;
+    let bestN = 0;
+    let total = 0;
+    for (const [pi, n] of cnt) {
+      total += n;
+      if (n > bestN) {
+        bestN = n;
+        best = pi;
+      }
+    }
+    return { best, total };
+  };
+  let fillProgress = true;
+  let fillRounds = 0;
+  while (fillProgress && fillRounds < 400) {
+    fillRounds += 1;
+    fillProgress = false;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const k = key(r, c);
+        if (owner.has(k) || nearIsland(r, c) || inSeaZone(r, c)) continue;
+        let target = -1;
+        let why = null;
+        if (pipOwner.has(k)) {
+          target = pipOwner.get(k);
+          why = 'pip';
+        } else {
+          const { best, total } = pickMajority(r, c);
+          if (!outside.has(k)) {
+            // 封闭空洞：有已认领邻居才归属（边缘先填、向中心传播）
+            if (best >= 0) {
+              target = best;
+              why = 'enclosed';
+            }
+          } else if (total >= 4 && best >= 0) {
+            target = best;
+            why = 'edge';
+          }
+        }
+        if (target < 0) continue;
+        owner.set(k, target);
+        bumpFill(target, why);
+        fillProgress = true;
+      }
+    }
+  }
+  if (fillProgress) throw new Error('陆区空洞填充未收敛（400 轮上限）');
+  rebuild();
+
   // ④ 标签格：本省格集合中距 polylabel 点最近的一格（5 小省稍后改为放大块格）
   const labelCell = new Map();
   const polylabelOf = new Map();
@@ -715,10 +855,13 @@ function buildHexLayout(provinces, proj) {
     cands.sort((a, b) => a.d - b.d || a.r - b.r || a.c - b.c);
     candLists.set(adcode, cands);
   }
-  // 候选格最少（最受限）的省先放；逐级降倍数直到 5 省全部落位（引线最短优先）。
+  // 候选格最少（最受限）的省先放；逐级降倍数**收集全部可行方案**，取「5 省引线总和最短」
+  // 的一档（平票取更大倍数）：0.6° 栅格下渤海湾顶放不下 2.2× 块（凸分离需与岸格保持
+  // 近 (s+1)·R 的中心距），固定 2.2 会把京津放大块挤到黄海（引线 >7°）；降一档即可落回渤海湾。
   const order = [...ENLARGED_ADCODES].sort((a, b) => candLists.get(a).length - candLists.get(b).length);
   let uniformScale = 0;
   let plan = null;
+  let bestLeaderSum = Infinity;
   for (let s = ENLARGED_HEX_SCALE; s >= MIN_ENLARGED_SCALE - 1e-9; s -= 0.05) {
     const scale = Number(s.toFixed(2));
     const placedNow = [];
@@ -738,10 +881,12 @@ function buildHexLayout(provinces, proj) {
       placedNow.push({ cx: chosen.cx, cy: chosen.cy, rr: R * scale, adcode });
       planNow.set(adcode, chosen);
     }
-    if (ok) {
+    if (!ok) continue;
+    const leaderSum = [...planNow.values()].reduce((acc, cand) => acc + cand.d, 0);
+    if (leaderSum < bestLeaderSum - 1e-9) {
+      bestLeaderSum = leaderSum;
       uniformScale = scale;
       plan = planNow;
-      break;
     }
   }
   if (!plan) {
@@ -785,8 +930,100 @@ function buildHexLayout(provinces, proj) {
     cols,
     forced,
     islandMoves,
-    enlargedLog
+    enlargedLog,
+    fillLog
   };
+}
+
+/**
+ * 每省省界外轮廓（d 字符串）：该省全部格的边集合中去掉同省共享边（出现 2 次的边），
+ * 剩余边界边（含跨省边——两省轮廓自然贴合）拼成闭合环（反馈 5：省市界线清晰）。
+ * 坐标 = 度 × BLOCK_UNIT（整数），与 C 形态 d 同一 SVG 用户单位体系；渲染端以 fill=none
+ * 描边画省界，不会描出同省内部六角线（IMG_5191 黑缝根治）。
+ * 六角栅格每顶点由 3 个格共享：同省 3 格 → 3 边全内部；2 同 1 异 / 1 同 2 异 →
+ * 边界边顶点度数恒为 2，拼环必闭合；含洞省（河北围京津）产出外环+洞环多子路径。
+ */
+function buildHexOutlines(hex, provinces) {
+  const R = HEX_EDGE_DEG;
+  const VQ = 1e6; // 顶点键量化（度空间 1e-6°≈0.1m；共享边两侧顶点浮点噪声 ~1e-15°，键恒一致）
+  const vkey = (x, y) => `${Math.round(x * VQ)},${Math.round(y * VQ)}`;
+  const outlines = new Map();
+  const stats = [];
+  for (let i = 0; i < provinces.length; i += 1) {
+    const cells = hex.cellsByProv.get(i) || [];
+    if (cells.length === 0) throw new Error(`outline：${provinces[i].name} 零格`);
+    const edges = new Map(); // ekey -> { ax, ay, ka, kb, n }
+    const vpos = new Map(); // vkey -> [x, y] 度空间实际坐标（首见）
+    for (const cl of cells) {
+      const { cx, cy } = tileCenter(cl, R);
+      const vs = [];
+      for (let vi = 0; vi < 6; vi += 1) {
+        const angle = (Math.PI / 180) * (60 * vi - 90);
+        const vx = cx + R * Math.cos(angle);
+        const vy = cy + R * Math.sin(angle);
+        vs.push([vx, vy]);
+        const vk = vkey(vx, vy);
+        if (!vpos.has(vk)) vpos.set(vk, [vx, vy]);
+      }
+      for (let vi = 0; vi < 6; vi += 1) {
+        const a = vs[vi];
+        const b = vs[(vi + 1) % 6];
+        const ka = vkey(a[0], a[1]);
+        const kb = vkey(b[0], b[1]);
+        const ekey = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+        const e = edges.get(ekey);
+        if (e) e.n += 1;
+        else edges.set(ekey, { ax: a[0], ay: a[1], ka, kb, n: 1 });
+      }
+    }
+    const boundary = [];
+    for (const e of edges.values()) {
+      if (e.n === 1) boundary.push(e);
+      else if (e.n > 2) throw new Error(`outline：${provinces[i].name} 边被 ${e.n} 格共享（不可能）`);
+    }
+    // 拼环：每个顶点恰有 2 条边界边
+    const byV = new Map();
+    boundary.forEach((e, ei) => {
+      for (const vk of [e.ka, e.kb]) {
+        if (!byV.has(vk)) byV.set(vk, []);
+        byV.get(vk).push(ei);
+      }
+    });
+    const used = new Uint8Array(boundary.length);
+    const rings = [];
+    for (let s = 0; s < boundary.length; s += 1) {
+      if (used[s]) continue;
+      const pts = [boundary[s].ka];
+      let end = boundary[s].kb;
+      used[s] = 1;
+      let guard = 0;
+      while (end !== pts[0] && guard++ <= boundary.length) {
+        pts.push(end);
+        let nxt = -1;
+        for (const x of byV.get(end) || []) {
+          if (!used[x]) {
+            nxt = x;
+            break;
+          }
+        }
+        if (nxt < 0) throw new Error(`outline：${provinces[i].name} 轮廓链未闭合`);
+        const e = boundary[nxt];
+        used[nxt] = 1;
+        end = e.ka === end ? e.kb : e.ka;
+      }
+      if (end !== pts[0]) throw new Error(`outline：${provinces[i].name} 轮廓环未闭合`);
+      rings.push(pts);
+    }
+    const toXY = (vk) => {
+      const [x, y] = vpos.get(vk);
+      return `${Math.round(x * BLOCK_UNIT)},${Math.round(y * BLOCK_UNIT)}`;
+    };
+    const d = rings.map((pts) => `M${pts.map(toXY).join('L')}Z`).join('');
+    if (!d) throw new Error(`outline：${provinces[i].name} 空轮廓`);
+    outlines.set(provinces[i].adcode, d);
+    stats.push({ adcode: provinces[i].adcode, name: provinces[i].name, rings: rings.length, edges: boundary.length });
+  }
+  return { outlines, stats };
 }
 
 // ---------- C 块状拼接 ----------
@@ -2185,7 +2422,7 @@ const ringPath = (ring) => {
 };
 const polyPath = (poly) => poly.map(ringPath).join('');
 
-function emitHexModule(provinces, hex, stats) {
+function emitHexModule(provinces, hex, stats, outlines) {
   const rows = [];
   for (let i = 0; i < provinces.length; i += 1) {
     const p = provinces[i];
@@ -2203,6 +2440,7 @@ function emitHexModule(provinces, hex, stats) {
       parts.push(`enlarged: { r: ${en.r}, c: ${en.c}, scale: ${en.scale} }`);
       parts.push(`leader: { from: { r: ${ld.from.r}, c: ${ld.from.c} }, to: { r: ${ld.to.r}, c: ${ld.to.c} } }`);
     }
+    parts.push(`outline: '${outlines.get(p.adcode) ?? ''}'`);
     rows.push(`  { ${parts.join(', ')} }`);
   }
   const head = [
@@ -2217,7 +2455,8 @@ function emitHexModule(provinces, hex, stats) {
     '//',
     '// 形态口径（等大尖顶六角，轮廓与相对位置完全来自真实地理）：',
     '//   - 六角边长 HEX_EDGE_DEG（度，可调；改常量后重跑生成器即可）。',
-    '//   - 格心落在哪个省就属哪个省（point-in-polygon），全覆覆盖无空洞，仅真实凹处/海域留白。',
+    '//   - 格心落在哪个省就属哪个省（point-in-polygon）；栅格化后陆区空洞按已认领邻居多数省',
+    '//     迭代归属（封闭小海湾一并填掉），真正的外海保持空白。',
     '//   - 每省强制 ≥1 格（零格省取 polylabel 最近格，从邻省划出或占海域空白格）。',
     '//   - 台湾/海南离岸：与任何非本省格中心距 > 2·HEX_EDGE_DEG（不共边、不共角）。',
     '//   - 京津沪港澳 5 省另有外置放大块（enlarged）+ 引线（leader），落在最近海域空白格。',
@@ -2236,10 +2475,13 @@ function emitHexModule(provinces, hex, stats) {
     '//   label     省名标注格 { r, c }（本省格集合中距 polylabel 点最近的一格；5 小省 = 放大块格）',
     '//   enlarged  仅 5 省：放大块 { r, c, scale }（海域空白格；scale=线性倍数，与任何省格/放大块六角不相交）',
     '//   leader    仅 5 省：引线两端 { from: {r,c}, to: {r,c} }（from=原位标注格，to=放大块格）',
+    '//   outline   省界外轮廓 path（整数 SVG 单位）：该省全部格的边去掉同省共享边（跨省边保留），',
+    '//              渲染端画省界描边用，不描内部六角线；含洞省（河北围京津）为外环+洞环多子路径',
     '//',
-    `// 本次产出统计：总格数 ${stats.totalCells}（栅格 ${stats.rows}×${stats.cols}），` +
+    `// 本次产出统计（实测）：总格数 ${stats.totalCells}（栅格 ${stats.rows}×${stats.cols}），` +
       `每省 ${stats.minCells}–${stats.maxCells} 格，强制格 ${stats.forced.length}，` +
-      `岛屿外推 ${stats.islandMoves.length}，放大块 ${stats.enlarged.length}（统一倍数 ${stats.enlargedScale}）。`
+      `岛屿外推 ${stats.islandMoves.length}，陆区空洞填充 ${stats.filled.total}（PIP ${stats.filled.pip}/封闭 ${stats.filled.enclosed}/浅湾 ${stats.filled.edge}），` +
+      `放大块 ${stats.enlarged.length}（统一倍数 ${stats.enlargedScale}），outline 边界边 ${stats.outlineEdges}。`
   ].join('\n');
   return [
     head,
@@ -2388,7 +2630,7 @@ function emitBlockModule(provinces, block, stats) {
 
 // ---------- 自检汇总 ----------
 function runSelfChecks(ctx) {
-  const { provinces, hex, block, hexSrc, blockSrc, colors, colorPairs } = ctx;
+  const { provinces, hex, block, hexSrc, blockSrc, colors, colorPairs, proj } = ctx;
   const checks = [];
   const add = (id, title, ok, detail) => checks.push({ id, title, ok: Boolean(ok), detail });
 
@@ -2443,6 +2685,88 @@ function runSelfChecks(ctx) {
     add('②', 'A 每省 ≥1 格且无重叠（含台湾/海南离岸）', problems.length === 0, {
       totalCells: total,
       problems: problems.slice(0, 10)
+    });
+  }
+
+  // ②+ A 陆区无空洞：栅格内不存在「≥4 邻已认领」的空白格（独立复算口径；
+  //     台湾/海南 2R 离岸缓冲带豁免——离岸约束优先于空洞口径，与填充算法一致）
+  {
+    const R = HEX_EDGE_DEG;
+    const islandCodes = new Set(ISLAND_ADCODES);
+    const islCenters = [];
+    for (const [k, i] of hex.owner) {
+      if (!islandCodes.has(provinces[i].adcode)) continue;
+      const [r, c] = parseKey(k);
+      islCenters.push(tileCenter({ r, c }, R));
+    }
+    const bad = [];
+    const inSeaZoneChk = (r, c) => {
+      const { cx, cy } = tileCenter({ r, c }, R);
+      const lon = proj.lon0 + cx / proj.COS0;
+      const lat = proj.latTop - cy;
+      for (const z of Object.values(SEA_ZONES)) {
+        if (lon >= z.lon[0] && lon <= z.lon[1] && lat >= z.lat[0] && lat <= z.lat[1]) return true;
+      }
+      return false;
+    };
+    for (let r = 0; r < hex.rows; r += 1) {
+      for (let c = 0; c < hex.cols; c += 1) {
+        if (hex.owner.has(key(r, c))) continue;
+        const { cx, cy } = tileCenter({ r, c }, R);
+        if (islCenters.some((o) => Math.hypot(cx - o.cx, cy - o.cy) <= 2 * R + 0.02)) continue;
+        if (inSeaZoneChk(r, c)) continue; // 放大块落位海域豁免（与填充算法同口径）
+        const offs =
+          r % 2
+            ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+            : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]];
+        let owned = 0;
+        for (const [dr, dc] of offs) {
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr < 0 || nc < 0 || nr >= hex.rows || nc >= hex.cols) continue;
+          if (hex.owner.has(key(nr, nc))) owned += 1;
+        }
+        if (owned >= 4) bad.push(`(${r},${c})×${owned}`);
+      }
+    }
+    add('②+', 'A 陆区无空洞（不存在 ≥4 邻已认领的空白格，独立复算）', bad.length === 0, {
+      blanks: bad.slice(0, 12)
+    });
+  }
+
+  // ②* A outline 省界轮廓：34 省齐备、格式合法（M…Z 环集合，环顶点 ≥3 且坐标有限）
+  {
+    const bad = [];
+    let count = 0;
+    for (const line of hexSrc.split('\n')) {
+      const m = line.match(/adcode: '(\d+)'/);
+      if (!m) continue;
+      count += 1;
+      const om = line.match(/outline: '([^']*)'/);
+      const d = om ? om[1] : '';
+      if (!d) {
+        bad.push(`${m[1]} 缺 outline`);
+        continue;
+      }
+      if (!d.startsWith('M') || !d.endsWith('Z')) {
+        bad.push(`${m[1]} 格式非法`);
+        continue;
+      }
+      const rings = d
+        .split('Z')
+        .filter(Boolean)
+        .map((seg) => seg.slice(1).split('L').map((p) => p.split(',').map(Number)));
+      if (
+        rings.some(
+          (ring) => ring.length < 3 || ring.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))
+        )
+      ) {
+        bad.push(`${m[1]} 环非法`);
+      }
+    }
+    add('②*', 'A outline 省界轮廓齐备（34 省）且环格式合法', count === 34 && bad.length === 0, {
+      count,
+      problems: bad.slice(0, 12)
     });
   }
 
@@ -2670,6 +2994,7 @@ function main() {
   const { provinces, lon0, latTop, COS0 } = buildProvinces(rawList);
   const proj = { lon0, latTop, COS0 };
   const hex = buildHexLayout(provinces, proj);
+  const hexOutlines = buildHexOutlines(hex, provinces);
   const block = buildBlockLayout(provinces, proj);
 
   // 量化后的扁平环列表（与 emit 出的 d 完全一致；渲染端真正使用的数据）
@@ -2686,6 +3011,13 @@ function main() {
     maxCells: Math.max(...cellCounts),
     forced: hex.forced,
     islandMoves: hex.islandMoves,
+    filled: {
+      total: hex.fillLog.pip + hex.fillLog.enclosed + hex.fillLog.edge,
+      pip: hex.fillLog.pip,
+      enclosed: hex.fillLog.enclosed,
+      edge: hex.fillLog.edge
+    },
+    outlineEdges: hexOutlines.stats.reduce((s, o) => s + o.edges, 0),
     enlarged: hex.enlargedLog,
     enlargedScale: hex.enlargedLog[0]?.scale ?? ENLARGED_HEX_SCALE,
     perProvince: provinces.map((p, i) => ({ adcode: p.adcode, name: p.name, cells: cellCounts[i] }))
@@ -2714,7 +3046,7 @@ function main() {
     }))
   };
 
-  const hexSrc = emitHexModule(provinces, hex, hexStats);
+  const hexSrc = emitHexModule(provinces, hex, hexStats, hexOutlines.outlines);
   const blockSrc = emitBlockModule(provinces, block, blockStats);
   const colors = readProvinceColors();
   const colorPairs = collectColorPairs(provinces, hex, block);
@@ -2727,7 +3059,8 @@ function main() {
     colors,
     colorPairs,
     blockStats,
-    quantizedRings
+    quantizedRings,
+    proj
   });
   const failed = checks.filter((c) => !c.ok);
 
@@ -2739,7 +3072,7 @@ function main() {
 
   // stderr：人类可读摘要
   const log = (s) => process.stderr.write(`${s}\n`);
-  log(`[A 六角] 栅格 ${hexStats.rows}×${hexStats.cols}，总格数 ${hexStats.totalCells}，每省 ${hexStats.minCells}–${hexStats.maxCells} 格，强制格 ${hexStats.forced.length}，岛屿外推 ${hexStats.islandMoves.length}`);
+  log(`[A 六角] 栅格 ${hexStats.rows}×${hexStats.cols}，总格数 ${hexStats.totalCells}，每省 ${hexStats.minCells}–${hexStats.maxCells} 格，强制格 ${hexStats.forced.length}，岛屿外推 ${hexStats.islandMoves.length}，陆区填充 ${hexStats.filled.total}（PIP ${hexStats.filled.pip}/封闭 ${hexStats.filled.enclosed}/浅湾 ${hexStats.filled.edge}），outline 边界边 ${hexStats.outlineEdges}`);
   for (const f of hexStats.forced) log(`  · 强制格 ${f.adcode} @(${f.r},${f.c}) ← ${f.from ?? '海域空白'}`);
   for (const m of hexStats.islandMoves) log(`  · 岛屿外推 ${m.adcode} dr=${m.dr} dc=${m.dc}`);
   for (const e of hexStats.enlarged) log(`  · 放大块 ${e.name}(${e.adcode}) → ${e.zone} 格(${e.cell.r},${e.cell.c}) ×${e.scale} lon=${e.lon} lat=${e.lat} 引线 ${e.leaderLenDeg}°`);

@@ -25,6 +25,7 @@
     <svg
       ref="svg"
       class="bs-region-tile__svg"
+      :class="style === 'hex' ? 'is-hex' : 'is-block'"
       :viewBox="`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`"
       preserveAspectRatio="xMidYMid meet"
       role="group"
@@ -53,6 +54,11 @@
           :d="tile.d"
           :fill="tile.fill"
           fill-rule="evenodd"
+        />
+        <path
+          v-if="tile.outlineD"
+          class="bs-region-tile__outline"
+          :d="tile.outlineD"
         />
         <path
           v-if="tile.enlargedD"
@@ -133,9 +139,9 @@ const style = ref(readStoredStyle());
 let themeObserver = null;
 let resizeObserver = null;
 
-// hex 形态几何：pad 用默认 1（格间留细缝 + 细描边，ALL 全红态仍可分辨省界）
+// hex 形态几何：pad=0 无缝（反馈 1：格间黑缝根源是 pad=1 的几何缝 + 逐格描边），
+// 省界观感由生成器预算的 outline 轮廓层承担，不再描内部六角线
 const { pointsAt } = hexGeometry(HEX_SIZE);
-const { pointsAt: enlargedPointsAt } = hexGeometry(HEX_SIZE * ENLARGED_HEX_SCALE);
 /** pointsAt 返回 "x,y x,y …"（无括号），转成与 C 形态同形的 `M x,y L x,y … Z` 子路径。 */
 const polyToPath = (points) => `M${points.split(' ').join('L')}Z`;
 
@@ -185,6 +191,7 @@ const tiles = computed(() => {
     const label = `${entry.name}（${regionName}）`;
     let d = '';
     let enlargedD = '';
+    let outlineD = '';
     let cx = 0;
     let cy = 0;
     let leader = null;
@@ -210,8 +217,11 @@ const tiles = computed(() => {
       d = parts.join('');
       if (entry.enlarged) {
         const { cx: ex, cy: ey } = tileCenter(entry.enlarged, HEX_SIZE);
-        enlargedD = polyToPath(enlargedPointsAt(ex, ey));
+        // 放大块倍数用数据值（0.6° 布局统一倍数为落位算出的 1.95，非上限 2.2）
+        const { pointsAt: epAt } = hexGeometry(HEX_SIZE * (entry.enlarged.scale ?? ENLARGED_HEX_SCALE));
+        enlargedD = polyToPath(epAt(ex, ey));
       }
+      outlineD = entry.outline || '';
       const center = tileCenter(entry.label, HEX_SIZE);
       cx = center.cx;
       cy = center.cy;
@@ -227,6 +237,7 @@ const tiles = computed(() => {
       code,
       d,
       enlargedD,
+      outlineD,
       cx,
       cy,
       leader,
@@ -341,13 +352,25 @@ onBeforeUnmount(() => {
   transition: opacity 0.18s, filter 0.18s;
   outline: none;
 }
-/* 省块与放大块：细描边（non-scaling-stroke），ALL 全红态仍可分辨省界 */
+/* 省块与放大块描边：block 形态用细描边（non-scaling-stroke）画真实省界；
+   hex 形态 pad=0 格间无缝，shape 自身不描边（避免描出同省内部六角线 = IMG_5191 黑缝），
+   省界观感由 outline 轮廓层承担；放大块在海域孤悬，保持细描边成块感 */
 .bs-region-tile__shape,
 .bs-region-tile__enlarged {
   stroke: var(--tile-border, rgba(7, 26, 51, 0.28));
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
   transition: transform 0.18s;
+}
+.bs-region-tile__svg.is-hex .bs-region-tile__shape {
+  stroke: none;
+}
+/* hex 省界外轮廓：生成器预算的「去同省共享边」边界环（跨省边保留），只描省市界线（反馈 5） */
+.bs-region-tile__outline {
+  fill: none;
+  stroke: var(--tile-border, rgba(7, 26, 51, 0.28));
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
 }
 .bs-region-tile__label {
   font-family: var(--bs-font-sans);
