@@ -34,6 +34,9 @@
 
   /* 地图选中大区的省份高亮（鲜红，与金色主色区分） */
   --bs-map-selected: #C8102E;
+  /* tile 双形态地图选中分区的高亮强化色（中国红，#751 反馈 6）；
+     实景地图仍用 --bs-map-selected，两令牌解耦避免全局视觉联动 */
+  --bs-map-selected-strong: #DE2910;
 
   --bs-hero-start: #0a2442;
   --bs-hero-mid: #071a33;
@@ -114,6 +117,8 @@ html[data-portal-theme="dark"] {
   --bs-danger: #f0758b;
 
   --bs-map-selected: #FF5C6C;
+  /* 中国红暗色提亮版（同色相提明度保对比） */
+  --bs-map-selected-strong: #FF4633;
 
   --bs-hero-start: #0a1b30;
   --bs-hero-mid: #06101d;

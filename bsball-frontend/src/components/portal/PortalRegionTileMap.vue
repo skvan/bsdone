@@ -38,7 +38,8 @@
         class="bs-region-tile"
         :class="{
           'is-selected': tile.selected,
-          'is-dim': tile.dim
+          'is-dim': tile.dim,
+          'is-lifted': tile.lifted
         }"
         :data-tile="tile.adcode"
         :data-region-code="tile.code"
@@ -106,7 +107,7 @@ import { regionCodeFromProvinceAdcode } from '../../utils/portalRegionQuery';
 import {
   PROVINCE_COLORS,
   UNASSIGNED_COLOR,
-  SELECTED_FALLBACK,
+  SELECTED_STRONG_FALLBACK,
   BORDER_COLOR
 } from '../../utils/portalRegionPalette';
 import {
@@ -133,7 +134,7 @@ const MIN_LABEL_PX = 11; // 设计契约：正文字级下限 11px
 const borderColor = BORDER_COLOR;
 
 const svg = ref(null);
-const selectedColor = ref(SELECTED_FALLBACK);
+const selectedColor = ref(SELECTED_STRONG_FALLBACK);
 const scale = ref(1); // 渲染区对 viewBox 的最小缩放比（宽/高取小者）
 const style = ref(readStoredStyle());
 let themeObserver = null;
@@ -243,6 +244,7 @@ const tiles = computed(() => {
       leader,
       selected,
       dim,
+      lifted: !isAll && selected,
       fill: selected ? highlight : PROVINCE_COLORS[entry.adcode] || UNASSIGNED_COLOR,
       label,
       title: label
@@ -282,7 +284,9 @@ watch(style, () => {
 });
 
 onMounted(() => {
-  selectedColor.value = readCssVar('--bs-map-selected', SELECTED_FALLBACK);
+  // 选中色读强化令牌 --bs-map-selected-strong（中国红 #DE2910，反馈 6）；
+  // 实景地图 PortalRegionMap 仍用 --bs-map-selected，两令牌解耦互不影响
+  selectedColor.value = readCssVar('--bs-map-selected-strong', SELECTED_STRONG_FALLBACK);
   measure();
   if (typeof ResizeObserver !== 'undefined' && svg.value) {
     resizeObserver = new ResizeObserver(() => measure());
@@ -290,7 +294,7 @@ onMounted(() => {
   }
   if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
     themeObserver = new MutationObserver(() => {
-      selectedColor.value = readCssVar('--bs-map-selected', SELECTED_FALLBACK);
+      selectedColor.value = readCssVar('--bs-map-selected-strong', SELECTED_STRONG_FALLBACK);
     });
     themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: THEME_ATTRS });
   }
@@ -390,23 +394,38 @@ onBeforeUnmount(() => {
 .bs-region-tile.is-dim {
   opacity: 0.35;
 }
-/* 选中反馈：该分区省份整体放大 + 变红（fill 变红由 tiles 计算的 --bs-map-selected 完成）。
+/* 选中反馈：fill 中国红由 tiles 计算的 --bs-map-selected-strong 完成；
+   单区选中时该区省份浮上（scale 1.06 + 投影，is-lifted），ALL 全亮态不缩放维持整图现状。
    缩放作用在图形自身（transform-box: fill-box），避免 5 小省的放大块把省 g 的 bbox 撑大
    导致省块与放大块一起向外位移。 */
-.bs-region-tile.is-selected .bs-region-tile__shape,
-.bs-region-tile.is-selected .bs-region-tile__enlarged {
-  transform: scale(1.08);
+.bs-region-tile.is-lifted .bs-region-tile__shape,
+.bs-region-tile.is-lifted .bs-region-tile__enlarged {
+  transform: scale(1.06);
   transform-box: fill-box;
   transform-origin: 50% 50%;
+  filter: drop-shadow(0 2px 4px rgba(7, 26, 51, 0.4));
 }
 .bs-region-tile.is-selected .bs-region-tile__label {
   fill: #ffffff;
 }
+/* hover 亮起（反馈 6）：省块提亮 + 省名变白（范围与名称一起亮起），两形态共用；
+   focus-visible 同步提亮但不盖掉焦点描边 */
 .bs-region-tile:hover .bs-region-tile__shape,
 .bs-region-tile:hover .bs-region-tile__enlarged,
 .bs-region-tile:focus-visible .bs-region-tile__shape,
 .bs-region-tile:focus-visible .bs-region-tile__enlarged {
-  filter: brightness(1.06);
+  filter: brightness(1.18);
+}
+.bs-region-tile:hover .bs-region-tile__label,
+.bs-region-tile:focus-visible .bs-region-tile__label {
+  fill: #ffffff;
+}
+/* 选中（浮上）与 hover 同现：brightness 与 drop-shadow 组合而非覆盖 */
+.bs-region-tile.is-lifted:hover .bs-region-tile__shape,
+.bs-region-tile.is-lifted:hover .bs-region-tile__enlarged,
+.bs-region-tile.is-lifted:focus-visible .bs-region-tile__shape,
+.bs-region-tile.is-lifted:focus-visible .bs-region-tile__enlarged {
+  filter: brightness(1.18) drop-shadow(0 2px 4px rgba(7, 26, 51, 0.4));
 }
 .bs-region-tile:focus-visible .bs-region-tile__shape,
 .bs-region-tile:focus-visible .bs-region-tile__enlarged {

@@ -59,5 +59,7 @@ export const PROVINCE_COLORS = {
 export const UNASSIGNED_COLOR = '#c8ccd4';
 // 选中色兜底值（暗色主题由 --bs-map-selected 令牌覆盖）
 export const SELECTED_FALLBACK = '#C8102E';
+// tile 双形态地图选中分区强化色（中国红，#751 反馈 6）兜底值（暗色主题由 --bs-map-selected-strong 覆盖）
+export const SELECTED_STRONG_FALLBACK = '#DE2910';
 export const SELECTED_BORDER = '#8E0B21';
 export const BORDER_COLOR = 'rgba(7,26,51,.28)';

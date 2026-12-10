@@ -221,7 +221,10 @@ function groupLabel(group) {
 }
 
 function onSelect(code) {
-  const next = String(code || 'ALL');
+  // 反馈 3：点一次选取、再点同一分区即取消选取（地图块与分区按钮同走此函数，
+  // 台湾 emit 'ALL' 不受影响）；取消回全区时同时清掉省份下钻。
+  const requested = String(code || 'ALL');
+  const next = requested !== 'ALL' && requested === store.region ? 'ALL' : requested;
   store.setRegion(next);
   if (next === 'ALL') store.setProvince('');
   void writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });

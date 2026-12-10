@@ -352,6 +352,47 @@ test('分区页：默认六角视图可点选大区，视图可切换并持久�
   await expect(page.locator('.bs-region-map.is-ready')).toBeVisible({ timeout: 20000 });
 });
 
+test('分区页：再点同一分区取消选取回全区；hex 省界 outline 层齐备；hover 标签亮起', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+  await page.route('**/geo/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(geoJson) })
+  );
+
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
+  // 反馈 1/5：hex 每省 outline 轮廓层齐备（省界描边不描内部六角线）
+  await expect(page.locator('.bs-region-tile__outline')).toHaveCount(34);
+
+  // hover 亮起（反馈 6）：省名标签 hover 后变白（范围提亮为 CSS filter）
+  const jsTile = page.locator('.bs-region-tile[data-tile="320000"]');
+  await jsTile.hover();
+  await expect(jsTile.locator('.bs-region-tile__label')).toHaveCSS('fill', 'rgb(255, 255, 255)');
+
+  // 反馈 3：点上海 → 华东选中（浮上 7 省 / 暗 27 省）；再点上海 → 取消选取回全区
+  await page.locator('.bs-region-tile[data-tile="310000"] .bs-region-tile__enlarged').click();
+  await expect(page).toHaveURL(/region=EAST/);
+  await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(7);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(27);
+  await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(7);
+  await page.locator('.bs-region-tile[data-tile="310000"] .bs-region-tile__enlarged').click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
+  await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
+  await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(0);
+
+  // 分区按钮同样支持再点取消：点华东 → 再点华东 → 回全区
+  await page.locator('.bs-region-btn[data-region="EAST"]').click();
+  await expect(page).toHaveURL(/region=EAST/);
+  await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(7);
+  await page.locator('.bs-region-btn[data-region="EAST"]').click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
+  await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
+  await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(0);
+});
+
 test('分区页：tile 视图内子切换（蜂巢六角 ↔ 块状拼接）保持 34 省可点与选中态并持久化', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
