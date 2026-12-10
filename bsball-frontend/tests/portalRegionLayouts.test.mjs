@@ -11,6 +11,11 @@
 //   ⑥ 九段线缺席
 //   ⑦ 两模块体积 ≤ 上限
 //   ⑧ 配色区分度（HSV ≥ 0.15，按本模块算出的新共边关系）
+// 任务23 标签防碰撞（全局防碰撞放置）：
+//   T① 每省标签中心落在自己区域内（A=label∈本省格；C=PIP 本省块 / 小省自家放大块）
+//   T② 29 非放大省标签盒不撞放大块足迹、距引线 ≥ 0.1°（两形态）
+//   T③ 两形态标签盒两两不相交（估宽口径；京津/港澳物理无解对豁免）
+//   T④ 点名 12 省尽量居中（距质心 ≤ 容差）且无硬遮挡（逐省断言）
 // 运行：node --test tests/portalRegionLayouts.test.mjs
 // 注意：本测试**不 import 生成器**（生成器是 dev-only 且需 stdin 喂 GeoJSON）。
 import { test } from 'node:test';
@@ -1208,11 +1213,17 @@ test('④ 标签点落在本省多边形内（C：evenodd；5 小省落在放大
     assert.ok(Number.isInteger(lx) && Number.isInteger(ly), `${b.name} label 未量化`);
     if (ENLARGED_ADCODES.includes(b.adcode)) {
       assert.ok(b.enlarged && b.leader, `${b.name} 缺 enlarged / leader`);
-      assert.deepEqual(b.label, b.enlarged.center, `${b.name} label 未落在放大块中心`);
+      // 任务23：小省标签在自家放大块足迹内防碰撞避让（可偏离块中心 ≤0.4°）；引线仍止于块中心
+      const er = pointToRingsDist(lx, ly, parseD(b.enlarged.d));
+      if (!er.inside) problems.push(`${b.name} 标签不在放大块足迹内`);
+      const dxC = Math.abs(lx - b.enlarged.center[0]);
+      const dyC = Math.abs(ly - b.enlarged.center[1]);
+      if (dxC > 0.4 * BLOCK_UNIT || dyC > 0.4 * BLOCK_UNIT) {
+        problems.push(
+          `${b.name} 标签偏离放大块中心过大 (${(dxC / BLOCK_UNIT).toFixed(2)},${(dyC / BLOCK_UNIT).toFixed(2)})°`
+        );
+      }
       assert.deepEqual(b.leader.to, b.enlarged.center);
-      const rings = parseD(b.enlarged.d);
-      const r = pointToRingsDist(lx, ly, rings);
-      if (!r.inside) problems.push(`${b.name} 标签不在放大块内`);
     } else {
       assert.equal(b.enlarged, undefined, `${b.name} 不应有 enlarged`);
       assert.equal(b.leader, undefined, `${b.name} 不应有 leader`);
@@ -1327,4 +1338,310 @@ test('⑧ 配色区分度：按新共边关系（A 6 邻接 ∪ C 共享省对�
     worst >= COLOR_MIN_DISTANCE,
     `最差共边省对 ${rows[0].pair} HSV 距离 ${worst.toFixed(4)} < ${COLOR_MIN_DISTANCE}`
   );
+});
+
+// ---------- 任务23 标签防碰撞（与生成器 ⑤½/⑨½ 同口径） ----------
+// 字号 0.72°：桌面典型 scale≈0.17 时 TileMap fontSize=Math.max(13, 11/scale) → SVG 字高≈0.72°；
+// 文本盒 = 中文字数×字号估宽 + 四向边距 0.06°；引线安全距 0.1°（生成器 LEADER_CLEAR_DEG）。
+const LABEL_FONT_DEG = 0.72;
+const LABEL_PAD_DEG = 0.06;
+const LEADER_CLEAR_DEG = 0.1;
+// 用户点名省：陕西/重庆/江西/江苏 + 内蒙古/四川/西藏/青海/广东/湖南/新疆/广西
+const NAMED_PROVINCES = [
+  '610000', '500000', '360000', '320000', '150000', '510000',
+  '540000', '630000', '440000', '430000', '650000', '450000'
+];
+// 京津 / 港澳放大块聚集对：两放大块中心距 < 盒宽，标签盒物理无法分离，豁免盒相交断言
+const BOX_EXEMPT_PAIRS = new Set(['110000|120000', '810000|820000']);
+// 点名省居中容差：A 按 0.6° 格粒度允许避让移动 ≤ 1.6°（实测最大广东 1.52，港澳块/引线挤占）；
+// C 实测最大 0.52°，容差 0.6°。
+const NAMED_OFF_MAX_HEX = 1.6;
+const NAMED_OFF_MAX_BLOCK = 0.6;
+
+/** 标签文本盒（度平面）：中文字数×字号估宽 + 四向边距（与生成器 labelBox 同式）。 */
+function labelBoxDeg(cx, cy, name) {
+  const hw = (name.length * LABEL_FONT_DEG) / 2 + LABEL_PAD_DEG;
+  const hh = LABEL_FONT_DEG / 2 + LABEL_PAD_DEG;
+  return { cx, cy, hw, hh, x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh };
+}
+
+function boxesOverlapDeg(a, b) {
+  return !(a.x1 < b.x0 || a.x0 > b.x1 || a.y1 < b.y0 || a.y0 > b.y1);
+}
+
+/** 盒到线段的最小距离（度平面；0 = 线段穿过盒）。 */
+function boxToSegDistDeg(bb, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 === 0 ? 0 : ((bb.cx - ax) * dx + (bb.cy - ay) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  const px = ax + t * dx;
+  const py = ay + t * dy;
+  return Math.hypot(Math.max(bb.x0 - px, 0, px - bb.x1), Math.max(bb.y0 - py, 0, py - bb.y1));
+}
+
+/** 盒与环组相交（度平面）：环顶点落盒内 / 盒角在环内 / 盒边与环边严格相交。 */
+function boxHitsRingsDeg(bb, rings) {
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x > bb.x0 && x < bb.x1 && y > bb.y0 && y < bb.y1) return true;
+    }
+  }
+  const corners = [
+    [bb.x0, bb.y0],
+    [bb.x1, bb.y0],
+    [bb.x1, bb.y1],
+    [bb.x0, bb.y1]
+  ];
+  const edges = [
+    [corners[0], corners[1]],
+    [corners[1], corners[2]],
+    [corners[2], corners[3]],
+    [corners[3], corners[0]]
+  ];
+  for (const ring of rings) {
+    for (const [px, py] of corners) {
+      if (pointInRing(px, py, ring)) return true;
+    }
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      for (const e of edges) {
+        if (segsIntersect(ring[j], ring[i], e[0], e[1])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** pointy-top 六角顶点（度平面，顶点角 60i-90，与渲染端 tile 形状一致）。 */
+function hexVertsDeg(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i += 1) {
+    const a = (Math.PI / 180) * (60 * i - 90);
+    pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  return [pts];
+}
+
+/** 环面积加权质心（度平面；扁平环列表按绝对面积加权，洞环影响可忽略）。 */
+function centroidOfDeg(ringsSvg) {
+  let A = 0;
+  let X = 0;
+  let Y = 0;
+  for (const ring0 of ringsSvg) {
+    const ring = ring0.map(([x, y]) => [x / BLOCK_UNIT, y / BLOCK_UNIT]);
+    let a = 0;
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const cr = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+      a += cr;
+      cx += (ring[j][0] + ring[i][0]) * cr;
+      cy += (ring[j][1] + ring[i][1]) * cr;
+    }
+    a /= 2;
+    const absA = Math.abs(a);
+    A += absA;
+    X += absA * (a ? cx / (6 * a) : ring[0][0]);
+    Y += absA * (a ? cy / (6 * a) : ring[0][1]);
+  }
+  return { x: X / A, y: Y / A };
+}
+
+const toDegRings = (ringsSvg) => ringsSvg.map((ring) => ring.map(([x, y]) => [x / BLOCK_UNIT, y / BLOCK_UNIT]));
+
+// T① 每省标签中心落在自己区域内（A：非放大省 label∈本省格、小省 label∈放大块格；C：PIP 本省块，小省在自家放大块内）
+test('任务23 T① 每省标签中心落在自己区域内（两形态）', () => {
+  for (const tile of REGION_HEX) {
+    if (ENLARGED_ADCODES.includes(tile.adcode)) {
+      assert.equal(tile.label.r, tile.enlarged.r, `A ${tile.name} 标签中心不在自家放大块格`);
+      assert.equal(tile.label.c, tile.enlarged.c, `A ${tile.name} 标签中心不在自家放大块格`);
+      continue;
+    }
+    const hasCell = (cell) =>
+      tile.cells.some((v, i) => i % 2 === 0 && v === cell.r && tile.cells[i + 1] === cell.c);
+    assert.ok(hasCell(tile.label), `A ${tile.name} 标签中心不在本省格`);
+  }
+  for (const b of REGION_BLOCKS) {
+    const rings = ENLARGED_ADCODES.includes(b.adcode)
+      ? toDegRings(parseD(b.enlarged.d))
+      : toDegRings(blockRings.get(b.adcode));
+    const r = pointToRingsDist(b.label[0] / BLOCK_UNIT, b.label[1] / BLOCK_UNIT, rings);
+    assert.ok(r.inside, `C ${b.name} 标签中心不在本省${ENLARGED_ADCODES.includes(b.adcode) ? '放大块' : '块'}内`);
+  }
+});
+
+// T② 29 非放大省标签盒不撞放大块足迹、与引线距离 ≥ 阈值（两形态；小省标签在自家放大块上，豁免）
+test('任务23 T② 29 省标签盒不撞放大块足迹、距引线 ≥ 0.1°（两形态）', () => {
+  // A 形态（度平面）
+  const hexFootprints = REGION_HEX.filter((t) => t.enlarged).map((t) => {
+    const { cx, cy } = tileCenter(t.enlarged, HEX_EDGE_DEG);
+    return { name: t.name, rings: hexVertsDeg(cx, cy, HEX_EDGE_DEG * t.enlarged.scale) };
+  });
+  const hexLeaders = REGION_HEX.filter((t) => t.enlarged).map((t) => {
+    const from = tileCenter(t.leader.from, HEX_EDGE_DEG);
+    const to = tileCenter(t.leader.to, HEX_EDGE_DEG);
+    return { name: t.name, x1: from.cx, y1: from.cy, x2: to.cx, y2: to.cy };
+  });
+  let hexChecked = 0;
+  for (const tile of REGION_HEX) {
+    if (ENLARGED_ADCODES.includes(tile.adcode)) continue;
+    hexChecked += 1;
+    const { cx, cy } = tileCenter(tile.label, HEX_EDGE_DEG);
+    const bb = labelBoxDeg(cx, cy, tile.name);
+    for (const f of hexFootprints) {
+      assert.ok(!boxHitsRingsDeg(bb, f.rings), `A ${tile.name} 标签盒撞 ${f.name} 放大块足迹`);
+    }
+    for (const l of hexLeaders) {
+      const d = boxToSegDistDeg(bb, l.x1, l.y1, l.x2, l.y2);
+      assert.ok(
+        d >= LEADER_CLEAR_DEG,
+        `A ${tile.name} 标签盒距 ${l.name} 引线 ${d.toFixed(3)}° < ${LEADER_CLEAR_DEG}°`
+      );
+    }
+  }
+  assert.equal(hexChecked, 29);
+  // C 形态（SVG 单位 → 度平面）
+  const blkFootprints = REGION_BLOCKS.filter((b) => b.enlarged).map((b) => ({
+    name: b.name,
+    rings: toDegRings(parseD(b.enlarged.d))
+  }));
+  const blkLeaders = REGION_BLOCKS.filter((b) => b.leader).map((b) => ({
+    name: b.name,
+    x1: b.leader.from[0] / BLOCK_UNIT,
+    y1: b.leader.from[1] / BLOCK_UNIT,
+    x2: b.leader.to[0] / BLOCK_UNIT,
+    y2: b.leader.to[1] / BLOCK_UNIT
+  }));
+  let blkChecked = 0;
+  for (const b of REGION_BLOCKS) {
+    if (ENLARGED_ADCODES.includes(b.adcode)) continue;
+    blkChecked += 1;
+    const bb = labelBoxDeg(b.label[0] / BLOCK_UNIT, b.label[1] / BLOCK_UNIT, b.name);
+    for (const f of blkFootprints) {
+      assert.ok(!boxHitsRingsDeg(bb, f.rings), `C ${b.name} 标签盒撞 ${f.name} 放大块足迹`);
+    }
+    for (const l of blkLeaders) {
+      const d = boxToSegDistDeg(bb, l.x1, l.y1, l.x2, l.y2);
+      assert.ok(
+        d >= LEADER_CLEAR_DEG,
+        `C ${b.name} 标签盒距 ${l.name} 引线 ${d.toFixed(3)}° < ${LEADER_CLEAR_DEG}°`
+      );
+    }
+  }
+  assert.equal(blkChecked, 29);
+});
+
+// T③ 两形态标签盒两两不相交（估宽口径；京津/港澳放大块聚集对物理无解，豁免）
+test('任务23 T③ 两形态标签盒两两不相交（估宽口径；京津/港澳豁免）', () => {
+  const hexBoxes = REGION_HEX.map((t) => {
+    const { cx, cy } = tileCenter(t.label, HEX_EDGE_DEG);
+    return { name: t.name, box: labelBoxDeg(cx, cy, t.name) };
+  });
+  for (let i = 0; i < hexBoxes.length; i += 1) {
+    for (let j = i + 1; j < hexBoxes.length; j += 1) {
+      assert.ok(
+        !boxesOverlapDeg(hexBoxes[i].box, hexBoxes[j].box),
+        `A ${hexBoxes[i].name} 与 ${hexBoxes[j].name} 标签盒相交`
+      );
+    }
+  }
+  const blkBoxes = REGION_BLOCKS.map((b) => ({
+    ad: b.adcode,
+    name: b.name,
+    box: labelBoxDeg(b.label[0] / BLOCK_UNIT, b.label[1] / BLOCK_UNIT, b.name)
+  }));
+  let exempted = 0;
+  for (let i = 0; i < blkBoxes.length; i += 1) {
+    for (let j = i + 1; j < blkBoxes.length; j += 1) {
+      const pairKey = `${blkBoxes[i].ad}|${blkBoxes[j].ad}`;
+      if (BOX_EXEMPT_PAIRS.has(pairKey)) {
+        exempted += 1;
+        continue;
+      }
+      assert.ok(
+        !boxesOverlapDeg(blkBoxes[i].box, blkBoxes[j].box),
+        `C ${blkBoxes[i].name} 与 ${blkBoxes[j].name} 标签盒相交`
+      );
+    }
+  }
+  assert.equal(exempted, 2, '豁免对应恰好为京津 / 港澳两对');
+});
+
+// T④ 点名 12 省尽量居中（距质心 ≤ 容差）且无硬遮挡（足迹 / 引线 / 他省标签盒）
+test('任务23 T④ 点名 12 省距质心 ≤ 容差且无硬遮挡（逐省）', () => {
+  const hexFootprints = REGION_HEX.filter((t) => t.enlarged).map((t) => {
+    const { cx, cy } = tileCenter(t.enlarged, HEX_EDGE_DEG);
+    return { name: t.name, rings: hexVertsDeg(cx, cy, HEX_EDGE_DEG * t.enlarged.scale) };
+  });
+  const hexLeaders = REGION_HEX.filter((t) => t.enlarged).map((t) => {
+    const from = tileCenter(t.leader.from, HEX_EDGE_DEG);
+    const to = tileCenter(t.leader.to, HEX_EDGE_DEG);
+    return { name: t.name, x1: from.cx, y1: from.cy, x2: to.cx, y2: to.cy };
+  });
+  const blkFootprints = REGION_BLOCKS.filter((b) => b.enlarged).map((b) => ({
+    name: b.name,
+    rings: toDegRings(parseD(b.enlarged.d))
+  }));
+  const blkLeaders = REGION_BLOCKS.filter((b) => b.leader).map((b) => ({
+    name: b.name,
+    x1: b.leader.from[0] / BLOCK_UNIT,
+    y1: b.leader.from[1] / BLOCK_UNIT,
+    x2: b.leader.to[0] / BLOCK_UNIT,
+    y2: b.leader.to[1] / BLOCK_UNIT
+  }));
+  const blkBoxes = REGION_BLOCKS.map((b) => ({
+    ad: b.adcode,
+    name: b.name,
+    box: labelBoxDeg(b.label[0] / BLOCK_UNIT, b.label[1] / BLOCK_UNIT, b.name)
+  }));
+  for (const ad of NAMED_PROVINCES) {
+    const tile = hexByCode.get(ad);
+    const b = blockByCode.get(ad);
+    assert.ok(tile && b, `点名省缺失：${ad}`);
+    // A：距本省格簇质心 ≤ 容差；不撞足迹 / 引线
+    let sx = 0;
+    let sy = 0;
+    const n = tile.cells.length / 2;
+    for (let i = 0; i < tile.cells.length; i += 2) {
+      const { cx, cy } = tileCenter({ r: tile.cells[i], c: tile.cells[i + 1] }, HEX_EDGE_DEG);
+      sx += cx;
+      sy += cy;
+    }
+    const { cx: hlx, cy: hly } = tileCenter(tile.label, HEX_EDGE_DEG);
+    const hexOff = Math.hypot(hlx - sx / n, hly - sy / n);
+    assert.ok(
+      hexOff <= NAMED_OFF_MAX_HEX,
+      `A ${tile.name} 标签距格簇质心 ${hexOff.toFixed(3)}° > ${NAMED_OFF_MAX_HEX}°`
+    );
+    const hbb = labelBoxDeg(hlx, hly, tile.name);
+    for (const f of hexFootprints) {
+      assert.ok(!boxHitsRingsDeg(hbb, f.rings), `A ${tile.name} 标签盒撞 ${f.name} 放大块足迹`);
+    }
+    for (const l of hexLeaders) {
+      const d = boxToSegDistDeg(hbb, l.x1, l.y1, l.x2, l.y2);
+      assert.ok(d >= LEADER_CLEAR_DEG, `A ${tile.name} 标签盒距 ${l.name} 引线 ${d.toFixed(3)}° < ${LEADER_CLEAR_DEG}°`);
+    }
+    // C：距面积加权质心 ≤ 容差；不撞足迹 / 引线 / 他省标签盒
+    const g = centroidOfDeg(blockRings.get(ad));
+    const lx = b.label[0] / BLOCK_UNIT;
+    const ly = b.label[1] / BLOCK_UNIT;
+    const blkOff = Math.hypot(lx - g.x, ly - g.y);
+    assert.ok(
+      blkOff <= NAMED_OFF_MAX_BLOCK,
+      `C ${b.name} 标签距面积质心 ${blkOff.toFixed(3)}° > ${NAMED_OFF_MAX_BLOCK}°`
+    );
+    const bbb = labelBoxDeg(lx, ly, b.name);
+    for (const f of blkFootprints) {
+      assert.ok(!boxHitsRingsDeg(bbb, f.rings), `C ${b.name} 标签盒撞 ${f.name} 放大块足迹`);
+    }
+    for (const l of blkLeaders) {
+      const d = boxToSegDistDeg(bbb, l.x1, l.y1, l.x2, l.y2);
+      assert.ok(d >= LEADER_CLEAR_DEG, `C ${b.name} 标签盒距 ${l.name} 引线 ${d.toFixed(3)}° < ${LEADER_CLEAR_DEG}°`);
+    }
+    for (const o of blkBoxes) {
+      if (o.ad === ad || BOX_EXEMPT_PAIRS.has(`${ad}|${o.ad}`) || BOX_EXEMPT_PAIRS.has(`${o.ad}|${ad}`)) continue;
+      assert.ok(!boxesOverlapDeg(bbb, o.box), `C ${b.name} 标签盒与 ${o.name} 标签盒相交`);
+    }
+  }
 });

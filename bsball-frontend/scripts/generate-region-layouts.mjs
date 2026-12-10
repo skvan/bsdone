@@ -102,7 +102,13 @@ const ISLAND_ADCODES = ['710000', '460000']; // 台湾/海南：离岸，不与�
 const ENLARGED_BLOCK_SIZE_DEG = 1.2; // C 形态放大块目标最长边（度）
 const ENLARGED_SIZE_STEPS = [ENLARGED_BLOCK_SIZE_DEG, 1.0, 0.8, 0.65]; // C 放大块尺寸回退阶梯
 const MIN_ENLARGED_SCALE = 1.6; // A 放大块线性倍数下限（低于此值不再视为「放大」）
-const OVERLAP_EPS_DEG = 0.02; // 量化后（渲染数据）重叠判定容差（平面度）：侵入深度 ≤ 该值视为「擦边」而非重叠
+const OVERLAP_EPS_DEG = 0.02; // 量化后（渲染数据）重叠判定容差（平面度）： 侵入深度 ≤ 该值视为「擦边」而非重叠
+// 任务23 标签防碰撞口径（度平面，1°=BLOCK_UNIT 个 SVG 用户单位）：
+//   渲染端 SVG 字高 = max(13/scale, 11)（屏 px 折算 viewBox 单位），桌面典型 scale≈0.17 → ≈0.72°。
+//   文本盒 = 中文字数×字宽（≈字号）+ 四向边距 PAD；引线净距阈值用于「引线不穿字」。
+const LABEL_FONT_DEG = 0.72;
+const LABEL_PAD_DEG = 0.06;
+const LEADER_CLEAR_DEG = 0.1;
 const REPAIR_EPS_DEG = 0.012; // 未量化收敛门槛：比 OVERLAP_EPS_DEG 更严，给量化舍入（实测最多放大 ≈0.006°）留余量
 const MERGE_MAX_DEV_DEG = 0.02; // 共享链配对：两条同端点段判定为「同一条省界」的最大几何偏离（度）
 const NAME_SUFFIX = /(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/;
@@ -213,6 +219,90 @@ function pointToRingsDist(px, py, rings) {
     if (pointInRing(px, py, ring)) hits += 1;
   }
   return { dist: minD, inside: hits % 2 === 1 };
+}
+
+// ---------- 标签防碰撞工具（任务23，度平面） ----------
+/** 标签文本盒：中心 + 半宽半高（中文字数×字号估宽 + 四向边距）。 */
+function labelBox(cx, cy, name, fontDeg = LABEL_FONT_DEG) {
+  const hw = (name.length * fontDeg) / 2 + LABEL_PAD_DEG;
+  const hh = fontDeg / 2 + LABEL_PAD_DEG;
+  return { cx, cy, hw, hh, x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh };
+}
+
+function boxOverlap(a, b) {
+  return !(a.x1 < b.x0 || a.x0 > b.x1 || a.y1 < b.y0 || a.y0 > b.y1);
+}
+
+/**
+ * 盒与环组（扁平环列表，evenodd）相交判定：
+ * 环顶点落盒内 / 盒角在环组内 / 盒边与环边严格相交（共点共边不算）。
+ */
+function boxHitsRings(bb, rings) {
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x > bb.x0 && x < bb.x1 && y > bb.y0 && y < bb.y1) return true;
+    }
+  }
+  const corners = [
+    [bb.x0, bb.y0],
+    [bb.x1, bb.y0],
+    [bb.x1, bb.y1],
+    [bb.x0, bb.y1]
+  ];
+  for (const [x, y] of corners) {
+    if (pointToRingsDist(x, y, rings).inside) return true;
+  }
+  const edges = [
+    [corners[0], corners[1]],
+    [corners[1], corners[2]],
+    [corners[2], corners[3]],
+    [corners[3], corners[0]]
+  ];
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      for (const e of edges) {
+        if (segsIntersect(ring[j], ring[i], e[0], e[1])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** 盒到线段的距离（0 = 线段穿过盒或端点落盒内）。 */
+function boxToSegDist(bb, ax, ay, bx, by) {
+  const corners = [
+    [bb.x0, bb.y0],
+    [bb.x1, bb.y0],
+    [bb.x1, bb.y1],
+    [bb.x0, bb.y1]
+  ];
+  const edges = [
+    [corners[0], corners[1]],
+    [corners[1], corners[2]],
+    [corners[2], corners[3]],
+    [corners[3], corners[0]]
+  ];
+  const a = [ax, ay];
+  const b = [bx, by];
+  for (const e of edges) {
+    if (segsIntersect(a, b, e[0], e[1])) return 0;
+  }
+  for (const [px, py] of [a, b]) {
+    if (px > bb.x0 && px < bb.x1 && py > bb.y0 && py < bb.y1) return 0;
+  }
+  let d = Infinity;
+  const samples = [...corners, [bb.cx, bb.y0], [bb.cx, bb.y1], [bb.x0, bb.cy], [bb.x1, bb.cy]];
+  for (const [px, py] of samples) {
+    d = Math.min(d, pointToSegDist(px, py, ax, ay, bx, by));
+  }
+  return d;
+}
+
+/** 多边形数组（[poly, ...]，每 poly = [outer, ...holes]）压平成环列表。 */
+function polyRings(polys) {
+  const rings = [];
+  for (const poly of polys) for (const ring of poly) rings.push(ring);
+  return rings;
 }
 
 function pointInProvince(px, py, prov) {
@@ -917,6 +1007,97 @@ function buildHexLayout(provinces, proj) {
       lat: Number((proj.latTop - chosen.cy).toFixed(2)),
       leaderLenDeg: Number(chosen.d.toFixed(3))
     });
+  }
+
+  // ⑤½ 标签全局防碰撞（任务23）：非放大省的标签格在「本省格」候选里按
+  //    冲突最少（放大块足迹 / 引线 / 已放标签盒 / 邻省格六角=异色遮挡）→ 距簇质心最近挑选；
+  //    放置顺序按格数升序（小省优先挑好位置）。5 小省标签固定在放大块格上，不参与。
+  {
+    const leaderSegs = [];
+    for (const adcode of ENLARGED_ADCODES) {
+      const from = fromCellOf.get(adcode);
+      const to = plan.get(adcode);
+      const a = cellCenter(from.r, from.c);
+      const b = cellCenter(to.r, to.c);
+      leaderSegs.push({ adcode, x1: a.cx, y1: a.cy, x2: b.cx, y2: b.cy });
+    }
+    const enlargedHexes = [];
+    for (const adcode of ENLARGED_ADCODES) {
+      const en = enlarged.get(adcode);
+      const { cx, cy } = cellCenter(en.r, en.c);
+      enlargedHexes.push({ adcode, rings: [hexVerts(cx, cy, R * en.scale)] });
+    }
+    // 邻格障碍（他省异色格）：全部省格中心，判定时 bbox 预筛。owner 的值是省份索引。
+    const grid = [];
+    for (const [k, pi] of owner) {
+      const [r, c] = parseKey(k);
+      const { cx, cy } = cellCenter(r, c);
+      grid.push({ cx, cy, pi });
+    }
+    const placedBoxes = [];
+    for (const adcode of ENLARGED_ADCODES) {
+      const si = provinces.findIndex((p) => p.adcode === adcode);
+      const en = enlarged.get(adcode);
+      const { cx, cy } = cellCenter(en.r, en.c);
+      placedBoxes.push({ adcode, box: labelBox(cx, cy, provinces[si].name) });
+    }
+    const order = provinces
+      .map((p, i) => ({ i, n: (cellsByProv.get(i) || []).length }))
+      .filter(({ i }) => !ENLARGED_ADCODES.includes(provinces[i].adcode))
+      .sort((a, b) => a.n - b.n || a.i - b.i);
+    for (const { i } of order) {
+      const p = provinces[i];
+      const cells = cellsByProv.get(i) || [];
+      if (!cells.length) continue;
+      let sx = 0;
+      let sy = 0;
+      for (const cl of cells) {
+        const { cx, cy } = cellCenter(cl.r, cl.c);
+        sx += cx;
+        sy += cy;
+      }
+      const gx = sx / cells.length;
+      const gy = sy / cells.length;
+      const cands = cells
+        .map((cl) => {
+          const { cx, cy } = cellCenter(cl.r, cl.c);
+          return { r: cl.r, c: cl.c, cx, cy, d: Math.hypot(cx - gx, cy - gy) };
+        })
+        .sort((a, b) => a.d - b.d || a.r - b.r || a.c - b.c);
+      let best = null;
+      for (const cand of cands) {
+        const bb = labelBox(cand.cx, cand.cy, p.name);
+        // 分层冲突：hard = 放大块足迹 / 引线 / 已放标签盒（直接遮挡）；soft = 邻省格异色（观感干扰）
+        let hard = 0;
+        let soft = 0;
+        for (const e of enlargedHexes) {
+          if (boxHitsRings(bb, e.rings)) hard += 1;
+        }
+        for (const l of leaderSegs) {
+          if (boxToSegDist(bb, l.x1, l.y1, l.x2, l.y2) < LEADER_CLEAR_DEG) hard += 1;
+        }
+        for (const pb of placedBoxes) {
+          if (boxOverlap(bb, pb.box)) hard += 1;
+        }
+        for (const g of grid) {
+          if (g.pi === i) continue;
+          if (Math.abs(g.cx - cand.cx) > bb.hw + R || Math.abs(g.cy - cand.cy) > bb.hh + R) continue;
+          if (boxHitsRings(bb, [hexVerts(g.cx, g.cy, R)])) soft += 1;
+        }
+        if (
+          !best ||
+          hard < best.hard ||
+          (hard === best.hard && soft < best.soft) ||
+          (hard === best.hard && soft === best.soft && cand.d < best.d - 1e-9)
+        ) {
+          best = { hard, soft, d: cand.d, r: cand.r, c: cand.c };
+        }
+        if (best.hard === 0 && best.soft === 0) break; // 候选已按距质心升序，首个零冲突即最优
+      }
+      labelCell.set(i, { r: best.r, c: best.c });
+      const { cx, cy } = cellCenter(best.r, best.c);
+      placedBoxes.push({ adcode: p.adcode, box: labelBox(cx, cy, p.name) });
+    }
   }
 
   return {
@@ -1626,6 +1807,131 @@ function buildBlockLayout(provinces, proj) {
     }
   }
   const vertexPairs = [...vertexPairSet].map((k) => k.split('-').map(Number));
+
+  // ⑨½ 标签全局防碰撞（任务23）：全 34 省标签在「硬约束区域内」重挑落点——
+  //    29 省 = 本省多边形内网格采样（evenodd 全环 PIP，含河北洞环语义）；
+  //    5 小省 = 自家放大块足迹内采样（区域容纳不下完整文本盒时回退到中心点 PIP）。
+  //    目标：冲突最少（放大块足迹 / 引线 / 已放标签盒 / 他省块=异色遮挡）→ 距目标点
+  //    （29 省=面积加权质心、小省=放大块中心）最近；放置顺序按省面积升序（小省优先挑好位置）。
+  //    小省候选全部同分（盒必然压邻块）时回退到距块中心最近 = 放大块中心，行为与旧版一致。
+  {
+    const leaderSegs = [...enlargedLeader].map(([adcode, ld]) => ({
+      adcode,
+      x1: ld.from[0],
+      y1: ld.from[1],
+      x2: ld.to[0],
+      y2: ld.to[1]
+    }));
+    const enlargedRings = [...enlargedBlocks].map(([adcode, en]) => ({ adcode, rings: en.poly }));
+    const provRings = provinces.map((_, j) => polyRings(blockPolys[j]));
+    const order = provinces
+      .map((p, i) => ({ i, area: provinceArea(blockPolys[i]) }))
+      .sort((a, b) => a.area - b.area || a.i - b.i);
+    const placedBoxes = [];
+    const STEP = 0.1; // 内网格采样步长（度）
+    // 面积加权质心（度平面，多边形洞环以负面积并入）：polylabel 是「最大内切圆心」，
+    // 对内蒙古/西藏这类多部件/细长省可能落在宽阔部（呼伦贝尔/藏北）而非视觉中央，
+    // 任务23 要求「尽量居中」故改用质心作目标。
+    const centroidOf = (polys) => {
+      let A = 0;
+      let X = 0;
+      let Y = 0;
+      for (const poly of polys) {
+        for (let k = 0; k < poly.length; k += 1) {
+          const ring = poly[k];
+          let a = 0;
+          let cx = 0;
+          let cy = 0;
+          for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+            const cross = ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+            a += cross;
+            cx += (ring[j][0] + ring[i][0]) * cross;
+            cy += (ring[j][1] + ring[i][1]) * cross;
+          }
+          a /= 2;
+          const s = k === 0 ? 1 : -1; // 洞环以负面积并入
+          A += s * a;
+          X += s * a * (a ? cx / (6 * a) : ring[0][0]);
+          Y += s * a * (a ? cy / (6 * a) : ring[0][1]);
+        }
+      }
+      return { x: X / A, y: Y / A };
+    };
+    for (const { i } of order) {
+      const p = provinces[i];
+      const isSmall = ENLARGED_ADCODES.includes(p.adcode);
+      let regionRings = null;
+      let regionBb = null;
+      let target = null;
+      if (isSmall) {
+        const en = enlargedBlocks.get(p.adcode);
+        regionRings = en.poly;
+        regionBb = bboxOf(en.poly[0]);
+        target = { x: en.center[0], y: en.center[1] };
+      } else {
+        regionRings = provRings[i];
+        regionBb = blockBbox[i];
+        target = centroidOf(blockPolys[i]); // 面积加权质心（尽量居中）
+      }
+      const half = labelBox(0, 0, p.name);
+      const cands = [];
+      for (let x = regionBb.minX + half.hw; x <= regionBb.maxX - half.hw + 1e-9; x += STEP) {
+        for (let y = regionBb.minY + half.hh; y <= regionBb.maxY - half.hh + 1e-9; y += STEP) {
+          if (!pointToRingsDist(x, y, regionRings).inside) continue;
+          cands.push({ x, y, d: Math.hypot(x - target.x, y - target.y) });
+        }
+      }
+      if (!cands.length) {
+        // 退化：区域内容纳不下完整文本盒 → 放宽为「中心点落在区域内」
+        for (let x = regionBb.minX; x <= regionBb.maxX + 1e-9; x += STEP) {
+          for (let y = regionBb.minY; y <= regionBb.maxY + 1e-9; y += STEP) {
+            if (!pointToRingsDist(x, y, regionRings).inside) continue;
+            cands.push({ x, y, d: Math.hypot(x - target.x, y - target.y) });
+          }
+        }
+      }
+      cands.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
+      let best = null;
+      for (const cand of cands) {
+        const bx = labelBox(cand.x, cand.y, p.name);
+        // 分层冲突：hard = 放大块足迹 / 引线 / 已放标签盒（直接遮挡）；soft = 他省块异色（观感干扰）
+        let hard = 0;
+        let soft = 0;
+        for (const e of enlargedRings) {
+          if (isSmall && e.adcode === p.adcode) continue;
+          if (boxHitsRings(bx, e.rings)) hard += 1;
+        }
+        for (const l of leaderSegs) {
+          if (isSmall && l.adcode === p.adcode) continue;
+          if (boxToSegDist(bx, l.x1, l.y1, l.x2, l.y2) < LEADER_CLEAR_DEG) hard += 1;
+        }
+        for (const pb of placedBoxes) {
+          if (boxOverlap(bx, pb.box)) hard += 1;
+        }
+        for (let j = 0; j < provinces.length; j += 1) {
+          if (j === i) continue;
+          const ob = blockBbox[j];
+          if (bx.x1 < ob.minX || bx.x0 > ob.maxX || bx.y1 < ob.minY || bx.y0 > ob.maxY) continue;
+          if (boxHitsRings(bx, provRings[j])) soft += 1;
+        }
+        if (
+          !best ||
+          hard < best.hard ||
+          (hard === best.hard && soft < best.soft) ||
+          (hard === best.hard && soft === best.soft && cand.d < best.d - 1e-9)
+        ) {
+          best = { hard, soft, d: cand.d, x: cand.x, y: cand.y };
+        }
+        if (best.hard === 0 && best.soft === 0) break;
+      }
+      if (!best) {
+        // 双重退化：网格未命中任何 PIP 点（理论上不可能）→ 直接落在目标点
+        best = { hard: Infinity, soft: 0, d: 0, x: target.x, y: target.y };
+      }
+      blockLabel.set(i, { x: best.x, y: best.y });
+      placedBoxes.push({ adcode: p.adcode, box: labelBox(best.x, best.y, p.name) });
+    }
+  }
 
   return {
     arcs,
@@ -2813,7 +3119,8 @@ function runSelfChecks(ctx) {
         if (!en || !lb || lb.r !== en.r || lb.c !== en.c) problems.push(`A ${nm} 标签未落在放大块`);
         const eb = block.enlargedBlocks.get(adcode);
         const bl = block.blockLabel.get(i);
-        if (!eb || !bl || Math.abs(bl.x - eb.center[0]) > 1e-9 || Math.abs(bl.y - eb.center[1]) > 1e-9) {
+        // 任务23：小省标签在自家放大块足迹内防碰撞避让（可偏离块中心），PIP 判定
+        if (!eb || !bl || !pointToRingsDist(bl.x, bl.y, eb.poly).inside) {
           problems.push(`C ${nm} 标签未落在放大块`);
         }
       } else {
