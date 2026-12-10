@@ -47,7 +47,8 @@
 // hexGeometry pad=0 使同省与跨省六角无缝相邻（马赛克效果，无内部线条）。
 // 34 省全独立配色（PROVINCE_COLORS，相邻省可区分）；选中反馈按分区生效——
 // 选中分区或点击省份时，该分区全部省份一起放大 + 变红（--bs-map-selected），其余省暗化；
-// region=ALL 时仅台湾（710000）亮起（台湾是「全区」的视觉代表），其余省不暗化。
+// region=ALL（含缺省）时全部 34 省一起亮起（全区=所有省份均为选中态，反馈 8：台湾不再独亮），
+// 且不暗化任何省。
 // 台湾/香港/澳门均可点选：台湾归属「全区」、港澳归属「华南」（映射见 portalRegionQuery.js）。
 // 布局数据来自 portalRegionTileLayout.js（由 scripts/generate-region-tilegram.mjs 生成，
 // 以常量提交，运行时不读 GeoJSON）；选中色与实景图共用 portalRegionPalette 口径。
@@ -97,12 +98,12 @@ function readCssVar(name, fallback) {
 
 const tiles = computed(() => {
   const highlight = selectedColor.value;
-  // region=ALL（含缺省）：仅台湾亮起，其余省保持常态（不暗化）；
+  // region=ALL（含缺省）：全部 34 省一起选中（全区=所有省份亮起），不暗化任何省；
   // region=七区之一：该区省份整体选中，其余省暗化
   const isAll = !props.region || props.region === 'ALL';
   return REGION_TILEGRAM.map((tile) => {
     const code = regionCodeFromProvinceAdcode(tile.adcode);
-    const selected = isAll ? tile.adcode === '710000' : code === props.region;
+    const selected = isAll ? true : code === props.region;
     const dim = !isAll && !selected;
     const regionName = code === 'ALL' ? t('region.allShort') : regionLabel(code);
     const label = `${tile.name}（${regionName}）`;

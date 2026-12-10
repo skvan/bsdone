@@ -309,19 +309,31 @@ test('分区页：默认六角视图可点选大区，视图可切换并持久�
   await expect(page.locator('.bs-region-tile')).toHaveCount(34);
   await expect(page.locator('.bs-region-viewswitch__btn[data-view="tile"]')).toHaveAttribute('aria-pressed', 'true');
 
-  // 点上海格 → 华东（小行政区与大省等大可点）
+  // 反馈 8：默认全区态（region 缺省=ALL）= 34 省全部选中亮起，不暗化任何省
+  await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
+
+  // 点上海格 → 华东（小行政区与大省等大可点）：华东 7 省（沪苏浙皖闽赣鲁）选中，其余 27 省暗化
   await page.locator('.bs-region-tile[data-tile="310000"]').click();
   await expect(page).toHaveURL(/region=EAST/);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华东');
+  await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(7);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(27);
 
   // 港澳台可选化（反馈 6）：香港→华南；台湾→全区（全区=清掉 URL 的 region 参数，同「全区按钮」）
   await expect(page.locator('.bs-region-tile[data-tile="810000"]')).toHaveAttribute('role', 'button');
   await page.locator('.bs-region-tile[data-tile="810000"]').click();
   await expect(page).toHaveURL(/region=SOUTH/);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
+  // 七区选中语义（华南 = 粤桂琼港澳 5 省亮，其余暗化）
+  await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(5);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(29);
   await page.locator('.bs-region-tile[data-tile="710000"]').click();
   await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
+  // 台湾点击=全区：34 省恢复全部选中、无暗化（全区=全部省份+台湾一起亮起）
+  await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
 
   // 切到实景：六角卸载、ECharts 就绪、偏好写入 localStorage
   await page.locator('.bs-region-viewswitch__btn[data-view="real"]').click();
