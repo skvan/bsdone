@@ -1,5 +1,27 @@
 <template>
   <div class="bs-region-map bs-region-map--tile is-ready">
+    <div class="bs-region-styleswitch" role="group" :aria-label="t('region.viewSwitch')">
+      <button
+        type="button"
+        class="bs-region-styleswitch__btn"
+        :class="{ 'is-active': style === 'hex' }"
+        :aria-pressed="style === 'hex'"
+        data-style="hex"
+        @click="setStyle('hex')"
+      >
+        {{ t('region.styleHex') }}
+      </button>
+      <button
+        type="button"
+        class="bs-region-styleswitch__btn"
+        :class="{ 'is-active': style === 'block' }"
+        :aria-pressed="style === 'block'"
+        data-style="block"
+        @click="setStyle('block')"
+      >
+        {{ t('region.styleBlock') }}
+      </button>
+    </div>
     <svg
       ref="svg"
       class="bs-region-tile__svg"
@@ -7,7 +29,7 @@
       preserveAspectRatio="xMidYMid meet"
       role="group"
       :aria-label="t('region.selectTitle')"
-      :style="{ '--tile-font': `${fontSize}px` }"
+      :style="{ '--tile-font': `${fontSize}px`, '--tile-border': borderColor }"
     >
       <g
         v-for="tile in tiles"
@@ -26,15 +48,33 @@
         @click="emit('select', tile.code)"
         @keydown="onKeydown($event, tile)"
       >
-        <polygon
-          v-for="(cell, i) in tile.cells"
-          :key="i"
+        <path
           class="bs-region-tile__shape"
-          :points="cell.points"
+          :d="tile.d"
           :fill="tile.fill"
+          fill-rule="evenodd"
+        />
+        <path
+          v-if="tile.enlargedD"
+          class="bs-region-tile__enlarged"
+          :d="tile.enlargedD"
+          :fill="tile.fill"
+          fill-rule="evenodd"
         />
         <text class="bs-region-tile__label" :x="tile.cx" :y="tile.cy">{{ tile.name }}</text>
         <title>{{ tile.title }}</title>
+      </g>
+      <!-- 引线独立 overlay 层：置于省 g 之外，避免省 g 的 bbox 膨胀影响点击命中 -->
+      <g class="bs-region-tile__leaders" aria-hidden="true" style="pointer-events: none">
+        <line
+          v-for="leader in leaders"
+          :key="leader.adcode"
+          class="bs-region-tile__leader"
+          :x1="leader.x1"
+          :y1="leader.y1"
+          :x2="leader.x2"
+          :y2="leader.y2"
+        />
       </g>
     </svg>
     <p class="bs-region-map__tip">{{ t('region.mapTipTile') }}</p>
@@ -42,30 +82,36 @@
 </template>
 
 <script setup>
-// #751 —— 分区页「等大六角 × 面积枚数」tilegram 视图（tile cartogram）。
-// 色块面积按实际占比呈现：每省由若干等大六角拼成（格数 ∝ 面积^0.4，总数 88），
-// hexGeometry pad=0 使同省与跨省六角无缝相邻（马赛克效果，无内部线条）。
-// 34 省全独立配色（PROVINCE_COLORS，相邻省可区分）；选中反馈按分区生效——
-// 选中分区或点击省份时，该分区全部省份一起放大 + 变红（--bs-map-selected），其余省暗化；
-// region=ALL（含缺省）时全部 34 省一起亮起（全区=所有省份均为选中态，反馈 8：台湾不再独亮），
-// 且不暗化任何省。
-// 台湾/香港/澳门均可点选：台湾归属「全区」、港澳归属「华南」（映射见 portalRegionQuery.js）。
-// 布局数据来自 portalRegionTileLayout.js（由 scripts/generate-region-tilegram.mjs 生成，
-// 以常量提交，运行时不读 GeoJSON）；选中色与实景图共用 portalRegionPalette 口径。
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+// #751 —— 分区页 tile 视图双形态（任务 #14）：
+//   A「六角蜂巢」（默认）：等大尖顶六角，格心落在哪个省就属哪个省，轮廓与相对位置来自真实地理；
+//   C「块状拼接」：真实省界拓扑保持简化（arc 单次 DP 回填，省界不开缝），大小不一的直边块。
+// 两者共用同一套交互契约：34 个省 g（role=button / tabindex / aria-pressed / <title>）、
+// region=ALL（含缺省）→ 34 省全部 is-selected 且无 is-dim；选中七区之一 → 该区各省 selected、其余 dim。
+// 京津沪港澳 5 省面积极小：用外置放大块（enlarged）+ 引线（leader）标示，
+// 放大块属于该省 g（可点、随选中态变色），引线画在独立 overlay 层（不参与点击命中）。
+// 台湾点击仍 emit 'ALL'、港澳 emit 'SOUTH'（映射见 portalRegionQuery.js，不在此改）。
+// 布局数据来自 portalRegionHexLayout.js / portalRegionBlockLayout.js（由
+// scripts/generate-region-layouts.mjs 产出后以常量提交，运行时不读 GeoJSON）。
+// 几何口径单一来源：hex 形态的格心一律走 tileCenter()（0 基 odd-r，奇数行右移半格），
+// 六角顶点一律走 hexGeometry().pointsAt()，**不得在组件内另写行相位**。
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { regionCodeFromProvinceAdcode } from '../../utils/portalRegionQuery';
 import {
   PROVINCE_COLORS,
   UNASSIGNED_COLOR,
-  SELECTED_FALLBACK
+  SELECTED_FALLBACK,
+  BORDER_COLOR
 } from '../../utils/portalRegionPalette';
 import {
-  REGION_TILEGRAM,
+  HEX_EDGE_DEG,
+  ENLARGED_HEX_SCALE,
+  REGION_HEX,
   hexGeometry,
   tileCenter,
-  tileViewBox
-} from '../../utils/portalRegionTileLayout';
+  hexViewBox
+} from '../../utils/portalRegionHexLayout';
+import { BLOCK_UNIT, REGION_BLOCKS, blockViewBox } from '../../utils/portalRegionBlockLayout';
 
 const props = defineProps({
   region: { type: String, default: 'ALL' }
@@ -73,22 +119,50 @@ const props = defineProps({
 const emit = defineEmits(['select']);
 const { t, te } = useI18n();
 
-const HEX_SIZE = 40; // 外接圆半径（用户单位）
+// 与 C 形态统一 viewBox 单位体系：1° = BLOCK_UNIT 个 SVG 用户单位
+const HEX_SIZE = HEX_EDGE_DEG * BLOCK_UNIT;
+const STYLE_KEY = 'bs-ball-portal-region-style';
 const THEME_ATTRS = ['class', 'data-portal-theme'];
 const MIN_LABEL_PX = 11; // 设计契约：正文字级下限 11px
+const borderColor = BORDER_COLOR;
 
 const svg = ref(null);
 const selectedColor = ref(SELECTED_FALLBACK);
 const scale = ref(1); // 渲染区对 viewBox 的最小缩放比（宽/高取小者）
+const style = ref(readStoredStyle());
 let themeObserver = null;
 let resizeObserver = null;
 
-const viewBox = tileViewBox(HEX_SIZE);
-// pad=0：六角按外接尺寸原样绘制，同省/跨省均无缝拼贴
-const { pointsAt } = hexGeometry(HEX_SIZE, 0);
+// hex 形态几何：pad 用默认 1（格间留细缝 + 细描边，ALL 全红态仍可分辨省界）
+const { pointsAt } = hexGeometry(HEX_SIZE);
+const { pointsAt: enlargedPointsAt } = hexGeometry(HEX_SIZE * ENLARGED_HEX_SCALE);
+/** pointsAt 返回 "x,y x,y …"（无括号），转成与 C 形态同形的 `M x,y L x,y … Z` 子路径。 */
+const polyToPath = (points) => `M${points.split(' ').join('L')}Z`;
+
+const viewBox = computed(() => (style.value === 'block' ? blockViewBox() : hexViewBox(HEX_SIZE)));
 
 // 字级按实际渲染比例保底：窄屏下不小于 11px（SVG 用户单位会随缩放变化）
 const fontSize = computed(() => Math.max(13, MIN_LABEL_PX / (scale.value || 1)));
+
+function readStoredStyle() {
+  if (typeof window === 'undefined' || !window.localStorage) return 'hex';
+  try {
+    return window.localStorage.getItem(STYLE_KEY) === 'block' ? 'block' : 'hex';
+  } catch {
+    return 'hex';
+  }
+}
+
+function setStyle(next) {
+  if (next !== 'hex' && next !== 'block') return;
+  style.value = next;
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(STYLE_KEY, next);
+  } catch {
+    // 隐私模式等场景下写入失败：仅本次会话内生效
+  }
+}
 
 function readCssVar(name, fallback) {
   if (typeof window === 'undefined' || typeof document === 'undefined') return fallback;
@@ -101,41 +175,73 @@ const tiles = computed(() => {
   // region=ALL（含缺省）：全部 34 省一起选中（全区=所有省份亮起），不暗化任何省；
   // region=七区之一：该区省份整体选中，其余省暗化
   const isAll = !props.region || props.region === 'ALL';
-  return REGION_TILEGRAM.map((tile) => {
-    const code = regionCodeFromProvinceAdcode(tile.adcode);
+  const isBlock = style.value === 'block';
+  const source = isBlock ? REGION_BLOCKS : REGION_HEX;
+  return source.map((entry) => {
+    const code = regionCodeFromProvinceAdcode(entry.adcode);
     const selected = isAll ? true : code === props.region;
     const dim = !isAll && !selected;
     const regionName = code === 'ALL' ? t('region.allShort') : regionLabel(code);
-    const label = `${tile.name}（${regionName}）`;
-    // 该省全部格子同色渲染；省名标在簇的连续质心（所有格中心均值），
-    // 多格省（如 6 格的内蒙古）文字视觉居中，不再吸附某一格
-    let sumX = 0;
-    let sumY = 0;
-    const cells = tile.cells.map((cell) => {
-      const { cx, cy } = tileCenter(cell, HEX_SIZE);
-      sumX += cx;
-      sumY += cy;
-      return { points: pointsAt(cx, cy) };
-    });
-    const cx = sumX / tile.cells.length;
-    const cy = sumY / tile.cells.length;
-    const title = tile.emphasized ? `${label} · ${t('region.mapTipTile')}` : label;
+    const label = `${entry.name}（${regionName}）`;
+    let d = '';
+    let enlargedD = '';
+    let cx = 0;
+    let cy = 0;
+    let leader = null;
+    if (isBlock) {
+      d = entry.d;
+      enlargedD = entry.enlarged?.d ?? '';
+      [cx, cy] = entry.label;
+      if (entry.leader) {
+        leader = {
+          x1: entry.leader.from[0],
+          y1: entry.leader.from[1],
+          x2: entry.leader.to[0],
+          y2: entry.leader.to[1]
+        };
+      }
+    } else {
+      // 每省一条 path：本省全部格子的六角作为多子路径拼进去
+      const parts = [];
+      for (let i = 0; i < entry.cells.length; i += 2) {
+        const { cx: px, cy: py } = tileCenter({ r: entry.cells[i], c: entry.cells[i + 1] }, HEX_SIZE);
+        parts.push(polyToPath(pointsAt(px, py)));
+      }
+      d = parts.join('');
+      if (entry.enlarged) {
+        const { cx: ex, cy: ey } = tileCenter(entry.enlarged, HEX_SIZE);
+        enlargedD = polyToPath(enlargedPointsAt(ex, ey));
+      }
+      const center = tileCenter(entry.label, HEX_SIZE);
+      cx = center.cx;
+      cy = center.cy;
+      if (entry.leader) {
+        const from = tileCenter(entry.leader.from, HEX_SIZE);
+        const to = tileCenter(entry.leader.to, HEX_SIZE);
+        leader = { x1: from.cx, y1: from.cy, x2: to.cx, y2: to.cy };
+      }
+    }
     return {
-      adcode: tile.adcode,
-      name: tile.name,
+      adcode: entry.adcode,
+      name: entry.name,
       code,
-      cells,
+      d,
+      enlargedD,
       cx,
       cy,
-      emphasized: tile.emphasized,
+      leader,
       selected,
       dim,
-      fill: selected ? highlight : PROVINCE_COLORS[tile.adcode] || UNASSIGNED_COLOR,
+      fill: selected ? highlight : PROVINCE_COLORS[entry.adcode] || UNASSIGNED_COLOR,
       label,
-      title
+      title: label
     };
   });
 });
+
+const leaders = computed(() =>
+  tiles.value.filter((tile) => tile.leader).map((tile) => ({ adcode: tile.adcode, ...tile.leader }))
+);
 
 function regionLabel(code) {
   const key = `region.${String(code).toLowerCase()}`;
@@ -152,12 +258,17 @@ function onKeydown(event, tile) {
 function measure() {
   const el = svg.value;
   if (!el) return;
-  // 修复：按宽/高两个方向的缩放取小者，避免 SVG 定高时横向溢出导致字级偏大
+  // 按宽/高两个方向的缩放取小者，避免 SVG 定高时横向溢出导致字级偏大
   const rect = el.getBoundingClientRect();
   if (rect.width > 0 && rect.height > 0) {
-    scale.value = Math.min(rect.width / viewBox.width, rect.height / viewBox.height);
+    scale.value = Math.min(rect.width / viewBox.value.width, rect.height / viewBox.value.height);
   }
 }
+
+// 形态切换后 viewBox 改变 → 缩放比与字级需重算
+watch(style, () => {
+  nextTick(() => measure());
+});
 
 onMounted(() => {
   selectedColor.value = readCssVar('--bs-map-selected', SELECTED_FALLBACK);
@@ -195,6 +306,31 @@ onBeforeUnmount(() => {
     radial-gradient(120% 90% at 15% 0%, var(--bs-accent-soft), transparent 60%),
     var(--bs-surface-soft);
 }
+.bs-region-styleswitch {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.bs-region-styleswitch__btn {
+  padding: 3px 10px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bs-text-faint);
+  font-family: var(--bs-font-sans);
+  font-size: 12px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.bs-region-styleswitch__btn.is-active {
+  border-color: var(--bs-accent);
+  color: var(--bs-text);
+  font-weight: 600;
+}
+.bs-region-styleswitch__btn:focus-visible {
+  outline: 2px solid var(--bs-accent);
+  outline-offset: 2px;
+}
 .bs-region-tile__svg {
   width: 100%;
   height: 425px;
@@ -202,11 +338,16 @@ onBeforeUnmount(() => {
 }
 .bs-region-tile {
   cursor: pointer;
-  transition: opacity 0.18s, transform 0.18s, filter 0.18s;
+  transition: opacity 0.18s, filter 0.18s;
   outline: none;
 }
-.bs-region-tile__shape {
-  stroke: none;
+/* 省块与放大块：细描边（non-scaling-stroke），ALL 全红态仍可分辨省界 */
+.bs-region-tile__shape,
+.bs-region-tile__enlarged {
+  stroke: var(--tile-border, rgba(7, 26, 51, 0.28));
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  transition: transform 0.18s;
 }
 .bs-region-tile__label {
   font-family: var(--bs-font-sans);
@@ -217,12 +358,21 @@ onBeforeUnmount(() => {
   dominant-baseline: central;
   pointer-events: none;
 }
+.bs-region-tile__leader {
+  fill: none;
+  stroke: var(--tile-border, rgba(7, 26, 51, 0.28));
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
 .bs-region-tile.is-dim {
   opacity: 0.35;
 }
-/* 选中反馈（反馈 3）：该分区省份整体放大 + 变红；fill 变红由 tiles 计算的 --bs-map-selected 完成 */
-.bs-region-tile.is-selected {
-  transform: scale(1.12);
+/* 选中反馈：该分区省份整体放大 + 变红（fill 变红由 tiles 计算的 --bs-map-selected 完成）。
+   缩放作用在图形自身（transform-box: fill-box），避免 5 小省的放大块把省 g 的 bbox 撑大
+   导致省块与放大块一起向外位移。 */
+.bs-region-tile.is-selected .bs-region-tile__shape,
+.bs-region-tile.is-selected .bs-region-tile__enlarged {
+  transform: scale(1.08);
   transform-box: fill-box;
   transform-origin: 50% 50%;
 }
@@ -230,10 +380,13 @@ onBeforeUnmount(() => {
   fill: #ffffff;
 }
 .bs-region-tile:hover .bs-region-tile__shape,
-.bs-region-tile:focus-visible .bs-region-tile__shape {
+.bs-region-tile:hover .bs-region-tile__enlarged,
+.bs-region-tile:focus-visible .bs-region-tile__shape,
+.bs-region-tile:focus-visible .bs-region-tile__enlarged {
   filter: brightness(1.06);
 }
-.bs-region-tile:focus-visible .bs-region-tile__shape {
+.bs-region-tile:focus-visible .bs-region-tile__shape,
+.bs-region-tile:focus-visible .bs-region-tile__enlarged {
   stroke: var(--bs-accent);
   stroke-width: 2.5;
 }
