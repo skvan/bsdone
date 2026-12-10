@@ -1,0 +1,683 @@
+// 门户分区页双形态布局常量冒烟单测（Issue #751 任务 #13）：
+//   A 六角蜂巢（portalRegionHexLayout.js） + C 块状拼接（portalRegionBlockLayout.js）
+//   ① 34 省齐全、两形态 adcode 集合一致
+//   ② A：每省 ≥1 格、格两两无重叠、label ∈ 本省格、岛屿离岸、放大块不相交、相位单一
+//   ③ C：共享 arc 一致（无开缝：无同向共享边 / 共享省对 ≥ 51 / 两两侵入深度 ≤ 2 量化单位）
+//   ④ 标签点落在本省多边形内（5 小省落在放大块上）
+//   ⑤ 放大块与省块 / 其他放大块无重叠
+//   ⑥ 九段线缺席
+//   ⑦ 两模块体积 ≤ 上限
+//   ⑧ 配色区分度（HSV ≥ 0.15，按本模块算出的新共边关系）
+// 运行：node --test tests/portalRegionLayouts.test.mjs
+// 注意：本测试**不 import 生成器**（生成器是 dev-only 且需 stdin 喂 GeoJSON）。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  HEX_EDGE_DEG,
+  ENLARGED_ADCODES,
+  ENLARGED_HEX_SCALE,
+  REGION_HEX,
+  hexGeometry,
+  tileCenter,
+  hexViewBox
+} from '../src/utils/portalRegionHexLayout.js';
+import {
+  BLOCK_UNIT,
+  REGION_BLOCKS,
+  BLOCK_BBOX,
+  blockViewBox
+} from '../src/utils/portalRegionBlockLayout.js';
+import { PROVINCE_COLORS } from '../src/utils/portalRegionPalette.js';
+
+// ---------- 体积上限（字节） ----------
+const HEX_MAX_BYTES = 30 * 1024;
+const BLOCK_MAX_BYTES = 40 * 1024;
+/** C 形态量化后允许的擦边侵入深度（量化单位）：0.02° × BLOCK_UNIT。 */
+const OVERLAP_EPS_UNITS = 0.02 * BLOCK_UNIT;
+const COLOR_MIN_DISTANCE = 0.15;
+const ISLAND_ADCODES = ['460000', '710000']; // 海南 / 台湾
+
+// ---------- 几何工具（测试内自实现，保持与渲染口径一致） ----------
+/** 解析 `M x,y L x,y … Z` 紧凑 path → 扁平环列表（evenodd 语义）。 */
+function parseD(d) {
+  const rings = [];
+  let cur = null;
+  const re = /([MLZ])(-?\d+)?(?:,(-?\d+))?/g;
+  let m;
+  while ((m = re.exec(d)) !== null) {
+    if (m[1] === 'M') {
+      if (cur && cur.length) rings.push(cur);
+      cur = [[Number(m[2]), Number(m[3])]];
+    } else if (m[1] === 'L') {
+      cur.push([Number(m[2]), Number(m[3])]);
+    } else {
+      if (cur && cur.length) rings.push(cur);
+      cur = null;
+    }
+  }
+  if (cur && cur.length) rings.push(cur);
+  return rings;
+}
+
+function bboxOf(rings) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function pointInRing(px, py, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    if ((yi > py) !== (yj > py)) {
+      const xCross = ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+      if (px < xCross) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** evenodd：所有环 XOR 计数为奇数则在内；dist = 到所有环边界的最小距离。 */
+function pointToRingsDist(px, py, rings) {
+  let minD = Infinity;
+  let hits = 0;
+  for (const ring of rings) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const d = pointToSegDist(px, py, ring[j][0], ring[j][1], ring[i][0], ring[i][1]);
+      if (d < minD) minD = d;
+    }
+    if (pointInRing(px, py, ring)) hits += 1;
+  }
+  return { dist: minD, inside: hits % 2 === 1 };
+}
+
+function pointToSegDist(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len2 = dx * dx + dy * dy;
+  let t = len2 === 0 ? 0 : ((px - x1) * dx + (py - y1) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+function cross(ax, ay, bx, by, cx, cy) {
+  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+/** 严格相交（共线 / 共端点 / 共边不算）——共享省界两侧方向相反，故不会误判。 */
+function segsIntersect(p1, p2, p3, p4) {
+  const d1 = cross(p3[0], p3[1], p4[0], p4[1], p1[0], p1[1]);
+  const d2 = cross(p3[0], p3[1], p4[0], p4[1], p2[0], p2[1]);
+  const d3 = cross(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1]);
+  const d4 = cross(p1[0], p1[1], p2[0], p2[1], p4[0], p4[1]);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+/**
+ * 两组扁平环（evenodd）的**侵入深度**：0 = 不相交 / 仅共边共点。
+ * 采样 = 交叉边对中点 + 双方全部顶点（无交叉时仍可能存在局部顶点侵入）。
+ */
+function overlapDepth(ringsA, ringsB, stopAbove = Infinity) {
+  const bbA = bboxOf(ringsA);
+  const bbB = bboxOf(ringsB);
+  if (bbA.maxX < bbB.minX || bbA.minX > bbB.maxX || bbA.maxY < bbB.minY || bbA.minY > bbB.maxY) return 0;
+  let depth = 0;
+  const consider = (px, py, other) => {
+    const r = pointToRingsDist(px, py, other);
+    if (r.inside && r.dist > depth) depth = r.dist;
+  };
+  for (const ra of ringsA) {
+    for (let i = 0, j = ra.length - 1; i < ra.length; j = i++) {
+      for (const rb of ringsB) {
+        for (let k = 0, l = rb.length - 1; k < rb.length; l = k++) {
+          if (!segsIntersect(ra[j], ra[i], rb[l], rb[k])) continue;
+          consider((ra[j][0] + ra[i][0]) / 2, (ra[j][1] + ra[i][1]) / 2, ringsB);
+          consider((rb[l][0] + rb[k][0]) / 2, (rb[l][1] + rb[k][1]) / 2, ringsA);
+          if (depth > stopAbove) return depth;
+        }
+      }
+    }
+  }
+  for (const ring of ringsA) {
+    for (const [x, y] of ring) {
+      consider(x, y, ringsB);
+      if (depth > stopAbove) return depth;
+    }
+  }
+  for (const ring of ringsB) {
+    for (const [x, y] of ring) {
+      consider(x, y, ringsA);
+      if (depth > stopAbove) return depth;
+    }
+  }
+  return depth;
+}
+
+/** 两组扁平环是否**面积重叠**（仅共边/共点不算；严格口径）。 */
+function ringsAreaOverlap(ringsA, ringsB) {
+  for (const ra of ringsA) {
+    for (let i = 0, j = ra.length - 1; i < ra.length; j = i++) {
+      for (const rb of ringsB) {
+        for (let k = 0, l = rb.length - 1; k < rb.length; l = k++) {
+          if (segsIntersect(ra[j], ra[i], rb[l], rb[k])) return true;
+        }
+      }
+    }
+  }
+  for (const ring of ringsA) {
+    for (const [x, y] of ring) {
+      const r = pointToRingsDist(x, y, ringsB);
+      if (r.inside && r.dist > 1e-7) return true;
+    }
+  }
+  for (const ring of ringsB) {
+    for (const [x, y] of ring) {
+      const r = pointToRingsDist(x, y, ringsA);
+      if (r.inside && r.dist > 1e-7) return true;
+    }
+  }
+  return false;
+}
+
+/** 尖顶六角 6 顶点（与 hexGeometry().pointsAt 同角度口径）。 */
+function hexVerts(cx, cy, radius) {
+  const pts = [];
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (Math.PI / 180) * (60 * i - 90);
+    pts.push([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]);
+  }
+  return pts;
+}
+
+/** 分离轴定理：存在分离轴（含相切）即视为不相交。 */
+function convexSeparated(A, B) {
+  for (const poly of [A, B]) {
+    for (let i = 0; i < poly.length; i += 1) {
+      const p1 = poly[i];
+      const p2 = poly[(i + 1) % poly.length];
+      const nx = p2[1] - p1[1];
+      const ny = -(p2[0] - p1[0]);
+      let minA = Infinity;
+      let maxA = -Infinity;
+      let minB = Infinity;
+      let maxB = -Infinity;
+      for (const [x, y] of A) {
+        const d = x * nx + y * ny;
+        if (d < minA) minA = d;
+        if (d > maxA) maxA = d;
+      }
+      for (const [x, y] of B) {
+        const d = x * nx + y * ny;
+        if (d < minB) minB = d;
+        if (d > maxB) maxB = d;
+      }
+      if (maxA < minB || maxB < minA) return true;
+    }
+  }
+  return false;
+}
+
+/** odd-r 六角 6 邻接（奇数行右移半格，与 tileCenter 行相位一致）。 */
+function hexNeighbors(r, c) {
+  const odd = r % 2 === 1;
+  return [
+    [r, c - 1],
+    [r, c + 1],
+    odd ? [r - 1, c] : [r - 1, c - 1],
+    odd ? [r - 1, c + 1] : [r - 1, c],
+    odd ? [r + 1, c] : [r + 1, c - 1],
+    odd ? [r + 1, c + 1] : [r + 1, c]
+  ];
+}
+
+// ---------- 配色（HSV 距离口径 hypot(环形dh/360, Δs, Δv)） ----------
+function hexToHsv(hex) {
+  const v = hex.replace('#', '');
+  const r = parseInt(v.slice(0, 2), 16) / 255;
+  const g = parseInt(v.slice(2, 4), 16) / 255;
+  const b = parseInt(v.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return { h, s: max === 0 ? 0 : d / max, v: max };
+}
+function hsvDistance(a, b) {
+  let dh = Math.abs(a.h - b.h);
+  if (dh > 180) dh = 360 - dh;
+  return Math.hypot(dh / 360, a.s - b.s, a.v - b.v);
+}
+
+// ---------- 预处理 ----------
+const hexSrc = readFileSync(new URL('../src/utils/portalRegionHexLayout.js', import.meta.url), 'utf8');
+const blockSrc = readFileSync(new URL('../src/utils/portalRegionBlockLayout.js', import.meta.url), 'utf8');
+const hexByCode = new Map(REGION_HEX.map((t) => [t.adcode, t]));
+const blockByCode = new Map(REGION_BLOCKS.map((b) => [b.adcode, b]));
+const blockRings = new Map(REGION_BLOCKS.map((b) => [b.adcode, parseD(b.d)]));
+
+/** A 形态：格 key → 省。 */
+const hexOwner = new Map();
+for (const tile of REGION_HEX) {
+  for (let i = 0; i < tile.cells.length; i += 2) {
+    hexOwner.set(`${tile.cells[i]},${tile.cells[i + 1]}`, tile.adcode);
+  }
+}
+
+/** C 形态：无向边 key → Map(省 → Set(方向))。 */
+const edgeMap = new Map();
+for (const b of REGION_BLOCKS) {
+  for (const ring of blockRings.get(b.adcode)) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[j];
+      const c = ring[i];
+      const forward = a[0] < c[0] || (a[0] === c[0] && a[1] < c[1]);
+      const key = forward ? `${a[0]},${a[1]}>${c[0]},${c[1]}` : `${c[0]},${c[1]}>${a[0]},${a[1]}`;
+      let byProv = edgeMap.get(key);
+      if (!byProv) {
+        byProv = new Map();
+        edgeMap.set(key, byProv);
+      }
+      let dirs = byProv.get(b.adcode);
+      if (!dirs) {
+        dirs = new Set();
+        byProv.set(b.adcode, dirs);
+      }
+      dirs.add(forward ? 'fwd' : 'rev');
+    }
+  }
+}
+
+// ---------- ① 34 省齐全 ----------
+test('① 34 省齐全：两形态各 34 项、adcode 唯一且集合一致', () => {
+  assert.equal(REGION_HEX.length, 34);
+  assert.equal(REGION_BLOCKS.length, 34);
+  const hexCodes = REGION_HEX.map((t) => t.adcode);
+  const blockCodes = REGION_BLOCKS.map((b) => b.adcode);
+  assert.equal(new Set(hexCodes).size, 34);
+  assert.equal(new Set(blockCodes).size, 34);
+  assert.deepEqual([...hexCodes].sort(), [...blockCodes].sort());
+  for (const t of REGION_HEX) {
+    assert.match(t.adcode, /^\d{6}$/);
+    assert.ok(typeof t.name === 'string' && t.name.length > 0, `${t.adcode} 缺 name`);
+  }
+  for (const b of REGION_BLOCKS) {
+    assert.match(b.adcode, /^\d{6}$/);
+    assert.ok(typeof b.name === 'string' && b.name.length > 0, `${b.adcode} 缺 name`);
+  }
+  assert.deepEqual([...ENLARGED_ADCODES].sort(), ['110000', '120000', '310000', '810000', '820000']);
+  assert.equal(new Set(ENLARGED_ADCODES).size, 5);
+});
+
+// ---------- ② A 形态 ----------
+test('② A：每省 ≥1 格、cells 编码合法、格两两无重叠', () => {
+  const seen = new Set();
+  let total = 0;
+  for (const tile of REGION_HEX) {
+    assert.ok(Array.isArray(tile.cells), `${tile.name} cells 非数组`);
+    assert.equal(tile.cells.length % 2, 0, `${tile.name} cells 长度须为偶数`);
+    const n = tile.cells.length / 2;
+    assert.ok(n >= 1, `${tile.name} 零格`);
+    for (let i = 0; i < tile.cells.length; i += 2) {
+      const r = tile.cells[i];
+      const c = tile.cells[i + 1];
+      assert.ok(Number.isInteger(r) && Number.isInteger(c), `${tile.name} 格坐标非整数`);
+      assert.ok(r >= 0 && c >= 0, `${tile.name} 格坐标为负`);
+      const key = `${r},${c}`;
+      assert.ok(!seen.has(key), `重复格 ${key}（${tile.name}）`);
+      seen.add(key);
+      total += 1;
+    }
+  }
+  assert.equal(total, hexOwner.size);
+  assert.ok(total >= 800, `总格数异常偏少：${total}`);
+});
+
+test('② A：几何口径单一来源（odd-r 0 基，奇数行右移半格）', () => {
+  const size = HEX_EDGE_DEG * BLOCK_UNIT;
+  const { width, rowStep } = hexGeometry(size);
+  assert.ok(Math.abs(width - Math.sqrt(3) * size) < 1e-9);
+  assert.ok(Math.abs(rowStep - 1.5 * size) < 1e-9);
+  const c00 = tileCenter({ r: 0, c: 0 }, size);
+  const c01 = tileCenter({ r: 0, c: 1 }, size);
+  const c10 = tileCenter({ r: 1, c: 0 }, size);
+  const c20 = tileCenter({ r: 2, c: 0 }, size);
+  assert.ok(Math.abs(c00.cx - width / 2) < 1e-9);
+  assert.ok(Math.abs(c01.cx - (width / 2 + width)) < 1e-9, '同一行相邻格距 = width');
+  assert.ok(Math.abs(c10.cx - width) < 1e-9, '奇数行须右移半格');
+  assert.ok(Math.abs(c20.cx - width / 2) < 1e-9, '偶数行不得偏移');
+  assert.ok(Math.abs(c00.cy - size) < 1e-9);
+  assert.ok(Math.abs(c10.cy - (rowStep + size)) < 1e-9);
+  assert.ok(Math.abs(c20.cy - (2 * rowStep + size)) < 1e-9);
+  // 单一相位函数：模块内不得出现第二处行相位实现
+  assert.equal((hexSrc.match(/r % 2/g) || []).length, 1, '行相位只能有一处定义');
+});
+
+test('② A：label 落在本省格；5 小省 label === enlarged 且 leader 端点合法', () => {
+  for (const tile of REGION_HEX) {
+    const hasCell = (cell) =>
+      tile.cells.some((v, i) => i % 2 === 0 && v === cell.r && tile.cells[i + 1] === cell.c);
+    if (ENLARGED_ADCODES.includes(tile.adcode)) {
+      assert.ok(tile.enlarged, `${tile.name} 缺 enlarged`);
+      assert.ok(tile.leader, `${tile.name} 缺 leader`);
+      assert.equal(tile.label.r, tile.enlarged.r, `${tile.name} label 未落在放大块`);
+      assert.equal(tile.label.c, tile.enlarged.c, `${tile.name} label 未落在放大块`);
+      assert.equal(tile.enlarged.scale, ENLARGED_HEX_SCALE);
+      assert.ok(hasCell(tile.leader.from), `${tile.name} leader.from 不在本省格`);
+      assert.equal(tile.leader.to.r, tile.enlarged.r);
+      assert.equal(tile.leader.to.c, tile.enlarged.c);
+      assert.ok(!hexOwner.has(`${tile.enlarged.r},${tile.enlarged.c}`), `${tile.name} 放大块压在省格上`);
+    } else {
+      assert.equal(tile.enlarged, undefined, `${tile.name} 不应有 enlarged`);
+      assert.equal(tile.leader, undefined, `${tile.name} 不应有 leader`);
+      assert.ok(hasCell(tile.label), `${tile.name} label 格不在本省格集合内`);
+    }
+  }
+});
+
+test('② A：台湾 / 海南自然离岸（不与任何其他省格共边共角）', () => {
+  const centers = [];
+  for (const tile of REGION_HEX) {
+    for (let i = 0; i < tile.cells.length; i += 2) {
+      const { cx, cy } = tileCenter({ r: tile.cells[i], c: tile.cells[i + 1] }, HEX_EDGE_DEG);
+      centers.push({ adcode: tile.adcode, name: tile.name, r: tile.cells[i], c: tile.cells[i + 1], cx, cy });
+    }
+  }
+  const problems = [];
+  for (const a of centers) {
+    if (!ISLAND_ADCODES.includes(a.adcode)) continue;
+    for (const b of centers) {
+      if (b.adcode === a.adcode) continue;
+      if (Math.hypot(a.cx - b.cx, a.cy - b.cy) <= 2 * HEX_EDGE_DEG + 0.02) {
+        problems.push(`${a.name}@${a.r},${a.c} 与 ${b.name}@${b.r},${b.c} 共边/共角`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+test('② A：放大块六角与任何省格 / 其他放大块均不相交', () => {
+  const R = HEX_EDGE_DEG;
+  const centers = [];
+  for (const [key] of hexOwner) {
+    const [r, c] = key.split(',').map(Number);
+    const { cx, cy } = tileCenter({ r, c }, R);
+    centers.push({ cx, cy });
+  }
+  const big = [];
+  for (const adcode of ENLARGED_ADCODES) {
+    const en = hexByCode.get(adcode).enlarged;
+    const { cx, cy } = tileCenter(en, R);
+    const rr = R * (en.scale ?? ENLARGED_HEX_SCALE);
+    const verts = hexVerts(cx, cy, rr);
+    big.push({ adcode, cx, cy, rr, verts });
+    for (const o of centers) {
+      if (Math.hypot(cx - o.cx, cy - o.cy) > rr + R) continue;
+      assert.ok(convexSeparated(verts, hexVerts(o.cx, o.cy, R)), `放大块 ${adcode} 与省格相交`);
+    }
+  }
+  for (let i = 0; i < big.length; i += 1) {
+    for (let j = i + 1; j < big.length; j += 1) {
+      if (Math.hypot(big[i].cx - big[j].cx, big[i].cy - big[j].cy) > big[i].rr + big[j].rr) continue;
+      assert.ok(
+        convexSeparated(big[i].verts, big[j].verts),
+        `放大块 ${big[i].adcode} / ${big[j].adcode} 相交`
+      );
+    }
+  }
+});
+
+test('② A：hexViewBox 覆盖全部格心与放大块（含 pad）', () => {
+  const size = HEX_EDGE_DEG * BLOCK_UNIT;
+  const vb = hexViewBox(size);
+  assert.ok(vb.width > 0 && vb.height > 0);
+  const inside = (cx, cy, half) =>
+    cx - half >= vb.x - 1e-6 &&
+    cx + half <= vb.x + vb.width + 1e-6 &&
+    cy - half >= vb.y - 1e-6 &&
+    cy + half <= vb.y + vb.height + 1e-6;
+  const { width } = hexGeometry(size);
+  for (const tile of REGION_HEX) {
+    for (let i = 0; i < tile.cells.length; i += 2) {
+      const { cx, cy } = tileCenter({ r: tile.cells[i], c: tile.cells[i + 1] }, size);
+      assert.ok(inside(cx, cy, Math.max(width / 2, size)), `${tile.name} 格心越出 viewBox`);
+    }
+    if (tile.enlarged) {
+      const { cx, cy } = tileCenter(tile.enlarged, size);
+      assert.ok(inside(cx, cy, size * tile.enlarged.scale), `${tile.name} 放大块越出 viewBox`);
+    }
+  }
+  const base = hexViewBox(size, 0);
+  assert.ok(base.width > 0 && base.height > 0);
+  assert.equal(hexViewBox(size, 16).width, base.width + 32);
+  assert.equal(hexViewBox(size, 16).height, base.height + 32);
+  assert.equal(hexViewBox(size, 16).x, base.x - 16);
+  assert.equal(hexViewBox(size, 16).y, base.y - 16);
+});
+
+// ---------- ③ C 形态 ----------
+test('③ C：d 格式合法、量化后无退化子路径与相邻重复点', () => {
+  const SUBPATH = 'M-?\\d+,-?\\d+(?:L-?\\d+,-?\\d+)+Z';
+  const dRe = new RegExp(`^(?:${SUBPATH})+$`);
+  for (const b of REGION_BLOCKS) {
+    assert.ok(typeof b.d === 'string' && b.d.length > 0, `${b.name} d 为空`);
+    assert.match(b.d, dRe, `${b.name} d 格式不符（须为 M x,y L x,y … Z 的多子路径紧凑写法）`);
+    const rings = blockRings.get(b.adcode);
+    assert.ok(rings.length >= 1, `${b.name} 无子路径`);
+    for (const ring of rings) {
+      const uniq = new Set(ring.map(([x, y]) => `${x},${y}`));
+      assert.ok(uniq.size >= 3, `${b.name} 存在退化子路径（不同点 ${uniq.size}）`);
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        assert.notDeepEqual(ring[j], ring[i], `${b.name} 存在相邻重复点`);
+      }
+      for (const [x, y] of ring) {
+        assert.ok(Number.isInteger(x) && Number.isInteger(y), `${b.name} 顶点未量化为整数`);
+      }
+    }
+  }
+});
+
+test('③ C：无开缝 —— 共享边两侧方向必相反、共享省对 ≥ 51、无三省共边', () => {
+  let sharedEdges = 0;
+  let sameDir = 0;
+  let mixedDir = 0;
+  let threeProv = 0;
+  const pairs = new Set();
+  for (const [, byProv] of edgeMap) {
+    if (byProv.size >= 3) {
+      threeProv += 1;
+      continue;
+    }
+    if (byProv.size !== 2) continue;
+    const [a, b] = [...byProv.keys()].sort();
+    const dirA = [...byProv.get(a)];
+    const dirB = [...byProv.get(b)];
+    // 「同省双向」= 该省的洞环与外环沿同一条边贴合共边（量化后洞塌缩贴边，属正常，
+    //  evenodd 下不影响填充）；此时只要两侧存在相反走向即视为缝合。
+    const hasOpposite = dirA.some((x) => dirB.some((y) => x !== y));
+    const hasSame = dirA.some((x) => dirB.some((y) => x === y));
+    if (!hasOpposite) {
+      sameDir += 1;
+      continue;
+    }
+    if (hasSame) mixedDir += 1;
+    sharedEdges += 1;
+    pairs.add(`${a}-${b}`);
+  }
+  assert.equal(sameDir, 0, '存在同向共享边（= 省界开缝 / 重叠）');
+  assert.equal(threeProv, 0, '存在被 ≥3 省共享的同一条边');
+  assert.ok(sharedEdges > 0, '未检出任何共享省界边');
+  assert.ok(pairs.size >= 51, `共享省对数不足：${pairs.size}`);
+  assert.ok(mixedDir <= sharedEdges);
+});
+
+test('③ C：无重叠 —— 两两侵入深度 ≤ OVERLAP_EPS（量化单位）', () => {
+  const codes = REGION_BLOCKS.map((b) => b.adcode);
+  const bbs = codes.map((code) => bboxOf(blockRings.get(code)));
+  const problems = [];
+  let maxDepth = 0;
+  for (let i = 0; i < codes.length; i += 1) {
+    for (let j = i + 1; j < codes.length; j += 1) {
+      const a = bbs[i];
+      const b = bbs[j];
+      if (a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY) continue;
+      const depth = overlapDepth(blockRings.get(codes[i]), blockRings.get(codes[j]), OVERLAP_EPS_UNITS);
+      if (depth > maxDepth) maxDepth = depth;
+      if (depth > OVERLAP_EPS_UNITS) {
+        problems.push(`${codes[i]}/${codes[j]} 侵入 ${depth.toFixed(3)}`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+  assert.ok(maxDepth <= OVERLAP_EPS_UNITS, `最大侵入 ${maxDepth.toFixed(3)} > ${OVERLAP_EPS_UNITS}`);
+});
+
+// ---------- ④ 标签 ----------
+test('④ 标签点落在本省多边形内（C：evenodd；5 小省落在放大块中心）', () => {
+  const problems = [];
+  for (const b of REGION_BLOCKS) {
+    assert.ok(Array.isArray(b.label) && b.label.length === 2, `${b.name} label 形状不符`);
+    const [lx, ly] = b.label;
+    assert.ok(Number.isInteger(lx) && Number.isInteger(ly), `${b.name} label 未量化`);
+    if (ENLARGED_ADCODES.includes(b.adcode)) {
+      assert.ok(b.enlarged && b.leader, `${b.name} 缺 enlarged / leader`);
+      assert.deepEqual(b.label, b.enlarged.center, `${b.name} label 未落在放大块中心`);
+      assert.deepEqual(b.leader.to, b.enlarged.center);
+      const rings = parseD(b.enlarged.d);
+      const r = pointToRingsDist(lx, ly, rings);
+      if (!r.inside) problems.push(`${b.name} 标签不在放大块内`);
+    } else {
+      assert.equal(b.enlarged, undefined, `${b.name} 不应有 enlarged`);
+      assert.equal(b.leader, undefined, `${b.name} 不应有 leader`);
+      const r = pointToRingsDist(lx, ly, blockRings.get(b.adcode));
+      if (!r.inside) problems.push(`${b.name} 标签点不在本省块内`);
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+// ---------- ⑤ 放大块无重叠 ----------
+test('⑤ C：放大块与任何省块 / 其他放大块无面积重叠', () => {
+  const enlarged = ENLARGED_ADCODES.map((code) => ({
+    code,
+    rings: parseD(blockByCode.get(code).enlarged.d)
+  }));
+  const problems = [];
+  for (const e of enlarged) {
+    for (const b of REGION_BLOCKS) {
+      if (ringsAreaOverlap(e.rings, blockRings.get(b.adcode))) {
+        problems.push(`放大块 ${e.code} 与省块 ${b.name} 重叠`);
+      }
+    }
+  }
+  for (let i = 0; i < enlarged.length; i += 1) {
+    for (let j = i + 1; j < enlarged.length; j += 1) {
+      if (ringsAreaOverlap(enlarged[i].rings, enlarged[j].rings)) {
+        problems.push(`放大块 ${enlarged[i].code} / ${enlarged[j].code} 重叠`);
+      }
+    }
+  }
+  assert.deepEqual(problems, []);
+});
+
+// ---------- ⑥ 九段线缺席 ----------
+test('⑥ 九段线缺席（两模块数据不含 100000_JD，省名不含「九段」）', () => {
+  assert.ok(!hexSrc.includes('100000_JD'), 'A 模块出现九段线 adcode');
+  assert.ok(!blockSrc.includes('100000_JD'), 'C 模块出现九段线 adcode');
+  // 注：模块头注释会合法提到「九段线不参与」，故只对**数据**（省名 / adcode）做断言。
+  for (const t of REGION_HEX) {
+    assert.notEqual(t.adcode, '100000_JD');
+    assert.ok(!/九段/.test(t.name), `A 省名含「九段」：${t.name}`);
+  }
+  for (const b of REGION_BLOCKS) {
+    assert.notEqual(b.adcode, '100000_JD');
+    assert.ok(!/九段/.test(b.name), `C 省名含「九段」：${b.name}`);
+  }
+  assert.ok(!hexByCode.has('100000_JD'));
+  assert.ok(!blockByCode.has('100000_JD'));
+});
+
+// ---------- ⑦ 体积 ----------
+test('⑦ 体积上限：A ≤ 30 KB、C ≤ 40 KB', () => {
+  const hexBytes = Buffer.byteLength(hexSrc, 'utf8');
+  const blockBytes = Buffer.byteLength(blockSrc, 'utf8');
+  assert.ok(hexBytes <= HEX_MAX_BYTES, `A 体积 ${hexBytes} > ${HEX_MAX_BYTES}`);
+  assert.ok(blockBytes <= BLOCK_MAX_BYTES, `C 体积 ${blockBytes} > ${BLOCK_MAX_BYTES}`);
+});
+
+// ---------- viewBox 语义 ----------
+test('C：BLOCK_BBOX / blockViewBox 语义一致且覆盖全部顶点', () => {
+  const all = [];
+  for (const b of REGION_BLOCKS) {
+    for (const ring of blockRings.get(b.adcode)) all.push(...ring);
+    if (b.enlarged) for (const ring of parseD(b.enlarged.d)) all.push(...ring);
+  }
+  const bb = bboxOf([all]);
+  assert.equal(BLOCK_BBOX.x, bb.minX);
+  assert.equal(BLOCK_BBOX.y, bb.minY);
+  assert.equal(BLOCK_BBOX.width, bb.maxX - bb.minX);
+  assert.equal(BLOCK_BBOX.height, bb.maxY - bb.minY);
+  const vb = blockViewBox();
+  assert.equal(vb.x, BLOCK_BBOX.x - 8);
+  assert.equal(vb.y, BLOCK_BBOX.y - 8);
+  assert.equal(vb.width, BLOCK_BBOX.width + 16);
+  assert.equal(vb.height, BLOCK_BBOX.height + 16);
+  assert.equal(BLOCK_UNIT, 100);
+});
+
+// ---------- ⑧ 配色区分度 ----------
+test('⑧ 配色区分度：按新共边关系（A 6 邻接 ∪ C 共享省对）HSV ≥ 0.15', () => {
+  const pairKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
+  const pairs = new Set();
+  for (const [key, adcode] of hexOwner) {
+    const [r, c] = key.split(',').map(Number);
+    for (const [nr, nc] of hexNeighbors(r, c)) {
+      const other = hexOwner.get(`${nr},${nc}`);
+      if (!other || other === adcode) continue;
+      pairs.add(pairKey(adcode, other));
+    }
+  }
+  for (const [, byProv] of edgeMap) {
+    if (byProv.size !== 2) continue;
+    const [a, b] = [...byProv.keys()];
+    pairs.add(pairKey(a, b));
+  }
+  assert.ok(pairs.size >= 51, `共边省对数不足：${pairs.size}`);
+  const rows = [];
+  const missing = [];
+  for (const pk of pairs) {
+    const [a, b] = pk.split('-');
+    if (!PROVINCE_COLORS[a] || !PROVINCE_COLORS[b]) {
+      missing.push(pk);
+      continue;
+    }
+    rows.push({ pair: pk, d: hsvDistance(hexToHsv(PROVINCE_COLORS[a]), hexToHsv(PROVINCE_COLORS[b])) });
+  }
+  assert.deepEqual(missing, [], '存在缺色的省');
+  rows.sort((x, y) => x.d - y.d);
+  const worst = rows[0].d;
+  assert.ok(
+    worst >= COLOR_MIN_DISTANCE,
+    `最差共边省对 ${rows[0].pair} HSV 距离 ${worst.toFixed(4)} < ${COLOR_MIN_DISTANCE}`
+  );
+});
