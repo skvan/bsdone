@@ -2267,7 +2267,7 @@
     "ruleGames": "消化試合数 {n}",
     "ruleBatting": "打者基準：PA ≥ {minPa}",
     "rulePitching": "投手基準：IP ≥ {minIp}",
-    "ruleLineupScope": "大会全体の成績。出場資格を満たす選手のみ集計",
+    "ruleLineupScope": "大会全体の成績。各選手は 1 ポジションのみ。出場資格を満たす選手のみ集計",
     "ruleAwards": "大会全体の成績で集計。1 人の選手が複数の賞を同時受賞できます",
     "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}",
     "ruleSilver": "シルバースラッガーは投手（P）を除き、指名打者（DH）を含みます",

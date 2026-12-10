@@ -3497,7 +3497,7 @@
     "ruleGames": "已排场次 {n}",
     "ruleBatting": "打者门槛：PA ≥ {minPa}",
     "rulePitching": "投手门槛：IP ≥ {minIp}",
-    "ruleLineupScope": "赛事整体数据，仅统计符合出场资格的球员",
+    "ruleLineupScope": "赛事整体数据；每名球员只进入一个位置，仅统计符合出场资格的球员",
     "ruleAwards": "按赛事整体统计，每名球员可同时获得多个奖项",
     "ruleGoldGlove": "金手套门槛：守备局数 ≥ {minInnings}",
     "ruleSilver": "银棒奖不含投手（P），含指定打击（DH）",

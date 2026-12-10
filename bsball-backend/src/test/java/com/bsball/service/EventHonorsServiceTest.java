@@ -38,10 +38,12 @@ import com.bsball.repository.GamePlayerStatRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.TeamRepository;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -147,6 +149,114 @@ class EventHonorsServiceTest {
         assertEquals(2L, this.slot(dto, "C").recommended().playerId());
         assertTrue(this.slot(dto, "1B").candidates().isEmpty());
         assertNull(this.slot(dto, "1B").recommended());
+    }
+
+    @Test
+    @DisplayName("最佳阵容去重：同一球员在多位置具备资格时只进入一个位置")
+    void get_lineupAssignsSharedPlayerOnlyOnce() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO shared = this.batting(1L, "多面手", 30, 0.500, 0.800);
+        BattingLeaderDTO firstBaseOnly = this.batting(2L, "一垒手", 30, 0.400, 0.500);
+        BattingLeaderDTO catcherOnly = this.batting(3L, "捕手", 30, 0.300, 0.400);
+        this.stubBattingPool(event, List.of(shared, firstBaseOnly, catcherOnly));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{1L, "1B"},
+                new Object[]{2L, "1B"}, new Object[]{3L, "C"});
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        Set<Long> selectedIds = new HashSet<>();
+        for (EventHonorsSlotDto slot : dto.slots()) {
+            if (slot.selected() != null) {
+                assertTrue(selectedIds.add(slot.selected().playerId()),
+                        "同一球员不应出现在多个位置：" + slot.selected().playerId());
+            }
+        }
+        // 稀缺度同为 2，按固定位置顺序 C 先占：多面手进 C，一垒手进 1B
+        assertEquals(1L, this.slot(dto, "C").selected().playerId());
+        assertEquals(2L, this.slot(dto, "1B").selected().playerId());
+    }
+
+    @Test
+    @DisplayName("最佳阵容去重：人工位置球员不再被其他位置自动推荐")
+    void get_manualLineupPlayerExcludedFromAutoSlots() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO star = this.batting(1L, "头号球星", 30, 0.600, 0.900);
+        BattingLeaderDTO reserve = this.batting(2L, "替补游击", 30, 0.300, 0.400);
+        this.stubBattingPool(event, List.of(star, reserve));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{1L, "SS"},
+                new Object[]{2L, "SS"});
+        when(this.slotRepository.findByEventId(EVENT_ID))
+                .thenReturn(List.of(this.lineupRow("C", 1L, TEAM_A)));
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        assertEquals(1L, this.slot(dto, "C").selected().playerId());
+        assertTrue(this.slot(dto, "C").manual());
+        assertEquals(2L, this.slot(dto, "SS").recommended().playerId());
+        assertEquals(2L, this.slot(dto, "SS").selected().playerId());
+    }
+
+    @Test
+    @DisplayName("最佳阵容去重：稀缺位置先占位（DH 仅 1 名候选时先于 C 选人）")
+    void get_lineupPrefersScarcePositions() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO catcherOnly = this.batting(1L, "专任捕手", 30, 0.500, 0.800);
+        BattingLeaderDTO shared = this.batting(2L, "捕手兼DH", 30, 0.600, 0.900);
+        this.stubBattingPool(event, List.of(shared, catcherOnly));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{2L, "C"},
+                new Object[]{2L, "DH"});
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        // DH 稀缺度 1，先占 shared；C 只剩 catcherOnly（若不按稀缺度排序，C 会抢走 shared，DH 变空）
+        assertEquals(2L, this.slot(dto, "DH").recommended().playerId());
+        assertEquals(1L, this.slot(dto, "C").recommended().playerId());
+    }
+
+    @Test
+    @DisplayName("最佳阵容去重：人工位置的推荐允许其自身（恢复推荐语义）")
+    void get_manualSlotRecommendedAllowsItself() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO best = this.batting(1L, "头号捕手", 30, 0.600, 0.900);
+        BattingLeaderDTO backup = this.batting(2L, "替补捕手", 30, 0.300, 0.400);
+        this.stubBattingPool(event, List.of(best, backup));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{2L, "C"});
+        when(this.slotRepository.findByEventId(EVENT_ID))
+                .thenReturn(List.of(this.lineupRow("C", 1L, TEAM_A)));
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        assertEquals(1L, this.slot(dto, "C").selected().playerId());
+        assertEquals(1L, this.slot(dto, "C").recommended().playerId());
+    }
+
+    @Test
+    @DisplayName("推荐选人：排除已占位球员后取下一个达标者，全部占位时返回 null")
+    void chooseBatting_skipsExcludedPlayers() {
+        BattingLeaderDTO first = this.batting(1L, "一号", 30, 0.600, 0.900);
+        BattingLeaderDTO second = this.batting(2L, "二号", 30, 0.400, 0.500);
+
+        EventHonorsService.Pick<BattingLeaderDTO> pick =
+                EventHonorsService.chooseBatting(List.of(first, second), 13, Set.of(1L));
+
+        assertNotNull(pick);
+        assertEquals(2L, pick.row().getPlayerId());
+        assertTrue(pick.qualified());
+        assertNull(EventHonorsService.chooseBatting(List.of(first), 13, Set.of(1L)));
+    }
+
+    @Test
+    @DisplayName("投手推荐：排除已占位球员后取下一个达标者")
+    void choosePitching_skipsExcludedPlayers() {
+        PitchingLeaderDTO ace = this.pitching(1L, "王牌", 12.0, 1.00);
+        PitchingLeaderDTO second = this.pitching(2L, "二号", 12.0, 2.50);
+
+        EventHonorsService.Pick<PitchingLeaderDTO> pick =
+                EventHonorsService.choosePitching(List.of(ace, second), 10, Set.of(1L));
+
+        assertNotNull(pick);
+        assertEquals(2L, pick.row().getPlayerId());
+        assertTrue(pick.qualified());
     }
 
     @Test

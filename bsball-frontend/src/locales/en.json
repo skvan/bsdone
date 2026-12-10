@@ -3496,7 +3496,7 @@
     "ruleGames": "Scheduled games: {n}",
     "ruleBatting": "Batting threshold: PA ≥ {minPa}",
     "rulePitching": "Pitching threshold: IP ≥ {minIp}",
-    "ruleLineupScope": "Whole-event stats; only eligible players are counted",
+    "ruleLineupScope": "Whole-event stats; each player fills only one position, only eligible players are counted",
     "ruleAwards": "Whole-event stats; a player may win multiple awards",
     "ruleGoldGlove": "Gold Glove threshold: fielding innings ≥ {minInnings}",
     "ruleSilver": "Silver Slugger excludes pitchers (P) and includes the DH",

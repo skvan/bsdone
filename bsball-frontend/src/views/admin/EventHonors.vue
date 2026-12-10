@@ -972,12 +972,22 @@ function normalizeSelection(value) {
   padding: 12px;
 }
 
-.honors-card {
+/* 变量挂在页面根与弹窗根：弹窗与卡片是兄弟节点，且未来若 append-to-body 也不失效 */
+.event-honors-page,
+.honors-dialog {
   --honors-navy: #233b63;
   --honors-navy-deep: #16263f;
   --honors-gold: #d9b45f;
   --honors-gold-soft: #f2e3bd;
-  --honors-line: #e4e7ed;
+  --honors-line: var(--el-border-color-lighter);
+  /* 亮/暗色通用语义变量：文字与面板随 Element 主题切换，避免深色背景下深色字看不见 */
+  --honors-ink: var(--el-text-color-primary);
+  --honors-text-2: var(--el-text-color-regular);
+  --honors-text-muted: var(--el-text-color-secondary);
+  --honors-bg: var(--el-bg-color-overlay);
+  --honors-bg-soft: var(--el-fill-color-light);
+  --honors-bg-cell: var(--el-fill-color-lighter);
+  --honors-accent-bg: var(--el-color-warning-light-9);
 }
 
 .mode-chip {
@@ -987,7 +997,7 @@ function normalizeSelection(value) {
 .dirty-hint {
   margin-left: 10px;
   font-size: 12px;
-  color: #c47b18;
+  color: var(--el-color-warning-dark-2);
 }
 
 .head-actions {
@@ -1016,14 +1026,14 @@ function normalizeSelection(value) {
   border: 1px solid var(--honors-line);
   border-left: 3px solid var(--honors-gold);
   border-radius: 6px;
-  background: #faf8f3;
+  background: var(--honors-bg-soft);
   font-size: 12px;
-  color: #5c6472;
+  color: var(--honors-text-2);
 }
 
 .rule-title {
   font-weight: 600;
-  color: var(--honors-navy);
+  color: var(--honors-ink);
 }
 
 .lineup-overview {
@@ -1038,14 +1048,14 @@ function normalizeSelection(value) {
   border: 1px solid var(--honors-line);
   border-radius: 8px;
   padding: 12px;
-  background: #fff;
+  background: var(--honors-bg);
 }
 
 .panel-caption {
   margin-bottom: 10px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--honors-navy);
+  color: var(--honors-ink);
 }
 
 .field-canvas {
@@ -1159,30 +1169,30 @@ function normalizeSelection(value) {
   text-align: center;
   border: 1px solid var(--honors-line);
   border-radius: 6px;
-  background: #fbfcfe;
+  background: var(--honors-bg-soft);
 }
 
 .summary-box.accent {
   border-color: var(--honors-gold);
-  background: #fdf7e9;
+  background: var(--honors-accent-bg);
 }
 
 .summary-num {
   display: block;
   font-size: 22px;
   font-weight: 700;
-  color: var(--honors-navy);
+  color: var(--honors-ink);
 }
 
 .summary-num em {
   font-size: 12px;
   font-style: normal;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .summary-label {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--honors-text-muted);
 }
 
 .dh-card {
@@ -1236,7 +1246,7 @@ function normalizeSelection(value) {
   flex-direction: column;
   gap: 4px;
   font-size: 11px;
-  color: #6b7280;
+  color: var(--honors-text-muted);
 }
 
 .legend span {
@@ -1268,7 +1278,7 @@ function normalizeSelection(value) {
   margin: 0;
   font-size: 11px;
   line-height: 1.5;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .section-head {
@@ -1288,12 +1298,12 @@ function normalizeSelection(value) {
 .section-title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--honors-navy);
+  color: var(--honors-ink);
 }
 
 .section-hint {
   font-size: 12px;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .slot-grid {
@@ -1311,7 +1321,7 @@ function normalizeSelection(value) {
   padding: 12px;
   border: 1px solid var(--honors-line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--honors-bg);
 }
 
 .card-head {
@@ -1338,7 +1348,7 @@ function normalizeSelection(value) {
 .pos-name {
   font-size: 13px;
   font-weight: 600;
-  color: #303744;
+  color: var(--honors-ink);
 }
 
 .card-chips {
@@ -1362,8 +1372,8 @@ function normalizeSelection(value) {
   height: 38px;
   flex: none;
   border-radius: 50%;
-  background: #eef1f7;
-  color: var(--honors-navy);
+  background: var(--el-fill-color);
+  color: var(--honors-ink);
   font-size: 13px;
   font-weight: 700;
 }
@@ -1377,7 +1387,7 @@ function normalizeSelection(value) {
 .player-name {
   font-size: 14px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--honors-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1385,13 +1395,13 @@ function normalizeSelection(value) {
 
 .player-sub {
   font-size: 11px;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .empty-player {
   padding: 10px 0;
   font-size: 12px;
-  color: #9aa2af;
+  color: var(--honors-text-muted);
 }
 
 .stat-grid {
@@ -1407,29 +1417,29 @@ function normalizeSelection(value) {
   gap: 2px;
   padding: 6px 2px;
   border-radius: 4px;
-  background: #f7f8fb;
+  background: var(--honors-bg-cell);
 }
 
 .stat-cell.emphasis {
-  background: #fdf7e9;
+  background: var(--honors-accent-bg);
   border: 1px solid var(--honors-gold);
 }
 
 .stat-label {
   font-size: 10px;
   letter-spacing: 0.02em;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .stat-value {
   font-size: 14px;
   font-weight: 600;
-  color: var(--honors-navy);
+  color: var(--honors-ink);
 }
 
 .extra-line {
   font-size: 11px;
-  color: #6b7280;
+  color: var(--honors-text-muted);
 }
 
 .card-actions {
@@ -1539,7 +1549,7 @@ function normalizeSelection(value) {
 .rate-value {
   font-size: 26px;
   font-weight: 700;
-  color: #2f7d5c;
+  color: var(--el-color-success-dark-2);
 }
 
 .rate-line.compact .rate-value {
@@ -1548,20 +1558,20 @@ function normalizeSelection(value) {
 
 .rate-label {
   font-size: 11px;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .award-note {
   margin: 16px 0 0;
   font-size: 12px;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .dialog-label {
   margin-bottom: 6px;
   font-size: 12px;
   font-weight: 600;
-  color: #5c6472;
+  color: var(--honors-text-2);
 }
 
 .dialog-select {
@@ -1573,7 +1583,7 @@ function normalizeSelection(value) {
   padding: 14px;
   border: 1px solid var(--honors-line);
   border-radius: 8px;
-  background: #fbfcfe;
+  background: var(--honors-bg-soft);
 }
 
 .dialog-system-tag {
@@ -1583,7 +1593,7 @@ function normalizeSelection(value) {
 .dialog-appearance {
   margin-top: 8px;
   font-size: 11px;
-  color: #8a93a3;
+  color: var(--honors-text-muted);
 }
 
 .dialog-empty {
@@ -1591,7 +1601,7 @@ function normalizeSelection(value) {
   padding: 24px;
   text-align: center;
   font-size: 12px;
-  color: #9aa2af;
+  color: var(--honors-text-muted);
   border: 1px dashed var(--honors-line);
   border-radius: 8px;
 }
@@ -1605,7 +1615,7 @@ function normalizeSelection(value) {
 
 .dialog-hint {
   font-size: 12px;
-  color: #c47b18;
+  color: var(--el-color-warning-dark-2);
 }
 
 @media (max-width: 1200px) {
