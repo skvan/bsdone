@@ -33,19 +33,28 @@
           {{ t('region.viewReal') }}
         </button>
       </div>
-      <component :is="activeMap" v-if="activeMap" :region="store.region" @select="onSelect" />
+      <!-- 任务22：tile 地图用显式选中态 selectedRegion（null=未选取全暗）；
+           实景图仍用数据口径 region（本轮只改 tile 视觉语义）。 -->
+      <component
+        :is="activeMap"
+        v-if="activeMap"
+        :region="store.region"
+        :selected-region="store.selectedRegion"
+        @select="onSelect"
+      />
       <p v-else class="bs-region-map-slot__loading" role="status">
         {{ loadFailed ? t('region.mapUnavailable') : t('region.mapLoading') }}
       </p>
     </section>
 
     <section class="bs-region-buttons" role="group" :aria-label="t('region.selectTitle')">
-      <!-- 全区：语义等同“未筛选”（'ALL' 不进 PORTAL_REGION_CODES，仅作为 region 值） -->
+      <!-- 全区：语义等同“未筛选”（'ALL' 不进 PORTAL_REGION_CODES，仅作为 region 值）。
+           任务22：按压态绑定显式选中态 selectedRegion（未选取时 8 键全暗）。 -->
       <button
         type="button"
         class="bs-region-btn"
-        :class="{ 'is-active': store.region === 'ALL' }"
-        :aria-pressed="store.region === 'ALL'"
+        :class="{ 'is-active': store.selectedRegion === 'ALL' }"
+        :aria-pressed="store.selectedRegion === 'ALL'"
         data-region="ALL"
         @click="onSelect('ALL')"
       >
@@ -56,8 +65,8 @@
         :key="group.code"
         type="button"
         class="bs-region-btn"
-        :class="{ 'is-active': store.region === group.code }"
-        :aria-pressed="store.region === group.code"
+        :class="{ 'is-active': store.selectedRegion === group.code }"
+        :aria-pressed="store.selectedRegion === group.code"
         :data-region="group.code"
         @click="onSelect(group.code)"
       >
@@ -221,12 +230,13 @@ function groupLabel(group) {
 }
 
 function onSelect(code) {
-  // 反馈 3：点一次选取、再点同一分区即取消选取（地图块与分区按钮同走此函数，
-  // 台湾 emit 'ALL' 不受影响）；取消回全区时同时清掉省份下钻。
+  // 任务22（反馈 3）：显式选中态往返——点已选中的分区（或全区/台湾）→ 取消回未选取态
+  //（8 键全暗、34 省全暗、URL 清 region/provinceAdcode）；点其他分区 = 切换选中；
+  // 未选取时点全区/台湾 = 选中 ALL（全区亮起）。地图块与分区按钮同走此函数。
+  // store.region 仍是数据口径（null→'ALL' 不过滤），hero 文案与入口卡行为不变。
   const requested = String(code || 'ALL');
-  const next = requested !== 'ALL' && requested === store.region ? 'ALL' : requested;
-  store.setRegion(next);
-  if (next === 'ALL') store.setProvince('');
+  const next = requested === store.selectedRegion ? null : requested;
+  store.setSelectedRegion(next);
   void writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
 }
 
@@ -236,8 +246,10 @@ function onSelectProvince(adcode) {
 }
 
 function onClear() {
-  // 评审 n8：只清除 region/provinceAdcode，其余 query（eventId/years/…）保留——复用 writeRoute
-  void writeRoute({ region: 'ALL' });
+  // 评审 n8：只清除 region/provinceAdcode，其余 query（eventId/years/…）保留——复用 writeRoute。
+  // 任务22：清除 = 回未选取态（setSelectedRegion(null) 同步视觉态与省份下钻）。
+  store.setSelectedRegion(null);
+  void writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
 }
 
 onMounted(async () => {

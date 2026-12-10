@@ -93,7 +93,9 @@
 //   A「六角蜂巢」（默认）：等大尖顶六角，格心落在哪个省就属哪个省，轮廓与相对位置来自真实地理；
 //   C「块状拼接」：真实省界拓扑保持简化（arc 单次 DP 回填，省界不开缝），大小不一的直边块。
 // 两者共用同一套交互契约：34 个省 g（role=button / tabindex / aria-pressed / <title>）、
-// region=ALL（含缺省）→ 34 省全部 is-selected 且无 is-dim；选中七区之一 → 该区各省 selected、其余 dim。
+// 任务22 选取语义：视觉态由 selectedRegion 驱动（null=未选取→34 省全部 is-dim；'ALL'=全区亮起；
+// 七区码=该区 selected+lifted、其余 dim）；未传 selectedRegion（旧调用方）回退 region（ALL=全亮）。
+// 数据口径 region 不变（ALL=不过滤），hero 文案 / 入口卡不受影响。
 // 京津沪港澳 5 省面积极小：用外置放大块（enlarged）+ 引线（leader）标示，
 // 放大块属于该省 g（可点、随选中态变色），引线画在独立 overlay 层（不参与点击命中）。
 // 台湾点击仍 emit 'ALL'、港澳 emit 'SOUTH'（映射见 portalRegionQuery.js，不在此改）。
@@ -121,7 +123,10 @@ import {
 import { BLOCK_UNIT, REGION_BLOCKS, blockViewBox } from '../../utils/portalRegionBlockLayout';
 
 const props = defineProps({
-  region: { type: String, default: 'ALL' }
+  region: { type: String, default: 'ALL' },
+  // 任务22：显式选中态（null=未选取 / 'ALL'=全区 / 七区码）。分区页必传；
+  // undefined（未传）时回退 region 兼容旧调用方。
+  selectedRegion: { type: String, default: undefined }
 });
 const emit = defineEmits(['select']);
 const { t, te } = useI18n();
@@ -179,14 +184,17 @@ function readCssVar(name, fallback) {
 
 const tiles = computed(() => {
   const highlight = selectedColor.value;
-  // region=ALL（含缺省）：全部 34 省一起选中（全区=所有省份亮起），不暗化任何省；
-  // region=七区之一：该区省份整体选中，其余省暗化
-  const isAll = !props.region || props.region === 'ALL';
+  // 任务22：视觉选中态解耦 —— selectedRegion（null=未选取→34 省全 dim，0 selected）；
+  // 'ALL'=全区亮起（34 selected / 0 dim）；七区码=该区 selected+lifted、其余 dim。
+  // undefined（旧调用方未传）回退数据口径 region（ALL/缺省=全亮）。
+  const visualRegion =
+    props.selectedRegion !== undefined ? props.selectedRegion : props.region || 'ALL';
+  const isAll = visualRegion === 'ALL';
   const isBlock = style.value === 'block';
   const source = isBlock ? REGION_BLOCKS : REGION_HEX;
   return source.map((entry) => {
     const code = regionCodeFromProvinceAdcode(entry.adcode);
-    const selected = isAll ? true : code === props.region;
+    const selected = isAll || (!!visualRegion && code === visualRegion);
     const dim = !isAll && !selected;
     const regionName = code === 'ALL' ? t('region.allShort') : regionLabel(code);
     const label = `${entry.name}（${regionName}）`;

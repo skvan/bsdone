@@ -47,7 +47,10 @@ export function usePortalRegion() {
   // 判定这是 Scope bar 自己写入的回声并早退（fromScopeBar），否则一次切换会发两轮请求（评审 M4）。
   // 若调换顺序（先 replace 后写 store）或在 replace 之后再改 store，去重判定会全部落空。
   function writeRoute(nextQuery) {
-    store.applyFromRoute({ ...(nextQuery || {}) });
+    // syncSelected=false：writeRoute 是「先写 store 后写 URL」的回声路径，选中态
+    // 已由调用方（setSelectedRegion）同步；若在此按 URL 重推会把「选中 ALL」打回未选取
+    //（URL 无参数 = 未选取，无法表达选中 ALL，任务22）。
+    store.applyFromRoute({ ...(nextQuery || {}) }, { syncSelected: false });
     store.persist();
     const merged = { ...(route?.query || {}) };
     const q = buildRegionQuery(store.region, store.provinceAdcode);
