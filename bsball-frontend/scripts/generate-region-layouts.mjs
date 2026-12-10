@@ -1013,6 +1013,13 @@ function buildHexLayout(provinces, proj) {
   //    冲突最少（放大块足迹 / 引线 / 已放标签盒 / 邻省格六角=异色遮挡）→ 距簇质心最近挑选；
   //    放置顺序按格数升序（小省优先挑好位置）。5 小省标签固定在放大块格上，不参与。
   {
+    // 远距回选参数（任务27）：纯避让可能把标签推到离簇质心极远（甘肃 hex 3.97°）——
+    // 甘肃被内蒙古/青海环绕，质心附近格 soft=3~4，纯 (hard,soft,d) 序把它推到 3.97° 外。
+    // lenient 记录首个 hard=0 且 soft≤上限的候选（候选已按距质心升序，首个即最小 d）；
+    // 仅当最终 best 为 hard=0 且 d 超限时启用。实测（v2.5/dev 数据）仅甘肃触发，
+    // d 3.970→0.78；广东 1.523 等其余省不受影响。
+    const FAR_RECALL_DEG = 2.0;
+    const FAR_RECALL_SOFT = 4;
     const leaderSegs = [];
     for (const adcode of ENLARGED_ADCODES) {
       const from = fromCellOf.get(adcode);
@@ -1065,6 +1072,7 @@ function buildHexLayout(provinces, proj) {
         })
         .sort((a, b) => a.d - b.d || a.r - b.r || a.c - b.c);
       let best = null;
+      let lenient = null;
       for (const cand of cands) {
         const bb = labelBox(cand.cx, cand.cy, p.name);
         // 分层冲突：hard = 放大块足迹 / 引线 / 已放标签盒（直接遮挡）；soft = 邻省格异色（观感干扰）
@@ -1092,7 +1100,13 @@ function buildHexLayout(provinces, proj) {
         ) {
           best = { hard, soft, d: cand.d, r: cand.r, c: cand.c };
         }
+        if (!lenient && hard === 0 && soft <= FAR_RECALL_SOFT) {
+          lenient = { hard, soft, d: cand.d, r: cand.r, c: cand.c };
+        }
         if (best.hard === 0 && best.soft === 0) break; // 候选已按距质心升序，首个零冲突即最优
+      }
+      if (best.hard === 0 && best.d > FAR_RECALL_DEG && lenient && lenient.d < best.d) {
+        best = lenient; // 远距回选：接受 ≤FAR_RECALL_SOFT 个 soft 干扰换回质心附近
       }
       labelCell.set(i, { r: best.r, c: best.c });
       const { cx, cy } = cellCenter(best.r, best.c);
@@ -1829,6 +1843,11 @@ function buildBlockLayout(provinces, proj) {
       .sort((a, b) => a.area - b.area || a.i - b.i);
     const placedBoxes = [];
     const STEP = 0.1; // 内网格采样步长（度）
+    // 远距回选参数（任务27）：同 ⑤½——甘肃块形态形状碎（走廊细条+凹形边界），
+    // 全省网格采样内不存在 soft≤1 的盒位置，纯避让把它推到距质心 2.46°；
+    // 接受 ≤2 个他省块干扰换回 hard=0 的最近候选（实测 d 2.461→0.42）。
+    const FAR_RECALL_DEG = 0.6;
+    const FAR_RECALL_SOFT = 2;
     // 面积加权质心（度平面，多边形洞环以负面积并入）：polylabel 是「最大内切圆心」，
     // 对内蒙古/西藏这类多部件/细长省可能落在宽阔部（呼伦贝尔/藏北）而非视觉中央，
     // 任务23 要求「尽量居中」故改用质心作目标。
@@ -1892,6 +1911,7 @@ function buildBlockLayout(provinces, proj) {
       }
       cands.sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y);
       let best = null;
+      let lenient = null;
       for (const cand of cands) {
         const bx = labelBox(cand.x, cand.y, p.name);
         // 分层冲突：hard = 放大块足迹 / 引线 / 已放标签盒（直接遮挡）；soft = 他省块异色（观感干扰）
@@ -1922,7 +1942,13 @@ function buildBlockLayout(provinces, proj) {
         ) {
           best = { hard, soft, d: cand.d, x: cand.x, y: cand.y };
         }
+        if (!lenient && hard === 0 && soft <= FAR_RECALL_SOFT) {
+          lenient = { hard, soft, d: cand.d, x: cand.x, y: cand.y };
+        }
         if (best.hard === 0 && best.soft === 0) break;
+      }
+      if (best && best.hard === 0 && best.d > FAR_RECALL_DEG && lenient && lenient.d < best.d) {
+        best = lenient; // 远距回选：接受 ≤FAR_RECALL_SOFT 个 soft 干扰换回目标点附近
       }
       if (!best) {
         // 双重退化：网格未命中任何 PIP 点（理论上不可能）→ 直接落在目标点
