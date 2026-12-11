@@ -49,6 +49,10 @@
         :aria-pressed="tile.selected"
         @click="emit('select', tile.code)"
         @keydown="onKeydown($event, tile)"
+        @mouseenter="hoverAdcode = tile.adcode"
+        @mouseleave="hoverAdcode = null"
+        @focus="onTileFocus(tile, $event)"
+        @blur="hoverAdcode = null"
       >
         <path
           class="bs-region-tile__shape"
@@ -68,7 +72,8 @@
           :fill="tile.fill"
           fill-rule="evenodd"
         />
-        <text class="bs-region-tile__label" :x="tile.cx" :y="tile.cy">{{ tile.name }}</text>
+        <!-- 任务 #43：hex 标签保留省 g 内（34/34 命中本省无遮盖）；block 标签提升到顶层 labels 层 -->
+        <text v-if="style === 'hex'" class="bs-region-tile__label" :x="tile.cx" :y="tile.cy">{{ tile.name }}</text>
         <title>{{ tile.title }}</title>
       </g>
       <!-- 引线独立 overlay 层：置于省 g 之外，避免省 g 的 bbox 膨胀影响点击命中 -->
@@ -82,6 +87,25 @@
           :x2="leader.x2"
           :y2="leader.y2"
         />
+      </g>
+      <!-- 任务 #43：块状形态标签独立顶层 —— SVG 按 DOM 序绘制，标签与省形同层混排时，
+           外置标签（北京落在山东形上）/跨段标签（甘肃左半压青海）会被后绘他省形遮盖。
+           所有省形（含放大块）与引线先绘、标签最后绘；pointer-events:none 不阻挡省形点击；
+           交互态（选中白字 / hover 黑字 / 光晕）由 class 镜像（is-selected / is-hover / is-enlarged）。 -->
+      <g v-if="style === 'block'" class="bs-region-tile__labels" aria-hidden="true" style="pointer-events: none">
+        <text
+          v-for="tile in tiles"
+          :key="tile.adcode"
+          class="bs-region-tile__label"
+          :class="{
+            'is-selected': tile.selected,
+            'is-hover': hoverAdcode === tile.adcode,
+            'is-enlarged': !!tile.enlargedD
+          }"
+          :data-tile="tile.adcode"
+          :x="tile.cx"
+          :y="tile.cy"
+        >{{ tile.name }}</text>
       </g>
     </svg>
     <p class="bs-region-map__tip">{{ t('region.mapTipTile') }}</p>
@@ -143,6 +167,9 @@ const svg = ref(null);
 const selectedColor = ref(SELECTED_STRONG_FALLBACK);
 const scale = ref(1); // 渲染区对 viewBox 的最小缩放比（宽/高取小者）
 const style = ref(readStoredStyle());
+// 任务 #43：块状顶层标签的 hover/focus-visible 黑字态镜像（标签已移出省 g，
+// 原 :hover/:focus-visible 后代选择器跨不到顶层，由省 g 事件同步 adcode）
+const hoverAdcode = ref(null);
 let themeObserver = null;
 let resizeObserver = null;
 
@@ -279,6 +306,12 @@ function onKeydown(event, tile) {
   }
 }
 
+// 任务 #43：键盘 focus-visible 才镜像黑字（与 hex 既有 :focus-visible 口径一致，
+// 鼠标点击引发的 focus 不触发）
+function onTileFocus(tile, event) {
+  hoverAdcode.value = event.target.matches(':focus-visible') ? tile.adcode : null;
+}
+
 function measure() {
   const el = svg.value;
   if (!el) return;
@@ -404,16 +437,25 @@ onBeforeUnmount(() => {
    不在组件内硬编码。stroke-width 用 em，随字级等比缩放（窄屏字级变小时光晕同比变细）；
    取 0.14em：实测渲染盒间隙 10.13px @1x，扣除两侧光晕（各 0.77px）后净可见间隙 8.59px，
    仍 ≥ 8px（任务 #36① 硬要求）。
-   仅作用于「块状 + 有放大块」的标签：蜂巢形态标签恒压色块，不加光晕，保持既有观感；
+   仅作用于「块状 + 有放大块」的标签（任务 #43 后块状标签全部在顶层 labels 层，
+   is-enlarged 由 class 镜像）：蜂巢形态标签恒压色块，不加光晕，保持既有观感；
    hover 黑字 / 选中白字两条规则只改 fill，与本规则不冲突。 */
-.bs-region-tile__svg.is-block .bs-region-tile.is-enlarged .bs-region-tile__label {
+.bs-region-tile__svg.is-block .bs-region-tile__labels .bs-region-tile__label.is-enlarged {
   paint-order: stroke fill;
   stroke: var(--bs-map-label-halo);
   stroke-width: 0.14em;
   stroke-linejoin: round;
 }
-.bs-region-tile__svg.is-block .bs-region-tile.is-enlarged.is-selected .bs-region-tile__label {
+.bs-region-tile__svg.is-block .bs-region-tile__labels .bs-region-tile__label.is-enlarged.is-selected {
   stroke: var(--bs-map-label-halo-selected);
+}
+/* 任务 #43：块状顶层标签交互态镜像 —— 选中白字；hover / focus-visible 黑字
+   （is-hover 由省 g mouseenter/focus 同步，选中态优先保持白字） */
+.bs-region-tile__labels .bs-region-tile__label.is-selected {
+  fill: #ffffff;
+}
+.bs-region-tile__labels .bs-region-tile__label.is-hover:not(.is-selected) {
+  fill: var(--bs-map-label-hover, #000000);
 }
 .bs-region-tile__leader {
   fill: none;

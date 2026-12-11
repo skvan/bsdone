@@ -543,6 +543,92 @@ test('分区页：tile 视图内子切换（蜂巢六角 ↔ 块状拼接）保�
   await expect(page.locator('.bs-region-tile')).toHaveCount(34);
 });
 
+test('分区页：块状标签顶层不被他省色块遮盖（任务 #43）', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+  await page.route('**/geo/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(geoJson) })
+  );
+
+  await page.goto(`/bs-ball/${TENANT}/region`);
+  await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
+
+  // hex 不动：标签仍在省 g 内，无顶层 labels 层
+  await expect(page.locator('.bs-region-tile .bs-region-tile__label')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile__labels')).toHaveCount(0);
+
+  // 切块状：34 标签全部在顶层 labels 层（svg 最后一个子元素，在所有省形/引线之后绘），
+  // 省 g 内不再有标签；pointer-events:none 不阻挡省形点击
+  await page.locator('.bs-region-styleswitch__btn[data-style="block"]').click();
+  await expect(page.locator('.bs-region-tile__labels .bs-region-tile__label')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile .bs-region-tile__label')).toHaveCount(0);
+  await expect(page.locator('.bs-region-tile__labels')).toHaveCSS('pointer-events', 'none');
+  const isLast = await page.evaluate(() => {
+    const svgEl = document.querySelector('.bs-region-tile__svg.is-block');
+    return svgEl.lastElementChild.classList.contains('bs-region-tile__labels');
+  });
+  expect(isLast).toBe(true);
+
+  // hit-test：每标签 bbox 3×3 内缩 9 点，临时开启 pointer-events 后 elementsFromPoint
+  // 验证绘制序：自家标签在命中栈中必须先于任何他省 shape（不得被遮盖）；
+  // 北京（外置标签落山东形上）/甘肃（左半压青海）须有点命中文本自身
+  const audit = await page.evaluate(() => {
+    const layer = document.querySelector('.bs-region-tile__labels');
+    const texts = [...layer.querySelectorAll('text')];
+    layer.style.pointerEvents = 'all';
+    for (const tx of texts) tx.style.pointerEvents = 'all';
+    const violations = [];
+    const hits = {};
+    for (const tx of texts) {
+      const ad = tx.dataset.tile;
+      const bb = tx.getBBox();
+      const ctm = tx.getScreenCTM();
+      let hit = 0;
+      for (const fx of [0.2, 0.5, 0.8]) {
+        for (const fy of [0.2, 0.5, 0.8]) {
+          const p = new DOMPoint(bb.x + bb.width * fx, bb.y + bb.height * fy).matrixTransform(ctm);
+          const stack = document.elementsFromPoint(p.x, p.y);
+          const li = stack.indexOf(tx);
+          if (li === 0) hit += 1;
+          const fi = stack.findIndex(
+            (el) =>
+              (el.classList?.contains('bs-region-tile__shape') ||
+                el.classList?.contains('bs-region-tile__enlarged')) &&
+              el.closest('.bs-region-tile')?.dataset.tile !== ad
+          );
+          if (li >= 0 && fi >= 0 && li > fi) violations.push(`${ad}@${fx},${fy}`);
+        }
+      }
+      hits[ad] = hit;
+    }
+    layer.style.pointerEvents = '';
+    for (const tx of texts) tx.style.pointerEvents = '';
+    return { violations, bj: hits['110000'], gs: hits['620000'] };
+  });
+  expect(audit.violations).toEqual([]);
+  expect(audit.bj).toBeGreaterThan(0);
+  expect(audit.gs).toBeGreaterThan(0);
+
+  // 交互镜像：hover 江苏省形 → 顶层标签黑字；点上海放大块 → 华东 7 省标签白字，
+  // 上海（放大省）选中光晕 paint-order 含 stroke；再点取消 → 0 白字
+  await page.locator('.bs-region-tile[data-tile="320000"] .bs-region-tile__shape').hover();
+  await expect(
+    page.locator('.bs-region-tile__labels .bs-region-tile__label[data-tile="320000"]')
+  ).toHaveCSS('fill', 'rgb(0, 0, 0)');
+  await page.locator('.bs-region-tile[data-tile="310000"] .bs-region-tile__enlarged').click();
+  await expect(page).toHaveURL(/region=EAST/);
+  await expect(page.locator('.bs-region-tile__labels .bs-region-tile__label.is-selected')).toHaveCount(7);
+  await expect(
+    page.locator('.bs-region-tile__labels .bs-region-tile__label[data-tile="310000"]')
+  ).toHaveCSS('fill', 'rgb(255, 255, 255)');
+  const halo = await page
+    .locator('.bs-region-tile__labels .bs-region-tile__label[data-tile="310000"]')
+    .evaluate((el) => getComputedStyle(el).paintOrder);
+  expect(halo).toContain('stroke');
+  await page.locator('.bs-region-tile[data-tile="310000"] .bs-region-tile__enlarged').click();
+  await expect(page.locator('.bs-region-tile__labels .bs-region-tile__label.is-selected')).toHaveCount(0);
+});
+
 test('列表/统计接线：region=SOUTH 透传 team/game/stats/star 请求；清除后不再带 region', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
