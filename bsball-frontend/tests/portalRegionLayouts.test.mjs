@@ -14,7 +14,7 @@
 // 任务23 标签防碰撞（全局防碰撞放置）：
 //   T① 每省标签中心落在自己区域内（A=label∈本省格；C=PIP 本省块 / 小省自家放大块）
 //   T② 29 非放大省标签盒不撞放大块足迹、距引线 ≥ 0.1°（两形态）
-//   T③ 两形态标签盒两两不相交（估宽口径；京津/港澳物理无解对豁免）
+//   T③ 两形态标签盒两两净距 ≥ 0.1° + 不压他省放大块 bbox（渲染口径 0.93°/字；无豁免）
 //   T④ 点名 12 省尽量居中（距质心 ≤ 容差）且无硬遮挡（逐省断言）
 // 运行：node --test tests/portalRegionLayouts.test.mjs
 // 注意：本测试**不 import 生成器**（生成器是 dev-only 且需 stdin 喂 GeoJSON）。
@@ -1240,19 +1240,20 @@ test('④ 标签点落在本省多边形内（C：evenodd；5 小省落在放大
     assert.ok(Number.isInteger(lx) && Number.isInteger(ly), `${b.name} label 未量化`);
     if (ENLARGED_ADCODES.includes(b.adcode)) {
       assert.ok(b.enlarged && b.leader, `${b.name} 缺 enlarged / leader`);
-      // 任务23：小省标签在自家放大块足迹内防碰撞避让（可偏离块中心 ≤0.4°）；引线仍止于块中心。
-      // 任务 #30：港澳标签分离右移后放宽——bbox 外距 ≤0.6°（与生成器自检④/T① 同口径）、
-      // 偏离块中心 ≤1.0°（实测香港 x 向 0.96°）；京津沪标签未移位不受影响。
+      // 任务 #39 F5：5 小省标签可离开自家放大块（避让他省放大块 bbox / 引线 / 标签盒），
+      // 但中心须落在块内或距其 bbox ≤ ENLARGED_LABEL_BBOX_TOL_DEG（与生成器自检④ / T① 同口径）；
+      // 另设「偏离块中心 ≤ 2.5°」兜底上限（= 1.8° 容差 + 放大块半边长 ≈ 0.65°）。
       const enRingsSvg = parseD(b.enlarged.d);
       const er = pointToRingsDist(lx, ly, enRingsSvg);
-      const bboxTol = HKMO_LABEL_BBOX_TOL_DEG[b.adcode] ?? 0;
       const inTol =
-        bboxTol > 0 &&
-        bboxOutsideDistDeg(lx / BLOCK_UNIT, ly / BLOCK_UNIT, toDegRings(enRingsSvg)) <= bboxTol;
-      if (!er.inside && !inTol) problems.push(`${b.name} 标签不在放大块足迹内`);
+        bboxOutsideDistDeg(lx / BLOCK_UNIT, ly / BLOCK_UNIT, toDegRings(enRingsSvg)) <=
+        ENLARGED_LABEL_BBOX_TOL_DEG;
+      if (!er.inside && !inTol) {
+        problems.push(`${b.name} 标签不在放大块足迹内且距 bbox > ${ENLARGED_LABEL_BBOX_TOL_DEG}°`);
+      }
       const dxC = Math.abs(lx - b.enlarged.center[0]);
       const dyC = Math.abs(ly - b.enlarged.center[1]);
-      const centerMax = bboxTol > 0 ? 2.5 : 0.4;
+      const centerMax = 2.5;
       if (dxC > centerMax * BLOCK_UNIT || dyC > centerMax * BLOCK_UNIT) {
         problems.push(
           `${b.name} 标签偏离放大块中心过大 (${(dxC / BLOCK_UNIT).toFixed(2)},${(dyC / BLOCK_UNIT).toFixed(2)})°`
@@ -1376,11 +1377,18 @@ test('⑧ 配色区分度：按新共边关系（A 6 邻接 ∪ C 共享省对�
 });
 
 // ---------- 任务23 标签防碰撞（与生成器 ⑤½/⑨½ 同口径） ----------
-// 字号 0.72°：桌面典型 scale≈0.17 时 TileMap fontSize=Math.max(13, 11/scale) → SVG 字高≈0.72°；
-// 文本盒 = 中文字数×字号估宽 + 四向边距 0.06°；引线安全距 0.1°（生成器 LEADER_CLEAR_DEG）。
-const LABEL_FONT_DEG = 0.72;
+// 任务 #39 F4：字宽改**实测渲染口径**。桌面 SVG 定高 425px、block viewBox 5061×3558
+// → 1x scale = 425/3558 ≈ 0.1195 → fontSize = max(13, 11/scale) = 92.09 单位/字 = 0.9209°
+// （David 浏览器 computed fontSize 实测 92.0894px；hex viewBox 4968×3556 → 0.9204°）。
+// 旧值 0.72° 低估 28%，会把渲染上仍重叠的标签盒判为已分离（北京×河北实测 x 隙 −1.813px）。
+// 取 0.93°（实测 + 1% 字形余量），与生成器 LABEL_FONT_DEG 同一常量。
+// 文本盒 = 中文字数×字宽 + 四向边距 0.06°；引线安全距 0.1°（生成器 LEADER_CLEAR_DEG）。
+const LABEL_FONT_DEG = 0.93;
 const LABEL_PAD_DEG = 0.06;
 const LEADER_CLEAR_DEG = 0.1;
+// 任务 #39 F4：标签盒之间最小净距（度；与生成器 LABEL_GAP_DEG 同口径）。
+// 仅判「不相交」时京津首解净距仅 0.01°（0.12px @1x），渲染上贴死，故统一要求 ≥ 0.1°。
+const LABEL_GAP_DEG = 0.1;
 // 用户点名省（任务 23 + 任务 27 合并 18 省）：
 //   任务 23 修遮挡组：陕西/重庆/江西/江苏；居中组：内蒙古/四川/西藏/青海/广东/湖南/新疆/广西
 //   任务 27 追加：黑龙江/云南/吉林/辽宁/山东/甘肃
@@ -1389,13 +1397,28 @@ const NAMED_PROVINCES = [
   '540000', '630000', '440000', '430000', '650000', '450000',
   '230000', '530000', '220000', '210000', '370000', '620000'
 ];
-// 京津放大块聚集对：两放大块中心距 < 盒宽，标签盒物理无法分离，豁免盒相交断言
-// （任务 #30 港澳标签已分离，不再豁免）
-const BOX_EXEMPT_PAIRS = new Set(['110000|120000']);
-// 任务 #30/#36：港澳标签分离后香港标签右移出放大块，允许的 bbox 扩展容差（度；与生成器
-// ENLARGED_LABEL_BBOX_TOL_DEG 同口径）。#36 按实际渲染字宽 0.93°/字右移 2.06°，距 bbox 实测
-// 1.66°，取 1.8°（上限：标签归属由引线维持，1x 视图 1.8° ≈ 21.5px 仍可追线）
-const HKMO_LABEL_BBOX_TOL_DEG = { 810000: 1.8, 820000: 1.8 };
+// 任务 #39 F4：京津豁免已解除 —— 两形态标签盒两两不相交是**硬断言**（无豁免对）。
+// 任务 #39 F5：5 小省标签允许偏离**自家放大块 bbox** 的上限（度；与生成器
+// ENLARGED_LABEL_BBOX_TOL_DEG 同口径，5 小省统一生效）。上限理由：标签与放大块的关联由
+// 引线（止于块中心）维持，1x 视图下 1.8° ≈ 21.5px 仍可追线；再大则视觉归属变弱。
+const ENLARGED_LABEL_BBOX_TOL_DEG = 1.8;
+
+/** 环组 bbox → 盒形 {x0,y0,x1,y1}（度平面；任务 #39 F5 放大块 bbox 障碍）。 */
+function bboxOfRingsDeg(rings) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return { x0: minX, y0: minY, x1: maxX, y1: maxY };
+}
 
 /** 点到环组 bbox 的外部距离（度平面；点在 bbox 内 = 0）。 */
 function bboxOutsideDistDeg(px, py, rings) {
@@ -1427,6 +1450,11 @@ function labelBoxDeg(cx, cy, name) {
 
 function boxesOverlapDeg(a, b) {
   return !(a.x1 < b.x0 || a.x0 > b.x1 || a.y1 < b.y0 || a.y0 > b.y1);
+}
+
+/** 两盒净距（度；负 = 相交）：各轴分离量的最大值（与生成器 boxGap 同式）。 */
+function boxGapDeg(a, b) {
+  return Math.max(a.x0 - b.x1, b.x0 - a.x1, a.y0 - b.y1, b.y0 - a.y1);
 }
 
 /** 盒到线段的最小距离（度平面；0 = 线段穿过盒）。 */
@@ -1516,6 +1544,12 @@ test('任务23 T① 每省标签中心落在自己区域内（两形态）', () 
     if (ENLARGED_ADCODES.includes(tile.adcode)) {
       assert.equal(tile.label.r, tile.enlarged.r, `A ${tile.name} 标签中心不在自家放大块格`);
       assert.equal(tile.label.c, tile.enlarged.c, `A ${tile.name} 标签中心不在自家放大块格`);
+      // 任务 #39 F5：labelShift（整数 SVG 单位）偏移后中心仍须落在自家放大块六角内
+      const sh = tile.labelShift ?? [0, 0];
+      const { cx, cy } = tileCenter(tile.enlarged, HEX_EDGE_DEG);
+      const rings = hexVertsDeg(cx, cy, HEX_EDGE_DEG * tile.enlarged.scale);
+      const moved = pointToRingsDist(cx + sh[0] / BLOCK_UNIT, cy + sh[1] / BLOCK_UNIT, rings);
+      assert.ok(moved.inside, `A ${tile.name} labelShift 后标签中心不在自家放大块六角内`);
       continue;
     }
     const hasCell = (cell) =>
@@ -1529,9 +1563,10 @@ test('任务23 T① 每省标签中心落在自己区域内（两形态）', () 
     const lx = b.label[0] / BLOCK_UNIT;
     const ly = b.label[1] / BLOCK_UNIT;
     const r = pointToRingsDist(lx, ly, rings);
-    // 任务 #30：港澳标签分离右移后允许超出放大块 bbox ≤ 容差（与生成器自检④同口径）
-    const bboxTol = HKMO_LABEL_BBOX_TOL_DEG[b.adcode] ?? 0;
-    const ok = r.inside || (bboxTol > 0 && bboxOutsideDistDeg(lx, ly, rings) <= bboxTol);
+    // 任务 #39 F5：5 小省标签可离开自家放大块，中心须在块内或距其 bbox ≤ 容差（与生成器自检④同口径）
+    const ok =
+      r.inside ||
+      (ENLARGED_ADCODES.includes(b.adcode) && bboxOutsideDistDeg(lx, ly, rings) <= ENLARGED_LABEL_BBOX_TOL_DEG);
     assert.ok(ok, `C ${b.name} 标签中心不在本省${ENLARGED_ADCODES.includes(b.adcode) ? '放大块' : '块'}内`);
   }
 });
@@ -1597,17 +1632,39 @@ test('任务23 T② 29 省标签盒不撞放大块足迹、距引线 ≥ 0.1°�
   assert.equal(blkChecked, 29);
 });
 
-// T③ 两形态标签盒两两不相交（估宽口径；京津放大块聚集对物理无解，豁免）
-test('任务23 T③ 两形态标签盒两两不相交（估宽口径；京津豁免）', () => {
+// T③ 任务 #39 F4/F5：两形态标签盒（渲染口径 0.93°/字）两两净距 ≥ LABEL_GAP_DEG
+// + 不压他省放大块 bbox。无豁免对：京津在 F4 已错位分离（原 BOX_EXEMPT_PAIRS 已删除）。
+test('任务 #39 T③ 两形态标签盒净距 ≥ 0.1° 且不压他省放大块 bbox（渲染口径，无豁免）', () => {
   const hexBoxes = REGION_HEX.map((t) => {
     const { cx, cy } = tileCenter(t.label, HEX_EDGE_DEG);
-    return { name: t.name, box: labelBoxDeg(cx, cy, t.name) };
+    const sh = t.labelShift ?? [0, 0];
+    return {
+      ad: t.adcode,
+      name: t.name,
+      box: labelBoxDeg(cx + sh[0] / BLOCK_UNIT, cy + sh[1] / BLOCK_UNIT, t.name)
+    };
+  });
+  const hexEnlarged = REGION_HEX.filter((t) => t.enlarged).map((t) => {
+    const { cx, cy } = tileCenter(t.enlarged, HEX_EDGE_DEG);
+    return {
+      ad: t.adcode,
+      name: t.name,
+      box: bboxOfRingsDeg(hexVertsDeg(cx, cy, HEX_EDGE_DEG * t.enlarged.scale))
+    };
   });
   for (let i = 0; i < hexBoxes.length; i += 1) {
     for (let j = i + 1; j < hexBoxes.length; j += 1) {
+      const g = boxGapDeg(hexBoxes[i].box, hexBoxes[j].box);
       assert.ok(
-        !boxesOverlapDeg(hexBoxes[i].box, hexBoxes[j].box),
-        `A ${hexBoxes[i].name} 与 ${hexBoxes[j].name} 标签盒相交`
+        g >= LABEL_GAP_DEG - 1e-9,
+        `A ${hexBoxes[i].name} 与 ${hexBoxes[j].name} 标签盒净距 ${g.toFixed(3)}° < ${LABEL_GAP_DEG}°`
+      );
+    }
+    for (const e of hexEnlarged) {
+      if (e.ad === hexBoxes[i].ad) continue;
+      assert.ok(
+        !boxesOverlapDeg(hexBoxes[i].box, e.box),
+        `A ${hexBoxes[i].name} 标签盒压 ${e.name} 放大块 bbox`
       );
     }
   }
@@ -1616,31 +1673,36 @@ test('任务23 T③ 两形态标签盒两两不相交（估宽口径；京津豁
     name: b.name,
     box: labelBoxDeg(b.label[0] / BLOCK_UNIT, b.label[1] / BLOCK_UNIT, b.name)
   }));
-  let exempted = 0;
+  const blkEnlarged = REGION_BLOCKS.filter((b) => b.enlarged).map((b) => ({
+    ad: b.adcode,
+    name: b.name,
+    box: bboxOfRingsDeg(toDegRings(parseD(b.enlarged.d)))
+  }));
   for (let i = 0; i < blkBoxes.length; i += 1) {
     for (let j = i + 1; j < blkBoxes.length; j += 1) {
-      const pairKey = `${blkBoxes[i].ad}|${blkBoxes[j].ad}`;
-      if (BOX_EXEMPT_PAIRS.has(pairKey)) {
-        exempted += 1;
-        continue;
-      }
+      const g = boxGapDeg(blkBoxes[i].box, blkBoxes[j].box);
       assert.ok(
-        !boxesOverlapDeg(blkBoxes[i].box, blkBoxes[j].box),
-        `C ${blkBoxes[i].name} 与 ${blkBoxes[j].name} 标签盒相交`
+        g >= LABEL_GAP_DEG - 1e-9,
+        `C ${blkBoxes[i].name} 与 ${blkBoxes[j].name} 标签盒净距 ${g.toFixed(3)}° < ${LABEL_GAP_DEG}°`
+      );
+    }
+    for (const e of blkEnlarged) {
+      if (e.ad === blkBoxes[i].ad) continue;
+      assert.ok(
+        !boxesOverlapDeg(blkBoxes[i].box, e.box),
+        `C ${blkBoxes[i].name} 标签盒压 ${e.name} 放大块 bbox`
       );
     }
   }
-  assert.equal(exempted, 1, '豁免对应恰好为京津一对（港澳 #30 已分离）');
 });
 
 // 任务 #36：块状港澳标签按**实际渲染字宽**（0.93°/字）判盒，两盒不得相交且 x 向净隙 ≥ 0.70°。
-// T③ 的 0.72° 估宽口径会把「渲染上仍重叠 25 单位」误判为已分离，故本条独立按实测口径断言；
+// #39 F4 起 0.93° 已是全局 LABEL_FONT_DEG，本条复用同一常量；
 // 换算依据：viewBox 5061×3558、桌面 SVG 定高 425px → 1x scale=425/3558≈0.1195，
 // 渲染端 fontSize=max(13,11/scale)=92.1 单位/字=0.921°；8px = 8/scale = 66.97 单位。
 test('任务 #36 块状港澳标签实际渲染口径（0.93°/字）盒不相交且净隙 ≥ 0.70°（≥8px @ 1x）', () => {
-  const HKMO_FONT_DEG = 0.93;
   const GAP_MIN_DEG = 0.7;
-  const hw = (name) => (name.length * HKMO_FONT_DEG) / 2 + LABEL_PAD_DEG;
+  const hw = (name) => (name.length * LABEL_FONT_DEG) / 2 + LABEL_PAD_DEG;
   const hk = blockByCode.get('810000');
   const mo = blockByCode.get('820000');
   assert.ok(hk && mo, '港澳块状数据缺失');
@@ -1732,8 +1794,9 @@ test('任务23 T④ 点名 12 省距质心 ≤ 容差且无硬遮挡（逐省）
       assert.ok(d >= LEADER_CLEAR_DEG, `C ${b.name} 标签盒距 ${l.name} 引线 ${d.toFixed(3)}° < ${LEADER_CLEAR_DEG}°`);
     }
     for (const o of blkBoxes) {
-      if (o.ad === ad || BOX_EXEMPT_PAIRS.has(`${ad}|${o.ad}`) || BOX_EXEMPT_PAIRS.has(`${o.ad}|${ad}`)) continue;
-      assert.ok(!boxesOverlapDeg(bbb, o.box), `C ${b.name} 标签盒与 ${o.name} 标签盒相交`);
+      if (o.ad === ad) continue;
+      const g = boxGapDeg(bbb, o.box);
+      assert.ok(g >= LABEL_GAP_DEG - 1e-9, `C ${b.name} 与 ${o.name} 标签盒净距 ${g.toFixed(3)}° < ${LABEL_GAP_DEG}°`);
     }
   }
 });

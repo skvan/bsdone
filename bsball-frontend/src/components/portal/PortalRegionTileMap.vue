@@ -233,8 +233,11 @@ const tiles = computed(() => {
       }
       outlineD = entry.outline || '';
       const center = tileCenter(entry.label, HEX_SIZE);
-      cx = center.cx;
-      cy = center.cy;
+      // 任务 #39 F5：5 小省标签可在自家放大块六角内微调（labelShift = 整数 SVG 单位，
+      // 1° = BLOCK_UNIT 单位，与 HEX_SIZE 同一体系），避让他省放大块 bbox / 引线 / 标签盒
+      const shift = entry.labelShift ?? [0, 0];
+      cx = center.cx + shift[0];
+      cy = center.cy + shift[1];
       if (entry.leader) {
         const from = tileCenter(entry.leader.from, HEX_SIZE);
         const to = tileCenter(entry.leader.to, HEX_SIZE);
