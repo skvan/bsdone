@@ -1013,9 +1013,36 @@ test('② A：outline 省界轮廓 = 该省格边集去同省共享边（独立�
       assert.ok(gotEdges.has(key), `${tile.name} outline 缺边界边 ${key}（多描了同省共享边或坐标漂移）`);
     }
   }
-  // 含洞省抽查：河北（围京津）outline 必须有 ≥2 子路径（外环 + 洞环）
+  // 含洞省抽查：京津格群完全嵌于河北（区域外邻居全为河北 = 封闭洞）时，
+  // 河北 outline 须 ≥2 子路径（外环 + 洞环）。任务 #29 后北京 (15,33) 与
+  // 天津 (16,34) 共边连通，区域外邻含渤海空白/山东，洞形态消失——按连通
+  // 性自适应（外环恒须 ≥1）。
   const hb = REGION_HEX.find((t) => t.adcode === '130000');
-  assert.ok(parseD(hb.outline).length >= 2, '河北 outline 应含洞环（外环+洞环 ≥2 子路径）');
+  const jjRegion = new Set();
+  for (const tile of REGION_HEX) {
+    if (tile.adcode !== '110000' && tile.adcode !== '120000') continue;
+    for (let i = 0; i < tile.cells.length; i += 2) {
+      jjRegion.add(`${tile.cells[i]},${tile.cells[i + 1]}`);
+    }
+  }
+  const jjNbOf = (r, c) =>
+    (r % 2
+      ? [[-1, 0], [-1, 1], [0, -1], [0, 1], [1, 0], [1, 1]]
+      : [[-1, -1], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 0]]
+    ).map(([dr, dc]) => [r + dr, c + dc]);
+  const jjNbOwners = new Set();
+  for (const k of jjRegion) {
+    const [r, c] = k.split(',').map(Number);
+    for (const [nr, nc] of jjNbOf(r, c)) {
+      if (jjRegion.has(`${nr},${nc}`)) continue;
+      jjNbOwners.add(hexOwner.get(`${nr},${nc}`) ?? '空白');
+    }
+  }
+  const jjEnclosed = jjNbOwners.size === 1 && jjNbOwners.has('130000');
+  assert.ok(
+    parseD(hb.outline).length >= (jjEnclosed ? 2 : 1),
+    jjEnclosed ? '河北 outline 应含洞环（外环+洞环 ≥2 子路径）' : '河北 outline 至少含外环（≥1 子路径）'
+  );
 });
 
 // ---------- ③ C 形态 ----------

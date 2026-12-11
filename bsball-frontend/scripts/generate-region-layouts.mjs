@@ -642,6 +642,43 @@ function buildHexLayout(provinces, proj) {
     }
   }
 
+  // ①½ 手工归属覆盖（任务 #29 用户逐格微调，复验口径）：PIP 之后、强制格/岛屿/
+  //    空洞填充之前应用。键 "r,c" → 目标省 adcode；表内格均为已认领格改归属/互换，
+  //    不产生新空白格。已由边界诊断确认：
+  //    - 青川界 (22,19)：四川侧 6 邻中 4 邻青海（22,20/22,18/21,19/21,18）的石渠
+  //      凸出部尖端点状格，嵌在青海青绿色域中 —— 用户所指「绿点」。
+  //    - 黔川界 (29,23)：贵州西北角孤立格（格心 103.95°E/26.86°N 威宁西部，
+  //      6 邻中川 2 黔 2 滇 2，黔川共享边界上贵州侧最深入的格）—— 用户所指
+  //      「绿点」，改归四川。PIP 真值为贵州，按用户指认调整。
+  //    - 北京接津：北京原格 (14,33)（偶行）的 SE 右下邻 = (15,33)（tileCenter 实算
+  //      与天津 (16,34) 心距 1.000×width、共边）。新格 (15,33) 先从河北划给北京，
+  //      原格 (14,33) 挪出后 6 邻 = 5 河北 + 1 北京，按「≥4 邻已认领口径」以多数
+  //      邻居（河北）回填，不产生空洞。
+  //    - 港澳互换：香港 (34,31) ↔ 澳门 (35,31)，两格互相邻接且各邻广东，互换后
+  //      几何结构不变。
+  const CELL_OWNER_OVERRIDES = {
+    '22,19': '630000', // 青川界格：归青海（PIP 真值四川石渠，按用户指认）
+    '29,23': '510000', // 黔川界绿点：归四川（PIP 真值贵州威宁，按用户指认）
+    '15,33': '110000', // 北京右下新格：从河北划出（与天津 (16,34) 共边）
+    '14,33': '130000', // 北京原格：按多数邻居（5 河北）回填河北
+    '34,31': '820000', // 港澳互换：原香港格归澳门
+    '35,31': '810000' // 港澳互换：原澳门格归香港
+  };
+  const overrideLog = [];
+  for (const [k, adcode] of Object.entries(CELL_OWNER_OVERRIDES)) {
+    const pi = provinces.findIndex((p) => p.adcode === adcode);
+    if (pi < 0) throw new Error(`归属覆盖目标省缺失：${adcode}（格 ${k}）`);
+    const prev = owner.get(k);
+    owner.set(k, pi);
+    // prev === undefined：PIP 未认领的海域空白格（澳门 (35,31) 实测如此，其格位
+    // 原由 ② 强制格划出）——覆盖即提前定向认领，等价于把强制格落点固定到该格。
+    overrideLog.push({
+      cell: k,
+      from: prev === undefined ? null : provinces[prev].adcode,
+      to: adcode
+    });
+  }
+
   const cellsByProv = new Map();
   const rebuild = () => {
     cellsByProv.clear();
@@ -1126,7 +1163,8 @@ function buildHexLayout(provinces, proj) {
     forced,
     islandMoves,
     enlargedLog,
-    fillLog
+    fillLog,
+    overrideLog
   };
 }
 
@@ -3343,6 +3381,7 @@ function main() {
     minCells: Math.min(...cellCounts),
     maxCells: Math.max(...cellCounts),
     forced: hex.forced,
+    overrides: hex.overrideLog,
     islandMoves: hex.islandMoves,
     filled: {
       total: hex.fillLog.pip + hex.fillLog.enclosed + hex.fillLog.edge,
@@ -3407,6 +3446,7 @@ function main() {
   const log = (s) => process.stderr.write(`${s}\n`);
   log(`[A 六角] 栅格 ${hexStats.rows}×${hexStats.cols}，总格数 ${hexStats.totalCells}，每省 ${hexStats.minCells}–${hexStats.maxCells} 格，强制格 ${hexStats.forced.length}，岛屿外推 ${hexStats.islandMoves.length}，陆区填充 ${hexStats.filled.total}（PIP ${hexStats.filled.pip}/封闭 ${hexStats.filled.enclosed}/浅湾 ${hexStats.filled.edge}），outline 边界边 ${hexStats.outlineEdges}`);
   for (const f of hexStats.forced) log(`  · 强制格 ${f.adcode} @(${f.r},${f.c}) ← ${f.from ?? '海域空白'}`);
+  for (const o of hexStats.overrides) log(`  · 归属覆盖 ${o.cell}: ${o.from ?? '海域空白'} → ${o.to}`);
   for (const m of hexStats.islandMoves) log(`  · 岛屿外推 ${m.adcode} dr=${m.dr} dc=${m.dc}`);
   for (const e of hexStats.enlarged) log(`  · 放大块 ${e.name}(${e.adcode}) → ${e.zone} 格(${e.cell.r},${e.cell.c}) ×${e.scale} lon=${e.lon} lat=${e.lat} 引线 ${e.leaderLenDeg}°`);
   log(`[C 块状] arc ${blockStats.arcs} 条（2 省共享 ${blockStats.sharedArcs} 条 / ${blockStats.sharedPairs} 对省；顶点级共享 ${blockStats.sharedVertexPairs} 对），顶点 ${blockStats.totalVertices}，每省 ${blockStats.minVerts}–${blockStats.maxVerts}，钳制 ${blockStats.clamp.length} 次，重叠修复 ${blockStats.overlapRepairs.length} 次，未配对共享段 ${blockStats.unpairedSharedSegs} 条`);
