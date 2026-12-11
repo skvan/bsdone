@@ -146,6 +146,19 @@ const ENCLAVE_COMPONENT_WHITELIST = new Set([]);
 const LABEL_SHIFT_OVERRIDES = {
   '150000': [0, 40] // 内蒙古三字标签下移 0.4°（实测 label(10,31) 距 115 格质心 0.58°=6.9px，下移后 0.86°=10.2px，仍稳落自家格六角内）
 };
+
+// 任务 #41：普通省标签选格目标点 override（hex 形态，平面度坐标 x=(lon−lon0)·cos35°、
+//   y=(latTop−lat)）。候选仍 = 本省全部格，仅把「距全簇质心」的目标点改指；分层冲突
+//   评估（hard/soft/d）与硬约束（放大块 bbox / 引线 / 标签盒净距）全走既有逻辑，
+//   违规由评估器自动换格。
+//   甘肃版图为「Hexi 走廊 + 陇原」两段式：37 格全簇质心 (22.29,15.68) 被 Hexi 21 格
+//   拉向西北，标签默认落 Hexi/陇中交界 (16,21)（距陇原段质心 4.84°）；按用户拍板把
+//   目标点改指陇原段 16 格（lon≥103°E）质心 (25.92,18.26)，标签移到宁夏下方陇原段
+//   中央（预检最优 (20,24)，距陇原段质心 0.57°；并列最近的 (19,24) 撞宁夏标签盒
+//   净距 −0.15° 被评估器排除）。
+const LABEL_TARGET_OVERRIDES = {
+  '620000': [25.92, 18.26] // 甘肃：陇原段 16 格质心（宁夏正下方 9 格质心 (25.98,19.30)）
+};
 const REPAIR_EPS_DEG = 0.012; // 未量化收敛门槛：比 OVERLAP_EPS_DEG 更严，给量化舍入（实测最多放大 ≈0.006°）留余量
 const MERGE_MAX_DEV_DEG = 0.02; // 共享链配对：两条同端点段判定为「同一条省界」的最大几何偏离（度）
 const NAME_SUFFIX = /(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/;
@@ -1270,8 +1283,12 @@ function buildHexLayout(provinces, proj) {
         sx += cx;
         sy += cy;
       }
-      const gx = sx / cells.length;
-      const gy = sy / cells.length;
+      const gx0 = sx / cells.length;
+      const gy0 = sy / cells.length;
+      // 任务 #41：标签选格目标点 override（仅甘肃）——候选与评估不变，仅目标点改指
+      const tgtOv = LABEL_TARGET_OVERRIDES[p.adcode];
+      const gx = tgtOv ? tgtOv[0] : gx0;
+      const gy = tgtOv ? tgtOv[1] : gy0;
       const cands = cells
         .map((cl) => {
           const { cx, cy } = cellCenter(cl.r, cl.c);
@@ -3176,7 +3193,8 @@ function emitHexModule(provinces, hex, stats, outlines) {
     '//   name      界面短名（简体中文）',
     '//   adcode    6 位省码字符串',
     '//   cells     扁平整数数组 [r0,c0, r1,c1, ...]（每两个一组 = 一个格；0 基）',
-    '//   label     省名标注格 { r, c }（本省格集合中距 polylabel 点最近的一格；5 小省 = 放大块格）',
+    '//   label     省名标注格 { r, c }（本省格集合中距目标点最近的一格；目标点默认 = polylabel，',
+    '//              5 小省 = 放大块格，甘肃 = LABEL_TARGET_OVERRIDES 陇原段质心）',
     '//   labelShift 仅非零时：标签相对格心的偏移 [dx, dy]（整数 SVG 单位；任务 #39 F5 小省',
     '//              避让 + 任务 #40③ 普通省 LABEL_SHIFT_OVERRIDES，偏移后标签中心仍在自家六角内 ）',
     '//   enlarged  仅 5 省：放大块 { r, c, scale }（海域空白格；scale=线性倍数，与任何省格/放大块六角不相交）',

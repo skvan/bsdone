@@ -1440,6 +1440,11 @@ function bboxOutsideDistDeg(px, py, rings) {
 // C 实测最大 0.52°，容差 0.6°。
 const NAMED_OFF_MAX_HEX = 1.6;
 const NAMED_OFF_MAX_BLOCK = 0.6;
+// 任务 #41：甘肃标签按用户拍板移至陇原段（宁夏正下方）——甘肃为「Hexi 走廊 + 陇原」
+// 两段式版图，标签距 37 格全簇质心必然 ~4.31°（label 格 (20,24) 由 LABEL_TARGET_OVERRIDES
+// 目标点改指陇原段 16 格质心后选出，距陇原段质心 0.57° 的最优可行格），原 1.6° 上限
+// 对两段式版图的标签位置 override 不适用，显式单列（非静默放宽）。
+const NAMED_OFF_SPECIAL_HEX = { '620000': 5.0 };
 
 /** 标签文本盒（度平面）：中文字数×字号估宽 + 四向边距（与生成器 labelBox 同式）。 */
 function labelBoxDeg(cx, cy, name) {
@@ -1775,9 +1780,10 @@ test('任务23 T④ 点名 12 省距质心 ≤ 容差且无硬遮挡（逐省）
     }
     const { cx: hlx, cy: hly } = tileCenter(tile.label, HEX_EDGE_DEG);
     const hexOff = Math.hypot(hlx - sx / n, hly - sy / n);
+    const hexOffMax = NAMED_OFF_SPECIAL_HEX[ad] ?? NAMED_OFF_MAX_HEX;
     assert.ok(
-      hexOff <= NAMED_OFF_MAX_HEX,
-      `A ${tile.name} 标签距格簇质心 ${hexOff.toFixed(3)}° > ${NAMED_OFF_MAX_HEX}°`
+      hexOff <= hexOffMax,
+      `A ${tile.name} 标签距格簇质心 ${hexOff.toFixed(3)}° > ${hexOffMax}°`
     );
     const hbb = labelBoxDeg(hlx, hly, tile.name);
     for (const f of hexFootprints) {
@@ -1810,4 +1816,20 @@ test('任务23 T④ 点名 12 省距质心 ≤ 容差且无硬遮挡（逐省）
       assert.ok(g >= LABEL_GAP_DEG - 1e-9, `C ${b.name} 与 ${o.name} 标签盒净距 ${g.toFixed(3)}° < ${LABEL_GAP_DEG}°`);
     }
   }
+});
+
+// 任务 #41：甘肃 hex 标签按用户拍板落在宁夏正下方陇原段 9 格内（LABEL_TARGET_OVERRIDES
+// 目标点改指陇原段 16 格质心后，评估器选出的最优可行格为 (20,24)）
+test('任务 #41 甘肃 hex 标签落在宁夏下方陇原段', () => {
+  const gs = REGION_HEX.find((t) => t.adcode === '620000');
+  assert.ok(gs, '甘肃条目缺失');
+  const longyuan9 = [
+    [20, 23], [20, 24], [20, 25], [20, 26],
+    [21, 23], [21, 24], [21, 25],
+    [22, 24], [22, 25]
+  ];
+  assert.ok(
+    longyuan9.some(([r, c]) => gs.label.r === r && gs.label.c === c),
+    `A 甘肃标签 (${gs.label.r},${gs.label.c}) 未落在宁夏正下方陇原段 9 格内`
+  );
 });
