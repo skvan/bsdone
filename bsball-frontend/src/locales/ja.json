@@ -540,6 +540,7 @@
   "nav": {
     "leagues": "リーグ",
     "home": "ホーム",
+    "regionSelect": "地域選択",
     "events": "大会",
     "teams": "チーム",
     "starPlayers": "スター選手",

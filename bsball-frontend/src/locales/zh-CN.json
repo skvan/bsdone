@@ -565,6 +565,7 @@
   "nav": {
     "leagues": "联盟",
     "home": "首页",
+    "regionSelect": "分区选择",
     "expandMenu": "展开菜单",
     "events": "赛事一览",
     "teams": "球队",

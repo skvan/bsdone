@@ -565,6 +565,7 @@
   "nav": {
     "leagues": "Leagues",
     "home": "Home",
+    "regionSelect": "Region Select",
     "events": "Events",
     "teams": "Teams",
     "starPlayers": "Star Players",

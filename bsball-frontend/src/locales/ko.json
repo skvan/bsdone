@@ -540,6 +540,7 @@
   "nav": {
     "leagues": "리그",
     "home": "홈",
+    "regionSelect": "지역 선택",
     "events": "대회",
     "teams": "팀",
     "starPlayers": "스타 선수",

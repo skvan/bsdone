@@ -814,3 +814,25 @@ test('首页：左侧「分区选择」入口可见，点击回到分区页（/:
   await expect(page).toHaveURL(new RegExp(`/bs-ball/${TENANT}/region$`));
   await expect(page.getByTestId('region-entries')).toBeVisible();
 });
+
+test('门户导航：首页链接左侧「分区选择」按钮回到分区页（任务 #44）', async ({ page }) => {
+  const captured = [];
+  await mockApi(page, captured);
+
+  await page.goto(`/bs-ball/${TENANT}/`);
+  const navEntry = page.getByTestId('nav-region-entry');
+  await expect(navEntry).toBeVisible({ timeout: 20000 });
+  await expect(navEntry).toContainText('分区选择');
+  // nav 首项之前（首页链接左边）；home-region-entry 保留不动
+  const order = await page.evaluate(() =>
+    [...document.querySelector('.portal-header .nav').children].map(
+      (el) => el.getAttribute('data-testid') || el.className
+    )
+  );
+  expect(order[0]).toBe('nav-region-entry');
+  expect(order[1]).toContain('nav-link-home');
+  await expect(page.getByTestId('home-region-entry')).toBeVisible();
+  await navEntry.click();
+  await expect(page).toHaveURL(new RegExp(`/bs-ball/${TENANT}/region$`));
+  await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
+});
