@@ -109,6 +109,11 @@ const OVERLAP_EPS_DEG = 0.02; // 量化后（渲染数据）重叠判定容差�
 const LABEL_FONT_DEG = 0.72;
 const LABEL_PAD_DEG = 0.06;
 const LEADER_CLEAR_DEG = 0.1;
+// 任务 #30：块状港澳标签分离后，香港标签允许超出自家放大块 bbox 的扩展容差
+// （实测右移 0.64° 后标签点距放大块 bbox ≈0.49°，取 0.6° 留余量；仅对港澳生效，
+//  京津沪标签未移位不受影响）。自检④与测试 T① 同口径。
+const ENLARGED_LABEL_BBOX_TOL_DEG = 0.6;
+const HKMO_ADCODES = new Set(['810000', '820000']);
 const REPAIR_EPS_DEG = 0.012; // 未量化收敛门槛：比 OVERLAP_EPS_DEG 更严，给量化舍入（实测最多放大 ≈0.006°）留余量
 const MERGE_MAX_DEV_DEG = 0.02; // 共享链配对：两条同端点段判定为「同一条省界」的最大几何偏离（度）
 const NAME_SUFFIX = /(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/;
@@ -231,6 +236,23 @@ function labelBox(cx, cy, name, fontDeg = LABEL_FONT_DEG) {
 
 function boxOverlap(a, b) {
   return !(a.x1 < b.x0 || a.x0 > b.x1 || a.y1 < b.y0 || a.y0 > b.y1);
+}
+
+/** 点到环组 bbox 的外部距离（点在 bbox 内 = 0；任务 #30 港澳标签 bbox 容差用）。 */
+function bboxOutsideDist(px, py, rings) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return Math.hypot(Math.max(minX - px, 0, px - maxX), Math.max(minY - py, 0, py - maxY));
 }
 
 /**
@@ -1997,6 +2019,44 @@ function buildBlockLayout(provinces, proj) {
     }
   }
 
+  // ⑨¾ 任务 #30 块状港澳标签分离：港澳两放大块聚集于南海，⑨½ 后两省标签盒
+  //    仍相交（实测 y 向重叠 0.19°）。香港标签沿 x 正向右移（BLOCK_UNIT 粒度），
+  //    直至其盒左缘越过澳门盒右缘（净隙 ≥0.02°）；澳门不动。移动后若与其他
+  //    省标签盒相交直接报错（落点在南海空白带，实测右移 64 单位一步分离）。
+  {
+    const hkIdx = provinces.findIndex((p) => p.adcode === '810000');
+    const moIdx = provinces.findIndex((p) => p.adcode === '820000');
+    const hkLb = blockLabel.get(hkIdx);
+    const moLb = blockLabel.get(moIdx);
+    const hkName = provinces[hkIdx].name;
+    const moName = provinces[moIdx].name;
+    if (boxOverlap(labelBox(hkLb.x, hkLb.y, hkName), labelBox(moLb.x, moLb.y, moName))) {
+      const others = [];
+      for (let i = 0; i < provinces.length; i += 1) {
+        if (i === hkIdx) continue;
+        const lb = blockLabel.get(i);
+        if (lb) others.push(labelBox(lb.x, lb.y, provinces[i].name));
+      }
+      const moBox = labelBox(moLb.x, moLb.y, moName);
+      const hkBox0 = labelBox(hkLb.x, hkLb.y, hkName);
+      const GAP = 0.02; // 分离后 x 向净隙（度；blockLabel 为度坐标，emit 时才 ×BLOCK_UNIT 量化）
+      let moved = 0;
+      for (;;) {
+        moved += 1;
+        const cand = { x: hkLb.x + moved * 0.01, y: hkLb.y }; // BLOCK_UNIT 粒度（0.01°/步）
+        const cb = labelBox(cand.x, cand.y, hkName);
+        if (cb.x0 >= moBox.x1 + GAP) {
+          if (others.some((ob) => boxOverlap(cb, ob))) {
+            throw new Error('港澳标签分离：香港标签右移后与其他省标签盒相交');
+          }
+          blockLabel.set(hkIdx, cand);
+          break;
+        }
+        if (moved > 400) throw new Error('港澳标签分离未收敛（右移 4° 上限）');
+      }
+    }
+  }
+
   return {
     arcs,
     provArcs,
@@ -3183,9 +3243,17 @@ function runSelfChecks(ctx) {
         if (!en || !lb || lb.r !== en.r || lb.c !== en.c) problems.push(`A ${nm} 标签未落在放大块`);
         const eb = block.enlargedBlocks.get(adcode);
         const bl = block.blockLabel.get(i);
-        // 任务23：小省标签在自家放大块足迹内防碰撞避让（可偏离块中心），PIP 判定
-        if (!eb || !bl || !pointToRingsDist(bl.x, bl.y, eb.poly).inside) {
+        // 任务23：小省标签在自家放大块足迹内防碰撞避让（可偏离块中心），PIP 判定；
+        // 任务 #30：港澳标签分离右移后允许超出放大块 bbox ≤ ENLARGED_LABEL_BBOX_TOL_DEG
+        if (!eb || !bl) {
           problems.push(`C ${nm} 标签未落在放大块`);
+        } else {
+          const rel = pointToRingsDist(bl.x, bl.y, eb.poly);
+          const ok =
+            rel.inside ||
+            (HKMO_ADCODES.has(adcode) &&
+              bboxOutsideDist(bl.x, bl.y, eb.poly) <= ENLARGED_LABEL_BBOX_TOL_DEG * BLOCK_UNIT);
+          if (!ok) problems.push(`C ${nm} 标签未落在放大块`);
         }
       } else {
         const cells = hex.cellsByProv.get(i) || [];

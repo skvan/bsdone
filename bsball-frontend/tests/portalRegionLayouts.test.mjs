@@ -1240,12 +1240,20 @@ test('④ 标签点落在本省多边形内（C：evenodd；5 小省落在放大
     assert.ok(Number.isInteger(lx) && Number.isInteger(ly), `${b.name} label 未量化`);
     if (ENLARGED_ADCODES.includes(b.adcode)) {
       assert.ok(b.enlarged && b.leader, `${b.name} 缺 enlarged / leader`);
-      // 任务23：小省标签在自家放大块足迹内防碰撞避让（可偏离块中心 ≤0.4°）；引线仍止于块中心
-      const er = pointToRingsDist(lx, ly, parseD(b.enlarged.d));
-      if (!er.inside) problems.push(`${b.name} 标签不在放大块足迹内`);
+      // 任务23：小省标签在自家放大块足迹内防碰撞避让（可偏离块中心 ≤0.4°）；引线仍止于块中心。
+      // 任务 #30：港澳标签分离右移后放宽——bbox 外距 ≤0.6°（与生成器自检④/T① 同口径）、
+      // 偏离块中心 ≤1.0°（实测香港 x 向 0.96°）；京津沪标签未移位不受影响。
+      const enRingsSvg = parseD(b.enlarged.d);
+      const er = pointToRingsDist(lx, ly, enRingsSvg);
+      const bboxTol = HKMO_LABEL_BBOX_TOL_DEG[b.adcode] ?? 0;
+      const inTol =
+        bboxTol > 0 &&
+        bboxOutsideDistDeg(lx / BLOCK_UNIT, ly / BLOCK_UNIT, toDegRings(enRingsSvg)) <= bboxTol;
+      if (!er.inside && !inTol) problems.push(`${b.name} 标签不在放大块足迹内`);
       const dxC = Math.abs(lx - b.enlarged.center[0]);
       const dyC = Math.abs(ly - b.enlarged.center[1]);
-      if (dxC > 0.4 * BLOCK_UNIT || dyC > 0.4 * BLOCK_UNIT) {
+      const centerMax = bboxTol > 0 ? 1.0 : 0.4;
+      if (dxC > centerMax * BLOCK_UNIT || dyC > centerMax * BLOCK_UNIT) {
         problems.push(
           `${b.name} 标签偏离放大块中心过大 (${(dxC / BLOCK_UNIT).toFixed(2)},${(dyC / BLOCK_UNIT).toFixed(2)})°`
         );
@@ -1381,8 +1389,29 @@ const NAMED_PROVINCES = [
   '540000', '630000', '440000', '430000', '650000', '450000',
   '230000', '530000', '220000', '210000', '370000', '620000'
 ];
-// 京津 / 港澳放大块聚集对：两放大块中心距 < 盒宽，标签盒物理无法分离，豁免盒相交断言
-const BOX_EXEMPT_PAIRS = new Set(['110000|120000', '810000|820000']);
+// 京津放大块聚集对：两放大块中心距 < 盒宽，标签盒物理无法分离，豁免盒相交断言
+// （任务 #30 港澳标签已分离，不再豁免）
+const BOX_EXEMPT_PAIRS = new Set(['110000|120000']);
+// 任务 #30：港澳标签分离后香港标签右移出放大块，允许的 bbox 扩展容差
+// （度；与生成器 ENLARGED_LABEL_BBOX_TOL_DEG 同口径，实测超出 ≈0.49°，取 0.6° 留余量）
+const HKMO_LABEL_BBOX_TOL_DEG = { 810000: 0.6, 820000: 0.6 };
+
+/** 点到环组 bbox 的外部距离（度平面；点在 bbox 内 = 0）。 */
+function bboxOutsideDistDeg(px, py, rings) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    for (const [x, y] of ring) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return Math.hypot(Math.max(minX - px, 0, px - maxX), Math.max(minY - py, 0, py - maxY));
+}
 // 点名省居中容差：A 按 0.6° 格粒度允许避让移动 ≤ 1.6°（实测最大广东 1.52，港澳块/引线挤占）；
 // C 实测最大 0.52°，容差 0.6°。
 const NAMED_OFF_MAX_HEX = 1.6;
@@ -1496,8 +1525,13 @@ test('任务23 T① 每省标签中心落在自己区域内（两形态）', () 
     const rings = ENLARGED_ADCODES.includes(b.adcode)
       ? toDegRings(parseD(b.enlarged.d))
       : toDegRings(blockRings.get(b.adcode));
-    const r = pointToRingsDist(b.label[0] / BLOCK_UNIT, b.label[1] / BLOCK_UNIT, rings);
-    assert.ok(r.inside, `C ${b.name} 标签中心不在本省${ENLARGED_ADCODES.includes(b.adcode) ? '放大块' : '块'}内`);
+    const lx = b.label[0] / BLOCK_UNIT;
+    const ly = b.label[1] / BLOCK_UNIT;
+    const r = pointToRingsDist(lx, ly, rings);
+    // 任务 #30：港澳标签分离右移后允许超出放大块 bbox ≤ 容差（与生成器自检④同口径）
+    const bboxTol = HKMO_LABEL_BBOX_TOL_DEG[b.adcode] ?? 0;
+    const ok = r.inside || (bboxTol > 0 && bboxOutsideDistDeg(lx, ly, rings) <= bboxTol);
+    assert.ok(ok, `C ${b.name} 标签中心不在本省${ENLARGED_ADCODES.includes(b.adcode) ? '放大块' : '块'}内`);
   }
 });
 
@@ -1562,8 +1596,8 @@ test('任务23 T② 29 省标签盒不撞放大块足迹、距引线 ≥ 0.1°�
   assert.equal(blkChecked, 29);
 });
 
-// T③ 两形态标签盒两两不相交（估宽口径；京津/港澳放大块聚集对物理无解，豁免）
-test('任务23 T③ 两形态标签盒两两不相交（估宽口径；京津/港澳豁免）', () => {
+// T③ 两形态标签盒两两不相交（估宽口径；京津放大块聚集对物理无解，豁免）
+test('任务23 T③ 两形态标签盒两两不相交（估宽口径；京津豁免）', () => {
   const hexBoxes = REGION_HEX.map((t) => {
     const { cx, cy } = tileCenter(t.label, HEX_EDGE_DEG);
     return { name: t.name, box: labelBoxDeg(cx, cy, t.name) };
@@ -1595,7 +1629,7 @@ test('任务23 T③ 两形态标签盒两两不相交（估宽口径；京津/�
       );
     }
   }
-  assert.equal(exempted, 2, '豁免对应恰好为京津 / 港澳两对');
+  assert.equal(exempted, 1, '豁免对应恰好为京津一对（港澳 #30 已分离）');
 });
 
 // T④ 点名 12 省尽量居中（距质心 ≤ 容差）且无硬遮挡（足迹 / 引线 / 他省标签盒）
