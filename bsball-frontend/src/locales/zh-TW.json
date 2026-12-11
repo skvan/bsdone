@@ -3497,7 +3497,7 @@
     "ruleGames": "已排場次 {n}",
     "ruleBatting": "打者門檻：PA ≥ {minPa}",
     "rulePitching": "投手門檻：IP ≥ {minIp}",
-    "ruleLineupScope": "賽事整體資料，僅統計符合出場資格的球員",
+    "ruleLineupScope": "賽事整體資料；每名球員只進入一個位置，僅統計符合出場資格的球員",
     "ruleAwards": "按賽事整體統計，每名球員可同時獲得多個獎項",
     "ruleGoldGlove": "金手套門檻：守備局數 ≥ {minInnings}",
     "ruleSilver": "銀棒獎不含投手（P），含指定打擊（DH）",

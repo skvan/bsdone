@@ -184,9 +184,11 @@ public class EventHonorsService {
     private EventHonorsDto render(HonorsContext context) {
         Map<String, EventBestLineupSlot> lineupByPosition = this.indexLineup(context.lineupRows());
         Map<String, EventAward> awardByKey = this.indexAwards(context.awardRows());
+        Map<String, SlotView> slotViews = this.buildLineupViews(context, lineupByPosition);
         List<EventHonorsSlotDto> slots = new ArrayList<>(context.positions().size());
         for (String position : context.positions()) {
-            slots.add(this.buildSlot(context, position, lineupByPosition.get(position)));
+            slots.add(this.toSlotDto(context, position, slotViews.get(position),
+                    lineupByPosition.get(position)));
         }
         Event event = context.event();
         return new EventHonorsDto(event.getId(), event.getName(), context.gameMode(), event.getStatus(),
@@ -215,22 +217,101 @@ public class EventHonorsService {
         return UUID.nameUUIDFromBytes(sb.toString().getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    /** 单个最佳阵容位置：P 用整体投球榜，其余位置用整体打击榜按位置资格过滤。 */
-    private EventHonorsSlotDto buildSlot(HonorsContext context, String position, EventBestLineupSlot manualRow) {
-        boolean pitcher = POSITION_PITCHER.equals(position);
-        SlotView view = pitcher ? this.pitcherView(context) : this.battingView(context, position);
-        EventHonorsPlayerDto selected = view.recommended();
+    /**
+     * 最佳阵容视图（同一球员只出现一次）：
+     * 人工行先占位；自动位置按候选稀缺度从小到大逐个选人并加入已用集合；
+     * 人工位置最后计算推荐，排除其余已选球员（允许推荐其自身，便于「恢复推荐」）。
+     */
+    private Map<String, SlotView> buildLineupViews(HonorsContext context,
+            Map<String, EventBestLineupSlot> manualByPosition) {
+        Map<String, SlotView> views = new LinkedHashMap<>();
+        Set<Long> usedPlayerIds = new HashSet<>();
+        for (EventBestLineupSlot row : manualByPosition.values()) {
+            // 仅当前运动类型的合法位置才占位（忽略历史遗留的跨赛制行）
+            if (row.getPlayerId() != null && context.positions().contains(row.getPosition())) {
+                usedPlayerIds.add(row.getPlayerId());
+            }
+        }
+        List<String> autoPositions = new ArrayList<>();
+        for (String position : context.positions()) {
+            if (!manualByPosition.containsKey(position)) {
+                autoPositions.add(position);
+            }
+        }
+        // 稀缺度升序（预先计算，稳定排序保持固定位置顺序）
+        Map<String, Integer> scarcity = new HashMap<>();
+        for (String position : autoPositions) {
+            scarcity.put(position, Integer.valueOf(this.qualifiedCount(context, position)));
+        }
+        autoPositions.sort(Comparator.comparingInt(scarcity::get));
+        for (String position : autoPositions) {
+            SlotView view = this.lineupView(context, position, usedPlayerIds);
+            views.put(position, view);
+            if (view.recommended() != null) {
+                usedPlayerIds.add(view.recommended().playerId());
+            }
+        }
+        for (Map.Entry<String, EventBestLineupSlot> entry : manualByPosition.entrySet()) {
+            Set<Long> exclude = new HashSet<>(usedPlayerIds);
+            exclude.remove(entry.getValue().getPlayerId());
+            views.put(entry.getKey(), this.lineupView(context, entry.getKey(), exclude));
+        }
+        return views;
+    }
+
+    private SlotView lineupView(HonorsContext context, String position, Set<Long> excluded) {
+        return POSITION_PITCHER.equals(position)
+                ? this.pitcherView(context, excluded)
+                : this.battingView(context, position, excluded);
+    }
+
+    /** 位置稀缺度：达标候选数（无达标时按可出赛人数），数值越小越先占位。 */
+    private int qualifiedCount(HonorsContext context, String position) {
+        if (POSITION_PITCHER.equals(position)) {
+            int qualified = 0;
+            for (PitchingLeaderDTO row : context.pitchingPool()) {
+                if (this.pitchQualified(row, context)) {
+                    qualified++;
+                }
+            }
+            return qualified > 0 ? qualified : context.pitchingPool().size();
+        }
+        int qualified = 0;
+        int eligible = 0;
+        for (BattingLeaderDTO row : context.battingPool()) {
+            if (!this.eligibleFor(context, row.getPlayerId(), position)) {
+                continue;
+            }
+            eligible++;
+            if (intValue(row.getPa()) >= context.minPa()) {
+                qualified++;
+            }
+        }
+        return qualified > 0 ? qualified : eligible;
+    }
+
+    /** 单个最佳阵容位置 DTO：推荐来自全局去重后的视图，人工行覆盖 selected。 */
+    private EventHonorsSlotDto toSlotDto(HonorsContext context, String position, SlotView view,
+            EventBestLineupSlot manualRow) {
+        EventHonorsPlayerDto recommended = view == null ? null : view.recommended();
+        List<EventHonorsPlayerDto> candidates = view == null ? List.of() : view.candidates();
+        EventHonorsPlayerDto selected = recommended;
         boolean manual = manualRow != null;
         if (manual) {
             selected = this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
-                    view.candidates(), pitcher);
+                    candidates, POSITION_PITCHER.equals(position));
         }
-        return new EventHonorsSlotDto(position, view.recommended(), selected, Boolean.valueOf(manual),
-                qualifiedFlag(view.recommended()), view.candidates());
+        return new EventHonorsSlotDto(position, recommended, selected, Boolean.valueOf(manual),
+                qualifiedFlag(recommended), candidates);
     }
 
     /** 击球员位置候选：整体榜按位置资格过滤后保留 OPS 降序前 30；推荐优先打席达标。 */
     private SlotView battingView(HonorsContext context, String position) {
+        return this.battingView(context, position, Set.of());
+    }
+
+    /** 击球员位置视图：推荐跳过 excluded 中的球员（已占位），候选列表保持全量供替换弹窗展示。 */
+    private SlotView battingView(HonorsContext context, String position, Set<Long> excluded) {
         List<BattingLeaderDTO> eligible = new ArrayList<>();
         List<EventHonorsPlayerDto> candidates = new ArrayList<>();
         for (BattingLeaderDTO row : context.battingPool()) {
@@ -242,7 +323,7 @@ public class EventHonorsService {
                 candidates.add(this.toBattingPlayer(row, context));
             }
         }
-        Pick<BattingLeaderDTO> pick = chooseBatting(eligible, context.minPa());
+        Pick<BattingLeaderDTO> pick = chooseBatting(eligible, context.minPa(), excluded);
         EventHonorsPlayerDto recommended = pick == null ? null
                 : this.toBattingPlayer(pick.row(), context, pick.qualified());
         return new SlotView(recommended, candidates);
@@ -250,12 +331,17 @@ public class EventHonorsService {
 
     /** 投手候选与推荐：整体投球榜（ERA 升序）前 30；推荐优先投球局数达标。 */
     private SlotView pitcherView(HonorsContext context) {
+        return this.pitcherView(context, Set.of());
+    }
+
+    /** 投手位置视图：推荐跳过 excluded 中的球员（已占位），候选列表保持全量供替换弹窗展示。 */
+    private SlotView pitcherView(HonorsContext context, Set<Long> excluded) {
         List<PitchingLeaderDTO> rows = context.pitchingPool();
         List<EventHonorsPlayerDto> candidates = new ArrayList<>();
         for (int i = 0; i < rows.size() && i < CANDIDATE_LIMIT; i++) {
             candidates.add(this.toPitchingPlayer(rows.get(i), context));
         }
-        Pick<PitchingLeaderDTO> pick = choosePitching(rows, context.minIp());
+        Pick<PitchingLeaderDTO> pick = choosePitching(rows, context.minIp(), excluded);
         EventHonorsPlayerDto recommended = pick == null ? null
                 : this.toPitchingPlayer(pick.row(), context, pick.qualified());
         return new SlotView(recommended, candidates);
@@ -624,29 +710,48 @@ public class EventHonorsService {
 
     /** 击球员推荐：按传入顺序取第一个打席数达标者；无人达标取第一名并标记未达标。 */
     static Pick<BattingLeaderDTO> chooseBatting(List<BattingLeaderDTO> rows, int minPa) {
+        return chooseBatting(rows, minPa, Set.of());
+    }
+
+    /** 击球员推荐（排除已占位球员）：达标优先；无人达标取首个未占位者并标记未达标。 */
+    static Pick<BattingLeaderDTO> chooseBatting(List<BattingLeaderDTO> rows, int minPa, Set<Long> excluded) {
         if (rows == null || rows.isEmpty()) {
             return null;
         }
+        BattingLeaderDTO fallback = null;
         for (BattingLeaderDTO row : rows) {
+            if (excluded != null && excluded.contains(row.getPlayerId())) {
+                continue;
+            }
+            if (fallback == null) {
+                fallback = row;
+            }
             if (intValue(row.getPa()) >= minPa) {
                 return new Pick<>(row, true);
             }
         }
-        return new Pick<>(rows.get(0), false);
+        return fallback == null ? null : new Pick<>(fallback, false);
     }
 
-    /** 投手推荐：按传入顺序取第一个投球局数达标者（棒球局数换算出局数）；无人达标取第一名。 */
-    static Pick<PitchingLeaderDTO> choosePitching(List<PitchingLeaderDTO> rows, int minIp) {
+    /** 投手推荐（排除已占位球员）：局数达标优先；无人达标取首个未占位者并标记未达标。 */
+    static Pick<PitchingLeaderDTO> choosePitching(List<PitchingLeaderDTO> rows, int minIp, Set<Long> excluded) {
         if (rows == null || rows.isEmpty()) {
             return null;
         }
         int thresholdOuts = minIp * 3;
+        PitchingLeaderDTO fallback = null;
         for (PitchingLeaderDTO row : rows) {
+            if (excluded != null && excluded.contains(row.getPlayerId())) {
+                continue;
+            }
+            if (fallback == null) {
+                fallback = row;
+            }
             if (StatsFormatUtil.baseballIpToOuts(doubleValue(row.getIp())) >= thresholdOuts) {
                 return new Pick<>(row, true);
             }
         }
-        return new Pick<>(rows.get(0), false);
+        return fallback == null ? null : new Pick<>(fallback, false);
     }
 
     /** 金手套推荐：按传入顺序取第一个守备出局数达标者；无人达标取第一名并标记未达标。 */
