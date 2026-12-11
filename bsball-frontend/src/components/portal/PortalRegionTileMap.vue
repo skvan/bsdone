@@ -38,7 +38,6 @@
         class="bs-region-tile"
         :class="{
           'is-selected': tile.selected,
-          'is-dim': tile.dim,
           'is-lifted': tile.lifted
         }"
         :data-tile="tile.adcode"
@@ -92,9 +91,10 @@
 // #751 —— 分区页 tile 视图双形态（任务 #14）：
 //   A「六角蜂巢」（默认）：等大尖顶六角，格心落在哪个省就属哪个省，轮廓与相对位置来自真实地理；
 //   C「块状拼接」：真实省界拓扑保持简化（arc 单次 DP 回填，省界不开缝），大小不一的直边块。
-// 两者共用同一套交互契约：34 个省 g（role=button / tabindex / aria-pressed / <title>）、
-// 任务22 选取语义：视觉态由 selectedRegion 驱动（null=未选取→34 省全部 is-dim；'ALL'=全区亮起；
-// 七区码=该区 selected+lifted、其余 dim）；未传 selectedRegion（旧调用方）回退 region（ALL=全亮）。
+// 两者共用同一套交互契约：34 个省 g（role=button / tabindex / aria-pressed / <title>）。
+// 任务22 选取语义：视觉态由 selectedRegion 驱动（任务 #32 未选取全亮：null=未选取→
+// 34 省各自省色全亮不压暗；'ALL'=全区亮起；七区码=该区 selected+lifted、其余省保持原色全亮）；
+// 未传 selectedRegion（旧调用方）回退 region（ALL=全亮）。
 // 数据口径 region 不变（ALL=不过滤），hero 文案 / 入口卡不受影响。
 // 京津沪港澳 5 省面积极小：用外置放大块（enlarged）+ 引线（leader）标示，
 // 放大块属于该省 g（可点、随选中态变色），引线画在独立 overlay 层（不参与点击命中）。
@@ -184,8 +184,9 @@ function readCssVar(name, fallback) {
 
 const tiles = computed(() => {
   const highlight = selectedColor.value;
-  // 任务22：视觉选中态解耦 —— selectedRegion（null=未选取→34 省全 dim，0 selected）；
-  // 'ALL'=全区亮起（34 selected / 0 dim）；七区码=该区 selected+lifted、其余 dim。
+  // 任务22：视觉选中态解耦 —— 任务 #32 未选取全亮：selectedRegion（null=未选取→34 省各自
+  // 省色全亮、0 selected）；'ALL'=全区亮起（34 selected）；七区码=该区 selected+lifted、
+  // 其余省保持原色全亮不压暗（is-dim 机制已移除）。
   // undefined（旧调用方未传）回退数据口径 region（ALL/缺省=全亮）。
   const visualRegion =
     props.selectedRegion !== undefined ? props.selectedRegion : props.region || 'ALL';
@@ -195,7 +196,6 @@ const tiles = computed(() => {
   return source.map((entry) => {
     const code = regionCodeFromProvinceAdcode(entry.adcode);
     const selected = isAll || (!!visualRegion && code === visualRegion);
-    const dim = !isAll && !selected;
     const regionName = code === 'ALL' ? t('region.allShort') : regionLabel(code);
     const label = `${entry.name}（${regionName}）`;
     let d = '';
@@ -251,7 +251,6 @@ const tiles = computed(() => {
       cy,
       leader,
       selected,
-      dim,
       lifted: !isAll && selected,
       fill: selected ? highlight : PROVINCE_COLORS[entry.adcode] || UNASSIGNED_COLOR,
       label,
@@ -361,7 +360,7 @@ onBeforeUnmount(() => {
 }
 .bs-region-tile {
   cursor: pointer;
-  transition: opacity 0.18s, filter 0.18s;
+  transition: filter 0.18s;
   outline: none;
 }
 /* 省块与放大块描边：block 形态用细描边（non-scaling-stroke）画真实省界；
@@ -399,9 +398,6 @@ onBeforeUnmount(() => {
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
-.bs-region-tile.is-dim {
-  opacity: 0.35;
-}
 /* 选中反馈：fill 中国红由 tiles 计算的 --bs-map-selected-strong 完成；
    单区选中时该区省份浮上（scale 1.06 + 投影，is-lifted），ALL 全亮态不缩放维持整图现状。
    缩放作用在图形自身（transform-box: fill-box），避免 5 小省的放大块把省 g 的 bbox 撑大
@@ -416,24 +412,26 @@ onBeforeUnmount(() => {
 .bs-region-tile.is-selected .bs-region-tile__label {
   fill: #ffffff;
 }
-/* hover 亮起（反馈 6）：省块提亮 + 省名变白（范围与名称一起亮起），两形态共用；
-   focus-visible 同步提亮但不盖掉焦点描边 */
+/* hover 反馈（#751 任务 #31）：省块加深（--bs-map-hover-filter，亮 0.82/暗 0.9）
+   + 省名变黑（--bs-map-label-hover），两形态共用；选中省标签保持白字
+   （:not(.is-selected)）；focus-visible 同步加深但不盖掉焦点描边 */
 .bs-region-tile:hover .bs-region-tile__shape,
 .bs-region-tile:hover .bs-region-tile__enlarged,
 .bs-region-tile:focus-visible .bs-region-tile__shape,
 .bs-region-tile:focus-visible .bs-region-tile__enlarged {
-  filter: brightness(1.18);
+  filter: var(--bs-map-hover-filter, brightness(0.82));
 }
-.bs-region-tile:hover .bs-region-tile__label,
-.bs-region-tile:focus-visible .bs-region-tile__label {
-  fill: #ffffff;
+.bs-region-tile:hover:not(.is-selected) .bs-region-tile__label,
+.bs-region-tile:focus-visible:not(.is-selected) .bs-region-tile__label {
+  fill: var(--bs-map-label-hover, #000000);
 }
-/* 选中（浮上）与 hover 同现：brightness 与 drop-shadow 组合而非覆盖 */
+/* 选中（浮上）与 hover 同现：加深与 drop-shadow 组合而非覆盖 */
 .bs-region-tile.is-lifted:hover .bs-region-tile__shape,
 .bs-region-tile.is-lifted:hover .bs-region-tile__enlarged,
 .bs-region-tile.is-lifted:focus-visible .bs-region-tile__shape,
 .bs-region-tile.is-lifted:focus-visible .bs-region-tile__enlarged {
-  filter: brightness(1.18) drop-shadow(0 2px 4px rgba(7, 26, 51, 0.4));
+  filter: var(--bs-map-hover-filter, brightness(0.82))
+    drop-shadow(0 2px 4px rgba(7, 26, 51, 0.4));
 }
 .bs-region-tile:focus-visible .bs-region-tile__shape,
 .bs-region-tile:focus-visible .bs-region-tile__enlarged {

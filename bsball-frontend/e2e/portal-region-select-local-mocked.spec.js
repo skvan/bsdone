@@ -318,26 +318,26 @@ test('分区页：默认六角视图可点选大区，视图可切换并持久�
   await expect(page.locator('.bs-region-tile__leaders .bs-region-tile')).toHaveCount(0);
   await expect(page.locator('.bs-region-viewswitch__btn[data-view="tile"]')).toHaveAttribute('aria-pressed', 'true');
 
-  // 任务22：初始态=未选取 —— 34 省全部暗化、无选中，8 个按钮全部未按下
+  // 任务22+32：初始态=未选取 —— 34 省各自省色全亮（0 dim）、无选中，8 个按钮全部未按下
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-btn[aria-pressed="true"]')).toHaveCount(0);
 
-  // 点上海（外置放大块可点）：华东 7 省（沪苏浙皖闽赣鲁）选中，其余 27 省暗化
+  // 点上海（外置放大块可点）：华东 7 省（沪苏浙皖闽赣鲁）选中，其余 27 省保持原色全亮不压暗
   await page.locator('.bs-region-tile[data-tile="310000"] .bs-region-tile__enlarged').click();
   await expect(page).toHaveURL(/region=EAST/);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华东');
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(7);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(27);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
 
   // 港澳台可选化（反馈 6）：香港→华南；台湾→全区（全区=清掉 URL 的 region 参数，同「全区按钮」）
   await expect(page.locator('.bs-region-tile[data-tile="810000"]')).toHaveAttribute('role', 'button');
   await page.locator('.bs-region-tile[data-tile="810000"] .bs-region-tile__enlarged').click();
   await expect(page).toHaveURL(/region=SOUTH/);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
-  // 七区选中语义（华南 = 粤桂琼港澳 5 省亮，其余暗化）
+  // 七区选中语义（华南 = 粤桂琼港澳 5 省亮，其余保持原色全亮不压暗）
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(5);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(29);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await page.locator('.bs-region-tile[data-tile="710000"] .bs-region-tile__shape').click();
   await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
@@ -346,10 +346,10 @@ test('分区页：默认六角视图可点选大区，视图可切换并持久�
   await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-btn[data-region="ALL"]')).toHaveAttribute('aria-pressed', 'true');
 
-  // 任务22：再点台湾（已选中 ALL）→ 取消回未选取：34 省全暗、全区键熄灭
+  // 任务22：再点台湾（已选中 ALL）→ 取消回未选取全亮态、全区键熄灭
   await page.locator('.bs-region-tile[data-tile="710000"] .bs-region-tile__shape').click();
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-btn[aria-pressed="true"]')).toHaveCount(0);
 
   // 切到实景：六角卸载、ECharts 就绪、偏好写入 localStorage
@@ -364,7 +364,7 @@ test('分区页：默认六角视图可点选大区，视图可切换并持久�
   await expect(page.locator('.bs-region-map.is-ready')).toBeVisible({ timeout: 20000 });
 });
 
-test('分区页：再点同一分区取消选取回未选取态；hex 省界 outline 层齐备；hover 标签亮起', async ({ page }) => {
+test('分区页：再点同一分区取消选取回未选取态；hex 省界 outline 层齐备；hover 加深黑字', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
   await page.route('**/geo/**', (route) =>
@@ -376,22 +376,24 @@ test('分区页：再点同一分区取消选取回未选取态；hex 省界 out
   // 反馈 1/5：hex 每省 outline 轮廓层齐备（省界描边不描内部六角线）
   await expect(page.locator('.bs-region-tile__outline')).toHaveCount(34);
 
-  // hover 亮起（反馈 6）：省名标签 hover 后变白（范围提亮为 CSS filter）
+  // hover 加深黑字（#751 任务 #31）：省块加深（--bs-map-hover-filter 亮色档 brightness(0.82)）
+  // + 省名变黑（--bs-map-label-hover）
   const jsTile = page.locator('.bs-region-tile[data-tile="320000"]');
   await jsTile.hover();
-  await expect(jsTile.locator('.bs-region-tile__label')).toHaveCSS('fill', 'rgb(255, 255, 255)');
+  await expect(jsTile.locator('.bs-region-tile__shape')).toHaveCSS('filter', 'brightness(0.82)');
+  await expect(jsTile.locator('.bs-region-tile__label')).toHaveCSS('fill', 'rgb(0, 0, 0)');
 
-  // 反馈 3：点上海 → 华东选中（浮上 7 省 / 暗 27 省）；再点上海 → 取消选取回未选取态
+  // 反馈 3：点上海 → 华东选中（浮上 7 省 / 其余 27 省全亮不压暗）；再点上海 → 取消选取回未选取态
   await page.locator('.bs-region-tile[data-tile="310000"] .bs-region-tile__enlarged').click();
   await expect(page).toHaveURL(/region=EAST/);
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(7);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(27);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(7);
   await page.locator('.bs-region-tile[data-tile="310000"] .bs-region-tile__enlarged').click();
   await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(0);
 
   // 分区按钮同样支持再点取消：点华东 → 再点华东 → 回未选取态
@@ -415,26 +417,26 @@ test('分区页：任务22 选取语义 —— 未选取初始态、华东/全�
   await page.goto(`/bs-ball/${TENANT}/region`);
   await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
 
-  // 初始态=未选取：0 亮 / 34 暗 / 0 浮上 / 8 键全未按下 / hero 文案按数据口径
+  // 初始态=未选取：0 亮 / 34 全亮（0 dim）/ 0 浮上 / 8 键全未按下 / hero 文案按数据口径
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(0);
   await expect(page.locator('.bs-region-btn[aria-pressed="true"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('全部大区');
 
-  // 点华东按钮 → 华东选中：7 亮 / 27 暗 / 7 浮上 / EAST 按下 / URL ?region=EAST
+  // 点华东按钮 → 华东选中：7 亮 / 27 省全亮（0 dim）/ 7 浮上 / EAST 按下 / URL ?region=EAST
   await page.locator('.bs-region-btn[data-region="EAST"]').click();
   await expect(page).toHaveURL(/region=EAST/);
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(7);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(27);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(7);
   await expect(page.locator('.bs-region-btn[data-region="EAST"]')).toHaveAttribute('aria-pressed', 'true');
 
-  // 再点华东 → 取消选取：0 亮 / 34 暗 / 无按下 / URL 清参数
+  // 再点华东 → 取消选取：0 亮 / 34 全亮 / 无按下 / URL 清参数
   await page.locator('.bs-region-btn[data-region="EAST"]').click();
   await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-tile.is-lifted')).toHaveCount(0);
   await expect(page.locator('.bs-region-btn[aria-pressed="true"]')).toHaveCount(0);
 
@@ -445,13 +447,13 @@ test('分区页：任务22 选取语义 —— 未选取初始态、华东/全�
   await expect(page.locator('.bs-region-btn[data-region="ALL"]')).toHaveAttribute('aria-pressed', 'true');
   expect(new URL(page.url()).search).not.toContain('region=');
 
-  // 再点全区按钮 → 取消：34 暗 / ALL 熄灭
+  // 再点全区按钮 → 取消：回全亮 / ALL 熄灭
   await page.locator('.bs-region-btn[data-region="ALL"]').click();
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-btn[aria-pressed="true"]')).toHaveCount(0);
 
-  // 港澳往返：点香港 → 华南 5 亮 / SOUTH 按下；再点香港 → 取消 34 暗
+  // 港澳往返：点香港 → 华南 5 亮 / SOUTH 按下；再点香港 → 取消回全亮
   await page.locator('.bs-region-tile[data-tile="810000"] .bs-region-tile__enlarged').click();
   await expect(page).toHaveURL(/region=SOUTH/);
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(5);
@@ -459,15 +461,15 @@ test('分区页：任务22 选取语义 —— 未选取初始态、华东/全�
   await page.locator('.bs-region-tile[data-tile="810000"] .bs-region-tile__enlarged').click();
   await expect(page).toHaveURL(new RegExp(`/${TENANT}/region$`));
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
 
-  // 台湾往返：点台湾 → 选中 ALL（34 亮 / ALL 按下）；再点台湾 → 取消（34 暗）
+  // 台湾往返：点台湾 → 选中 ALL（34 亮 / ALL 按下）；再点台湾 → 取消（回全亮）
   await page.locator('.bs-region-tile[data-tile="710000"] .bs-region-tile__shape').click();
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(34);
   await expect(page.locator('.bs-region-btn[data-region="ALL"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('.bs-region-tile[data-tile="710000"] .bs-region-tile__shape').click();
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
 
   // localStorage 恢复：选中 ALL 后重进（URL 无参数）→ 仍为全区亮起
   await page.locator('.bs-region-btn[data-region="ALL"]').click();
@@ -483,13 +485,13 @@ test('分区页：任务22 选取语义 —— 未选取初始态、华东/全�
   await page.goto(`/bs-ball/${TENANT}/region`);
   await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
 
-  // 恢复路径：带 ?region=EAST 直进 → 华东选中态恢复（7 亮 / 27 暗 / EAST 按下）
+  // 恢复路径：带 ?region=EAST 直进 → 华东选中态恢复（7 亮 / 27 省全亮 / EAST 按下）
   await page.goto(`/bs-ball/${TENANT}/region?region=EAST`);
   await expect(page.locator('.bs-region-map--tile.is-ready')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(7);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(27);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   await expect(page.locator('.bs-region-btn[data-region="EAST"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -507,7 +509,7 @@ test('分区页：tile 视图内子切换（蜂巢六角 ↔ 块状拼接）保�
   await expect(page.locator('.bs-region-styleswitch__btn[data-style="block"]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.bs-region-tile')).toHaveCount(34);
 
-  // 切到块状拼接：34 省仍齐、放大块与引线仍在、未选取态保留（任务22：0 亮 / 34 暗）
+  // 切到块状拼接：34 省仍齐、放大块与引线仍在、未选取态保留（任务22+32：0 亮 / 34 全亮 0 dim）
   await page.locator('.bs-region-styleswitch__btn[data-style="block"]').click();
   await expect(page.locator('.bs-region-styleswitch__btn[data-style="block"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.bs-region-tile')).toHaveCount(34);
@@ -515,22 +517,22 @@ test('分区页：tile 视图内子切换（蜂巢六角 ↔ 块状拼接）保�
   await expect(page.locator('.bs-region-tile__enlarged')).toHaveCount(5);
   await expect(page.locator('.bs-region-tile__leader')).toHaveCount(5);
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(0);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(34);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('bs-ball-portal-region-style'))).toBe('block');
 
-  // 块状形态可点：点香港放大块 → 华南（5 省亮 / 29 省暗）
+  // 块状形态可点：点香港放大块 → 华南（5 省亮 / 29 省全亮不压暗）
   await page.locator('.bs-region-tile[data-tile="810000"] .bs-region-tile__enlarged').click();
   await expect(page).toHaveURL(/region=SOUTH/);
   await expect(page.locator('[data-testid="region-current"]')).toHaveText('华南');
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(5);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(29);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
 
-  // 切回六角：选中态不丢（仍为华南 5 / 29）
+  // 切回六角：选中态不丢（仍为华南 5 / 0 dim）
   await page.locator('.bs-region-styleswitch__btn[data-style="hex"]').click();
   await expect(page.locator('.bs-region-styleswitch__btn[data-style="hex"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.bs-region-tile')).toHaveCount(34);
   await expect(page.locator('.bs-region-tile.is-selected')).toHaveCount(5);
-  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(29);
+  await expect(page.locator('.bs-region-tile.is-dim')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('bs-ball-portal-region-style'))).toBe('hex');
 
   // 持久化：切到块状后重进页面仍为块状

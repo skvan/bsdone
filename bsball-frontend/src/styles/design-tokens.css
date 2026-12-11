@@ -37,6 +37,10 @@
   /* tile 双形态地图选中分区的高亮强化色（中国红，#751 反馈 6）；
      实景地图仍用 --bs-map-selected，两令牌解耦避免全局视觉联动 */
   --bs-map-selected-strong: #DE2910;
+  /* tile 双形态地图 hover 反馈（#751 任务 #31）：省块加深滤镜 + 省名变黑，
+     只允许组件消费令牌，不在 TileMap 内硬编码色值 */
+  --bs-map-hover-filter: brightness(0.82);
+  --bs-map-label-hover: #000000;
 
   --bs-hero-start: #0a2442;
   --bs-hero-mid: #071a33;
@@ -119,6 +123,11 @@ html[data-portal-theme="dark"] {
   --bs-map-selected: #FF5C6C;
   /* 中国红暗色提亮版（同色相提明度保对比） */
   --bs-map-selected-strong: #FF4633;
+  /* 暗色档加深放缓（0.9）：省色调色板不随主题变化，最暗省色（#6f6a3c 类）压 0.18 后
+     亮度≈0.10，黑字对比掉到 3:1 边缘且块面与暗背景（--bs-canvas #0b1018）粘连；
+     0.9 档黑字对比 ≈3.5:1、块面与背景仍可分辨。亮色档 0.82 加深更明显（亮背景无粘连问题） */
+  --bs-map-hover-filter: brightness(0.9);
+  --bs-map-label-hover: #000000;
 
   --bs-hero-start: #0a1b30;
   --bs-hero-mid: #06101d;
