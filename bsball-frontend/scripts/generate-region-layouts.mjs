@@ -66,6 +66,8 @@
 //   ⑩ C 开缝检测①（共享边界链逐顶点一致）  ⑪ C 开缝检测②（封闭空洞像素 = 0）
 //   ⑫ 渲染口径标签无碰撞（任务 #39 F4/F5：标签盒两两净距 ≥ LABEL_GAP_DEG + 不压他省放大块 bbox
 //      + 距他省引线 ≥ LEADER_CLEAR_DEG + 港澳净隙 ≥ HKMO_LABEL_GAP_DEG）
+//   ⑬ 每省连通分量 = 1（任务 #39 O1：odd-r 6 邻接；非主簇分量须逐格列入
+//      ENCLAVE_COMPONENT_WHITELIST 飞地白名单，否则 FAIL）
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
@@ -130,6 +132,11 @@ const HKMO_LABEL_GAP_DEG = 0.7;
 // 再大则标签视觉归属变弱，故 1.8° 为硬上限（超出即自检 FAIL，不静默放宽）。
 const ENLARGED_LABEL_BBOX_TOL_DEG = 1.8;
 const HKMO_ADCODES = new Set(['810000', '820000']);
+// 任务 #39 O1：蜂巢飞地白名单。自检 ⑬ 要求每省连通分量 = 1（odd-r 6 邻接）；非主簇分量
+// （孤立单格或多格飞地）必须逐格列入白名单（键 `adcode@r,c`，多格飞地逐格列）才放行——
+// 地理上合理的飞地（如河北廊坊 / 北三县，若栅格化产生）不得被自动合并，只能显式白名单。
+// 当前为空：34 省全部单连通（云南孤立单格 (28,24) 已归四川，见 CELL_OWNER_OVERRIDES）。
+const ENCLAVE_COMPONENT_WHITELIST = new Set([]);
 const REPAIR_EPS_DEG = 0.012; // 未量化收敛门槛：比 OVERLAP_EPS_DEG 更严，给量化舍入（实测最多放大 ≈0.006°）留余量
 const MERGE_MAX_DEV_DEG = 0.02; // 共享链配对：两条同端点段判定为「同一条省界」的最大几何偏离（度）
 const NAME_SUFFIX = /(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/;
@@ -722,10 +729,15 @@ function buildHexLayout(provinces, proj) {
   //      孤立单格（odd-r 6 邻接连通分量数 = 2），改归青海后甘肃主簇 37 格仍单连通，
   //      无需连带调整其他格。上一轮改的 (22,19) 是赭石棕格（已归青海），用户当时看到的
   //      绿点实为本格。
+  //    - 云南孤立单格 (28,24)（任务 #39 O1 连通性自检）：金色云南格嵌在川黔之间，
+  //      6 邻 = 四川 5 + 贵州 1，同构于 #35① 的甘肃 (21,21)「被异省完全包围的
+  //      单格孤立分量」→ 按多数邻省归属四川。云南主簇 30 格仍单连通，四川多
+  //      1 格不改变其连通性；总格数 / 无重叠 / 无空洞 / HSV 均不变。
   const CELL_OWNER_OVERRIDES = {
     '22,19': '630000', // 青川界格：归青海（PIP 真值四川石渠，按用户指认）
     '21,21': '630000', // 甘肃孤立绿点：归青海（Ivan hit-test 实证；非连通桥，甘肃主簇不受影响）
     '29,23': '510000', // 黔川界绿点：归四川（PIP 真值贵州威宁，按用户指认）
+    '28,24': '510000', // 云南孤立单格：归四川（任务 #39 O1；6 邻 = 川×5 + 黔×1，多数邻省）
     '15,33': '110000', // 北京右下新格：从河北划出（与天津 (16,34) 共边）
     '14,33': '130000', // 北京原格：按多数邻居（5 河北）回填河北
     '34,31': '820000', // 港澳互换：原香港格归澳门
@@ -3759,6 +3771,63 @@ function runSelfChecks(ctx) {
     add(
       '⑫',
       `渲染口径标签无碰撞（${LABEL_FONT_DEG}°/字：标签盒两两净距 ≥ ${LABEL_GAP_DEG}° + 不压他省放大块 bbox + 距他省引线 ≥ ${LEADER_CLEAR_DEG}° + 港澳净隙 ≥ ${HKMO_LABEL_GAP_DEG}°）`,
+      problems.length === 0,
+      { problems: problems.slice(0, 10) }
+    );
+  }
+
+  // ⑬ 每省连通分量 = 1（任务 #39 O1）：odd-r 6 邻接 BFS 求每省连通分量；非主簇分量
+  //    （孤立单格 / 多格飞地）必须逐格列入 ENCLAVE_COMPONENT_WHITELIST（键 `adcode@r,c`）
+  //    才放行——地理合理飞地不自动合并；未列入则 FAIL。块状形态为几何 PIP 无格概念，不适用。
+  {
+    const problems = [];
+    let wlCells = 0; // 实际被白名单放行的格数（PASS 时进 title）
+    for (let i = 0; i < provinces.length; i += 1) {
+      const p = provinces[i];
+      const cells = hex.cellsByProv.get(i) || [];
+      if (!cells.length) continue;
+      const unvisited = new Set(cells.map((cl) => key(cl.r, cl.c)));
+      const comps = [];
+      for (const cl of cells) {
+        const k0 = key(cl.r, cl.c);
+        if (!unvisited.has(k0)) continue;
+        const comp = [];
+        const stack = [[cl.r, cl.c]];
+        unvisited.delete(k0);
+        while (stack.length) {
+          const [r, c] = stack.pop();
+          comp.push([r, c]);
+          for (const [nr, nc] of hexNeighbors(r, c)) {
+            const nk = key(nr, nc);
+            if (unvisited.has(nk)) {
+              unvisited.delete(nk);
+              stack.push([nr, nc]);
+            }
+          }
+        }
+        comps.push(comp);
+      }
+      // 主簇 = 最大分量（并列时取最靠西北者，保证确定性）
+      comps.sort((a, b) => b.length - a.length || a[0][0] - b[0][0] || a[0][1] - b[0][1]);
+      for (let ci = 1; ci < comps.length; ci += 1) {
+        const comp = comps[ci];
+        const missing = comp.filter(([r, c]) => !ENCLAVE_COMPONENT_WHITELIST.has(`${p.adcode}@${r},${c}`));
+        wlCells += comp.length - missing.length;
+        if (missing.length) {
+          problems.push(
+            `${p.name}（${p.adcode}）连通分量 ${comps.length} 个：非主簇分量 ${comp.length} 格（${missing
+              .slice(0, 4)
+              .map(([r, c]) => `(${r},${c})`)
+              .join(' ')}${missing.length > 4 ? ' …' : ''}）未列入 ENCLAVE_COMPONENT_WHITELIST`
+          );
+        }
+      }
+    }
+    add(
+      '⑬',
+      `每省连通分量 = 1（odd-r 6 邻接；非主簇分量须逐格列入 ENCLAVE_COMPONENT_WHITELIST；白名单放行 ${wlCells} 格；${
+        problems.length ? `${problems.length} 个省份分量 > 1` : '34 省全部单连通'
+      }）`,
       problems.length === 0,
       { problems: problems.slice(0, 10) }
     );
