@@ -109,10 +109,17 @@ const OVERLAP_EPS_DEG = 0.02; // 量化后（渲染数据）重叠判定容差�
 const LABEL_FONT_DEG = 0.72;
 const LABEL_PAD_DEG = 0.06;
 const LEADER_CLEAR_DEG = 0.1;
-// 任务 #30：块状港澳标签分离后，香港标签允许超出自家放大块 bbox 的扩展容差
-// （实测右移 0.64° 后标签点距放大块 bbox ≈0.49°，取 0.6° 留余量；仅对港澳生效，
-//  京津沪标签未移位不受影响）。自检④与测试 T① 同口径。
-const ENLARGED_LABEL_BBOX_TOL_DEG = 0.6;
+// 任务 #30/#36：块状港澳标签分离口径。盒宽必须用**实际渲染字宽**——LABEL_FONT_DEG=0.72
+// 是旧版 scale≈0.17 的估值；现 viewBox 5061×3558、桌面 SVG 定高 425px → scale=425/3558≈0.1195，
+// 渲染端 fontSize=max(13,11/scale)=92.1 单位/字=0.921°，比 0.72° 宽 28%。按旧口径判「已分离」
+// 的 3 单位净隙在渲染上实为 -25 单位重叠（Ivan 1.93x 目验：横向重叠 25、纵向重叠 69）。
+// 目标 1x 视图肉眼可见间隙 ≥8px → 8/scale=66.97 单位 → GAP 取 0.70°（≈8.36px）。
+const HKMO_LABEL_FONT_DEG = 0.93; // 港澳盒字宽（度）：实测 0.921° + 1% 字形余量
+const HKMO_LABEL_GAP_DEG = 0.7; // 港澳两盒 x 向净隙（度）= 70 单位 ≈ 8.36px @ 1x
+// 香港标签右移 2.06° 后距自家放大块 bbox 实测 1.66°，取 1.8° 留 0.14° 余量。
+// 上限理由：标签与放大块的关联由引线（止于块中心）维持，1x 视图下 1.8° ≈ 21.5px，
+// 仍可追线；再大则标签视觉归属变弱，故 1.8° 为本次硬上限。
+const ENLARGED_LABEL_BBOX_TOL_DEG = 1.8;
 const HKMO_ADCODES = new Set(['810000', '820000']);
 const REPAIR_EPS_DEG = 0.012; // 未量化收敛门槛：比 OVERLAP_EPS_DEG 更严，给量化舍入（实测最多放大 ≈0.006°）留余量
 const MERGE_MAX_DEV_DEG = 0.02; // 共享链配对：两条同端点段判定为「同一条省界」的最大几何偏离（度）
@@ -2060,10 +2067,10 @@ function buildBlockLayout(provinces, proj) {
     }
   }
 
-  // ⑨¾ 任务 #30 块状港澳标签分离：港澳两放大块聚集于南海，⑨½ 后两省标签盒
-  //    仍相交（实测 y 向重叠 0.19°）。香港标签沿 x 正向右移（BLOCK_UNIT 粒度），
-  //    直至其盒左缘越过澳门盒右缘（净隙 ≥0.02°）；澳门不动。移动后若与其他
-  //    省标签盒相交直接报错（落点在南海空白带，实测右移 64 单位一步分离）。
+  // ⑨¾ 任务 #30/#36 块状港澳标签分离：港澳两放大块聚集于南海，⑨½ 后两省标签盒仍相交。
+  //    盒口径用 HKMO_LABEL_FONT_DEG（实际渲染字宽 0.93°/字）、净隙 HKMO_LABEL_GAP_DEG
+  //    （0.70° ≈ 8.36px @ 1x）。香港沿 x 正向右移（BLOCK_UNIT 粒度）直至其盒左缘越过
+  //    澳门盒右缘 + GAP；澳门不动。移动后若与其他省标签盒相交直接报错（落点在南海空白带）。
   {
     const hkIdx = provinces.findIndex((p) => p.adcode === '810000');
     const moIdx = provinces.findIndex((p) => p.adcode === '820000');
@@ -2071,22 +2078,21 @@ function buildBlockLayout(provinces, proj) {
     const moLb = blockLabel.get(moIdx);
     const hkName = provinces[hkIdx].name;
     const moName = provinces[moIdx].name;
-    if (boxOverlap(labelBox(hkLb.x, hkLb.y, hkName), labelBox(moLb.x, moLb.y, moName))) {
+    const moBox = labelBox(moLb.x, moLb.y, moName, HKMO_LABEL_FONT_DEG);
+    const hkBox0 = labelBox(hkLb.x, hkLb.y, hkName, HKMO_LABEL_FONT_DEG);
+    if (boxOverlap(hkBox0, moBox)) {
       const others = [];
       for (let i = 0; i < provinces.length; i += 1) {
         if (i === hkIdx) continue;
         const lb = blockLabel.get(i);
         if (lb) others.push(labelBox(lb.x, lb.y, provinces[i].name));
       }
-      const moBox = labelBox(moLb.x, moLb.y, moName);
-      const hkBox0 = labelBox(hkLb.x, hkLb.y, hkName);
-      const GAP = 0.02; // 分离后 x 向净隙（度；blockLabel 为度坐标，emit 时才 ×BLOCK_UNIT 量化）
       let moved = 0;
       for (;;) {
         moved += 1;
         const cand = { x: hkLb.x + moved * 0.01, y: hkLb.y }; // BLOCK_UNIT 粒度（0.01°/步）
-        const cb = labelBox(cand.x, cand.y, hkName);
-        if (cb.x0 >= moBox.x1 + GAP) {
+        const cb = labelBox(cand.x, cand.y, hkName, HKMO_LABEL_FONT_DEG);
+        if (cb.x0 >= moBox.x1 + HKMO_LABEL_GAP_DEG) {
           if (others.some((ob) => boxOverlap(cb, ob))) {
             throw new Error('港澳标签分离：香港标签右移后与其他省标签盒相交');
           }

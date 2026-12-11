@@ -1252,7 +1252,7 @@ test('④ 标签点落在本省多边形内（C：evenodd；5 小省落在放大
       if (!er.inside && !inTol) problems.push(`${b.name} 标签不在放大块足迹内`);
       const dxC = Math.abs(lx - b.enlarged.center[0]);
       const dyC = Math.abs(ly - b.enlarged.center[1]);
-      const centerMax = bboxTol > 0 ? 1.0 : 0.4;
+      const centerMax = bboxTol > 0 ? 2.5 : 0.4;
       if (dxC > centerMax * BLOCK_UNIT || dyC > centerMax * BLOCK_UNIT) {
         problems.push(
           `${b.name} 标签偏离放大块中心过大 (${(dxC / BLOCK_UNIT).toFixed(2)},${(dyC / BLOCK_UNIT).toFixed(2)})°`
@@ -1392,9 +1392,10 @@ const NAMED_PROVINCES = [
 // 京津放大块聚集对：两放大块中心距 < 盒宽，标签盒物理无法分离，豁免盒相交断言
 // （任务 #30 港澳标签已分离，不再豁免）
 const BOX_EXEMPT_PAIRS = new Set(['110000|120000']);
-// 任务 #30：港澳标签分离后香港标签右移出放大块，允许的 bbox 扩展容差
-// （度；与生成器 ENLARGED_LABEL_BBOX_TOL_DEG 同口径，实测超出 ≈0.49°，取 0.6° 留余量）
-const HKMO_LABEL_BBOX_TOL_DEG = { 810000: 0.6, 820000: 0.6 };
+// 任务 #30/#36：港澳标签分离后香港标签右移出放大块，允许的 bbox 扩展容差（度；与生成器
+// ENLARGED_LABEL_BBOX_TOL_DEG 同口径）。#36 按实际渲染字宽 0.93°/字右移 2.06°，距 bbox 实测
+// 1.66°，取 1.8°（上限：标签归属由引线维持，1x 视图 1.8° ≈ 21.5px 仍可追线）
+const HKMO_LABEL_BBOX_TOL_DEG = { 810000: 1.8, 820000: 1.8 };
 
 /** 点到环组 bbox 的外部距离（度平面；点在 bbox 内 = 0）。 */
 function bboxOutsideDistDeg(px, py, rings) {
@@ -1630,6 +1631,33 @@ test('任务23 T③ 两形态标签盒两两不相交（估宽口径；京津豁
     }
   }
   assert.equal(exempted, 1, '豁免对应恰好为京津一对（港澳 #30 已分离）');
+});
+
+// 任务 #36：块状港澳标签按**实际渲染字宽**（0.93°/字）判盒，两盒不得相交且 x 向净隙 ≥ 0.70°。
+// T③ 的 0.72° 估宽口径会把「渲染上仍重叠 25 单位」误判为已分离，故本条独立按实测口径断言；
+// 换算依据：viewBox 5061×3558、桌面 SVG 定高 425px → 1x scale=425/3558≈0.1195，
+// 渲染端 fontSize=max(13,11/scale)=92.1 单位/字=0.921°；8px = 8/scale = 66.97 单位。
+test('任务 #36 块状港澳标签实际渲染口径（0.93°/字）盒不相交且净隙 ≥ 0.70°（≥8px @ 1x）', () => {
+  const HKMO_FONT_DEG = 0.93;
+  const GAP_MIN_DEG = 0.7;
+  const hw = (name) => (name.length * HKMO_FONT_DEG) / 2 + LABEL_PAD_DEG;
+  const hk = blockByCode.get('810000');
+  const mo = blockByCode.get('820000');
+  assert.ok(hk && mo, '港澳块状数据缺失');
+  const hkX = hk.label[0] / BLOCK_UNIT;
+  const moX = mo.label[0] / BLOCK_UNIT;
+  const gapDeg = hkX - hw('香港') - (moX + hw('澳门'));
+  assert.ok(
+    gapDeg >= GAP_MIN_DEG - 1e-9,
+    `港澳标签盒 x 向净隙 ${gapDeg.toFixed(3)}° < ${GAP_MIN_DEG}°（1x 需 ≥8px）`
+  );
+  assert.ok(hkX > moX, '香港标签必须明显位于澳门标签右侧（用户原话「香港可以靠右一点」）');
+  const scale1x = 425 / blockViewBox().height;
+  const gapPx = gapDeg * BLOCK_UNIT * scale1x;
+  assert.ok(gapPx >= 8, `1x 视图港澳标签净隙 ${gapPx.toFixed(2)}px < 8px`);
+  // 引线仍止于各自放大块中心（标签与块的关联由引线维持）
+  assert.deepEqual(hk.leader.to, hk.enlarged.center, '香港引线终点应为自家放大块中心');
+  assert.deepEqual(mo.leader.to, mo.enlarged.center, '澳门引线终点应为自家放大块中心');
 });
 
 // T④ 点名 12 省尽量居中（距质心 ≤ 容差）且无硬遮挡（足迹 / 引线 / 他省标签盒）

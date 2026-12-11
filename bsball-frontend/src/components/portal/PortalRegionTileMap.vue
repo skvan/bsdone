@@ -38,7 +38,8 @@
         class="bs-region-tile"
         :class="{
           'is-selected': tile.selected,
-          'is-lifted': tile.lifted
+          'is-lifted': tile.lifted,
+          'is-enlarged': !!tile.enlargedD
         }"
         :data-tile="tile.adcode"
         :data-region-code="tile.code"
@@ -391,6 +392,25 @@ onBeforeUnmount(() => {
   text-anchor: middle;
   dominant-baseline: central;
   pointer-events: none;
+}
+/* 任务 #36② 暗色可读性：块状形态下 5 小省（京津沪港澳）的标签可能被标签分离算法移出
+   放大块色块（香港标签右移 2.06° 后整盒落在页面背景上）。标签 fill 恒为深色（省色调色板
+   不随主题变化），落到暗色页面背景（--bs-surface-soft #101823）上几乎不可读 → 用
+   paint-order 描边光晕：描边先画、fill 后画，字形内部颜色不变，只在字形外缘留一圈光晕；
+   光晕色只消费令牌（--bs-map-label-halo / --bs-map-label-halo-selected，双主题声明），
+   不在组件内硬编码。stroke-width 用 em，随字级等比缩放（窄屏字级变小时光晕同比变细）；
+   取 0.14em：实测渲染盒间隙 10.13px @1x，扣除两侧光晕（各 0.77px）后净可见间隙 8.59px，
+   仍 ≥ 8px（任务 #36① 硬要求）。
+   仅作用于「块状 + 有放大块」的标签：蜂巢形态标签恒压色块，不加光晕，保持既有观感；
+   hover 黑字 / 选中白字两条规则只改 fill，与本规则不冲突。 */
+.bs-region-tile__svg.is-block .bs-region-tile.is-enlarged .bs-region-tile__label {
+  paint-order: stroke fill;
+  stroke: var(--bs-map-label-halo);
+  stroke-width: 0.14em;
+  stroke-linejoin: round;
+}
+.bs-region-tile__svg.is-block .bs-region-tile.is-enlarged.is-selected .bs-region-tile__label {
+  stroke: var(--bs-map-label-halo-selected);
 }
 .bs-region-tile__leader {
   fill: none;
