@@ -678,8 +678,15 @@ function buildHexLayout(provinces, proj) {
   //      邻居（河北）回填，不产生空洞。
   //    - 港澳互换：香港 (34,31) ↔ 澳门 (35,31)，两格互相邻接且各邻广东，互换后
   //      几何结构不变。
+  //    - 甘肃孤立绿点 (21,21)（任务 #35①，Ivan hit-test 实证）：颜色 #87a05a 甘肃绿、
+  //      格心 SVG(2286,1950)，6 邻 = 青海 4（21,20 / 20,21 / 20,22 / 22,21）+ 四川 2
+  //      （21,22 / 22,22），完全嵌在青川之间。**非连通桥**：甘肃簇 38 格 = 主簇 37 + 该
+  //      孤立单格（odd-r 6 邻接连通分量数 = 2），改归青海后甘肃主簇 37 格仍单连通，
+  //      无需连带调整其他格。上一轮改的 (22,19) 是赭石棕格（已归青海），用户当时看到的
+  //      绿点实为本格。
   const CELL_OWNER_OVERRIDES = {
     '22,19': '630000', // 青川界格：归青海（PIP 真值四川石渠，按用户指认）
+    '21,21': '630000', // 甘肃孤立绿点：归青海（Ivan hit-test 实证；非连通桥，甘肃主簇不受影响）
     '29,23': '510000', // 黔川界绿点：归四川（PIP 真值贵州威宁，按用户指认）
     '15,33': '110000', // 北京右下新格：从河北划出（与天津 (16,34) 共边）
     '14,33': '130000', // 北京原格：按多数邻居（5 河北）回填河北
@@ -1044,6 +1051,40 @@ function buildHexLayout(provinces, proj) {
         [...candLists].map(([k, v]) => [k, v.length])
       )}）`
     );
+  }
+  // ⑤¾ 放大块落位人工覆盖（任务 #35③，用户 Ivan 浏览器实证）：小格互换（#29）后自动
+  //    落位仍按「引线最短」把香港放大块放在左下 (36,30)、澳门放右侧 (35,33)，用户第一眼
+  //    看到的带字大块与修复前完全一致。按用户要求整体互换：香港放大块 + 标签在右侧、
+  //    澳门在左侧。覆盖格必须仍在候选列表内（SEA_ZONES 内的海域空白格），且在统一倍数下
+  //    与全部省格、其他放大块两两不相交，否则 throw（不静默回退，保证产物确定性与自检可解释）。
+  const ENLARGED_CELL_OVERRIDES = {
+    '810000': { r: 35, c: 33 }, // 香港放大块 + 标签 → 右侧
+    '820000': { r: 36, c: 30 } // 澳门放大块 + 标签 → 左侧
+  };
+  {
+    const fixed = [];
+    for (const [adcode, cell] of Object.entries(ENLARGED_CELL_OVERRIDES)) {
+      const cand = (candLists.get(adcode) || []).find((cd) => cd.r === cell.r && cd.c === cell.c);
+      if (!cand) {
+        throw new Error(
+          `放大块覆盖格不在候选内（须为 SEA_ZONES 内的海域空白格）：${adcode} → ${cell.r},${cell.c}`
+        );
+      }
+      fixed.push([adcode, cand]);
+    }
+    const others = [...plan.entries()]
+      .filter(([adcode]) => !ENLARGED_CELL_OVERRIDES[adcode])
+      .map(([adcode, cd]) => ({ cx: cd.cx, cy: cd.cy, rr: R * uniformScale, adcode }));
+    const placedFixed = [];
+    for (const [adcode, cand] of fixed) {
+      if (!fitsAt(cand.cx, cand.cy, uniformScale, [...others, ...placedFixed])) {
+        throw new Error(
+          `放大块覆盖格不可行（与省格/其他放大块相交）：${adcode} → ${cand.r},${cand.c} @${uniformScale}×`
+        );
+      }
+      placedFixed.push({ cx: cand.cx, cy: cand.cy, rr: R * uniformScale, adcode });
+      plan.set(adcode, cand);
+    }
   }
   const enlarged = new Map();
   const leader = new Map();
@@ -3335,7 +3376,31 @@ function runSelfChecks(ctx) {
         }
       }
     }
-    add('⑤', '放大块与省块/其他放大块无重叠', problems.length === 0, { problems: problems.slice(0, 10) });
+    // 任务 #35③：放大块引线两两不相交（港澳「带字大块」互换后仍须成立）
+    const cross = (ox, oy, px, py, qx, qy) => (px - ox) * (qy - oy) - (py - oy) * (qx - ox);
+    const segsCross = (A, B) => {
+      const d1 = cross(A.x1, A.y1, A.x2, A.y2, B.x1, B.y1);
+      const d2 = cross(A.x1, A.y1, A.x2, A.y2, B.x2, B.y2);
+      const d3 = cross(B.x1, B.y1, B.x2, B.y2, A.x1, A.y1);
+      const d4 = cross(B.x1, B.y1, B.x2, B.y2, A.x2, A.y2);
+      return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    };
+    const leaderSegs = [];
+    for (const adcode of ENLARGED_ADCODES) {
+      const ld = hex.leader.get(adcode);
+      if (!ld) continue;
+      const a = tileCenter(ld.from, R);
+      const b = tileCenter(ld.to, R);
+      leaderSegs.push({ adcode, x1: a.cx, y1: a.cy, x2: b.cx, y2: b.cy });
+    }
+    for (let a = 0; a < leaderSegs.length; a += 1) {
+      for (let b = a + 1; b < leaderSegs.length; b += 1) {
+        if (segsCross(leaderSegs[a], leaderSegs[b])) {
+          problems.push(`A 引线 ${leaderSegs[a].adcode}/${leaderSegs[b].adcode} 相交`);
+        }
+      }
+    }
+    add('⑤', '放大块与省块/其他放大块无重叠；引线两两不相交', problems.length === 0, { problems: problems.slice(0, 10) });
   }
 
   // ⑥ 九段线未出现
