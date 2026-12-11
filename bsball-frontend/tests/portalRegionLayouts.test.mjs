@@ -1555,6 +1555,17 @@ test('任务23 T① 每省标签中心落在自己区域内（两形态）', () 
     const hasCell = (cell) =>
       tile.cells.some((v, i) => i % 2 === 0 && v === cell.r && tile.cells[i + 1] === cell.c);
     assert.ok(hasCell(tile.label), `A ${tile.name} 标签中心不在本省格`);
+    // 任务 #40③：普通省 labelShift（LABEL_SHIFT_OVERRIDES）偏移后中心仍须落在自家格六角内
+    const shN = tile.labelShift ?? [0, 0];
+    if (shN[0] !== 0 || shN[1] !== 0) {
+      const { cx, cy } = tileCenter(tile.label, HEX_EDGE_DEG);
+      const moved = pointToRingsDist(
+        cx + shN[0] / BLOCK_UNIT,
+        cy + shN[1] / BLOCK_UNIT,
+        hexVertsDeg(cx, cy, HEX_EDGE_DEG)
+      );
+      assert.ok(moved.inside, `A ${tile.name} labelShift 后标签中心不在自家格六角内`);
+    }
   }
   for (const b of REGION_BLOCKS) {
     const rings = ENLARGED_ADCODES.includes(b.adcode)

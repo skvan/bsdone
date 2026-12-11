@@ -137,6 +137,15 @@ const HKMO_ADCODES = new Set(['810000', '820000']);
 // 地理上合理的飞地（如河北廊坊 / 北三县，若栅格化产生）不得被自动合并，只能显式白名单。
 // 当前为空：34 省全部单连通（云南孤立单格 (28,24) 已归四川，见 CELL_OWNER_OVERRIDES）。
 const ENCLAVE_COMPONENT_WHITELIST = new Set([]);
+
+// 任务 #40③：普通省标签微调 override（hex 形态）。键 adcode → [dx, dy]（整数 SVG 单位，
+//   1 单位 = 0.01°）。labelCell 选格器粒度是「格」（行距 0.9°），无法实现小幅位移；
+//   override 在 ⑤½ 29 省标签选格完成后应用：落点须仍在自家 label 格六角内（T① 同口径），
+//   且不引入任何 hard 冲突（他省放大块 bbox / 他省引线 / 已放标签盒净距 < LABEL_GAP_DEG），
+//   违规直接 throw（不静默放宽）。块状形态用 polylabel + 0.1° 绝对晶格选点，无需 override。
+const LABEL_SHIFT_OVERRIDES = {
+  '150000': [0, 40] // 内蒙古三字标签下移 0.4°（实测 label(10,31) 距 115 格质心 0.58°=6.9px，下移后 0.86°=10.2px，仍稳落自家格六角内）
+};
 const REPAIR_EPS_DEG = 0.012; // 未量化收敛门槛：比 OVERLAP_EPS_DEG 更严，给量化舍入（实测最多放大 ≈0.006°）留余量
 const MERGE_MAX_DEV_DEG = 0.02; // 共享链配对：两条同端点段判定为「同一条省界」的最大几何偏离（度）
 const NAME_SUFFIX = /(省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/;
@@ -1309,6 +1318,46 @@ function buildHexLayout(provinces, proj) {
       labelCell.set(i, { r: best.r, c: best.c });
       const { cx, cy } = cellCenter(best.r, best.c);
       placedBoxes.push({ adcode: p.adcode, box: labelBox(cx, cy, p.name) });
+    }
+    // 任务 #40③：普通省标签微调 override（LABEL_SHIFT_OVERRIDES）。落点须仍在自家
+    //   label 格六角内（T① 同口径），且不引入任何 hard 冲突（他省放大块 bbox /
+    //   他省引线 / 已放标签盒净距 < LABEL_GAP_DEG），违规直接 throw（不静默放宽）。
+    //   同时更新 placedBoxes，保证本块内已记录的盒与新落点一致。
+    for (const [adcode, [dx, dy]] of Object.entries(LABEL_SHIFT_OVERRIDES)) {
+      const si = provinces.findIndex((p) => p.adcode === adcode);
+      if (si < 0) throw new Error(`标签微调 override 省缺失：${adcode}`);
+      if (ENLARGED_ADCODES.includes(adcode)) continue; // 5 小省由 ⑤½ 求解器处理，不走 override
+      const lb = labelCell.get(si);
+      const { cx, cy } = cellCenter(lb.r, lb.c);
+      const nx = cx + dx / BLOCK_UNIT;
+      const ny = cy + dy / BLOCK_UNIT;
+      if (!pointToRingsDist(nx, ny, [hexVerts(cx, cy, R)]).inside) {
+        throw new Error(`标签微调 override 落出自家格六角：${provinces[si].name}（${adcode}）`);
+      }
+      const nb = labelBox(nx, ny, provinces[si].name);
+      for (const e of enlargedHexes) {
+        if (e.adcode === adcode) continue;
+        if (boxOverlap(nb, e.box)) {
+          throw new Error(`标签微调 override 压他省放大块 bbox：${provinces[si].name} → ${e.adcode}`);
+        }
+      }
+      for (const l of leaderSegs) {
+        if (l.adcode === adcode) continue;
+        if (boxToSegDist(nb, l.x1, l.y1, l.x2, l.y2) < LEADER_CLEAR_DEG) {
+          throw new Error(`标签微调 override 距他省引线 < ${LEADER_CLEAR_DEG}°：${provinces[si].name} → ${l.adcode}`);
+        }
+      }
+      for (const pb of placedBoxes) {
+        if (pb.adcode === adcode) continue;
+        if (boxGap(nb, pb.box) < LABEL_GAP_DEG) {
+          throw new Error(
+            `标签微调 override 净距 ${boxGap(nb, pb.box).toFixed(3)}° < ${LABEL_GAP_DEG}°：${provinces[si].name} × ${pb.adcode}`
+          );
+        }
+      }
+      labelShift.set(adcode, [dx, dy]);
+      const pbi = placedBoxes.findIndex((b) => b.adcode === adcode);
+      if (pbi >= 0) placedBoxes[pbi].box = nb;
     }
   }
 
@@ -3085,7 +3134,8 @@ function emitHexModule(provinces, hex, stats, outlines) {
       `cells: [${cells.join(',')}]`,
       `label: { r: ${label.r}, c: ${label.c} }`
     ];
-    // 任务 #39 F5：小省标签在自家放大块内微调（整数 SVG 单位；仅非零时输出）
+    // 任务 #39 F5 + #40③：标签微调（整数 SVG 单位；仅非零时输出；来源 = 5 小省 ⑤½ 求解 +
+    //   普通省 LABEL_SHIFT_OVERRIDES）
     const shift = hex.labelShift?.get(p.adcode);
     if (shift && (shift[0] !== 0 || shift[1] !== 0)) parts.push(`labelShift: [${shift[0]}, ${shift[1]}]`);
     const en = hex.enlarged.get(p.adcode);
@@ -3127,8 +3177,8 @@ function emitHexModule(provinces, hex, stats, outlines) {
     '//   adcode    6 位省码字符串',
     '//   cells     扁平整数数组 [r0,c0, r1,c1, ...]（每两个一组 = 一个格；0 基）',
     '//   label     省名标注格 { r, c }（本省格集合中距 polylabel 点最近的一格；5 小省 = 放大块格）',
-    '//   labelShift 仅 5 小省且非零时：标签相对格心的偏移 [dx, dy]（整数 SVG 单位；任务 #39 F5',
-    '//              避让他省放大块 bbox 用，偏移后标签中心仍在自家放大块六角内）',
+    '//   labelShift 仅非零时：标签相对格心的偏移 [dx, dy]（整数 SVG 单位；任务 #39 F5 小省',
+    '//              避让 + 任务 #40③ 普通省 LABEL_SHIFT_OVERRIDES，偏移后标签中心仍在自家六角内 ）',
     '//   enlarged  仅 5 省：放大块 { r, c, scale }（海域空白格；scale=线性倍数，与任何省格/放大块六角不相交）',
     '//   leader    仅 5 省：引线两端 { from: {r,c}, to: {r,c} }（from=原位标注格，to=放大块格）',
     '//   outline   省界外轮廓 path（整数 SVG 单位）：该省全部格的边去掉同省共享边（跨省边保留），',
@@ -3495,6 +3545,20 @@ function runSelfChecks(ctx) {
         const cells = hex.cellsByProv.get(i) || [];
         const lb = hex.labelCell.get(i);
         if (!lb || !cells.some((cl) => cl.r === lb.r && cl.c === lb.c)) problems.push(`A ${nm} 标签格不在本省`);
+        // 任务 #40③：普通省 labelShift（LABEL_SHIFT_OVERRIDES）偏移后中心仍须在自家格六角内
+        const shN = hex.labelShift?.get(adcode) ?? [0, 0];
+        if (lb && (shN[0] !== 0 || shN[1] !== 0)) {
+          const t0 = tileCenter(lb, HEX_EDGE_DEG);
+          if (
+            !pointToRingsDist(
+              t0.cx + shN[0] / BLOCK_UNIT,
+              t0.cy + shN[1] / BLOCK_UNIT,
+              [hexVerts(t0.cx, t0.cy, HEX_EDGE_DEG)]
+            ).inside
+          ) {
+            problems.push(`A ${nm} 标签偏移后不在自家格六角内`);
+          }
+        }
         const bl = block.blockLabel.get(i);
         if (!bl || !pointInBlock(bl.x, bl.y, block.blockPolys[i])) problems.push(`C ${nm} 标签点不在本省块内`);
       }
