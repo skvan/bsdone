@@ -9,11 +9,10 @@
 //   ② '../api/business'   → 内存 stub（fetchGroups 在单测中不会被调用）
 //   ③ 其余解析失败时     → 依次补 '.js'、'/index.js' 重试（portalRegionQuery.js 走真实现）
 //
-// 用法：测试文件顶部 registerHooks({ resolve })（同步钩子，本文件导出的 resolve
-// 必须是**同步**函数；异步链的 async 钩子在同步链中会被当成 Promise，url 解析为
-// undefined），随后的**动态** import 走钩子（静态 import 的模块图在测试文件求值前
-// 已解析完毕，钩子不可达）。
-// node --test 每个测试文件独立子进程，钩子不外溢、不影响其余 1329 个测试。
+// 用法：测试文件顶部 register(new URL('./esmResolveHooks.mjs', import.meta.url))
+//（异步 loader 钩子，Node 20 可用；registerHooks 需 Node 22.15+，CI 用 Node 20 不支持），
+// 随后的**动态** import 走钩子（静态 import 的模块图在测试文件求值前已解析完毕，钩子不可达）。
+// node --test 每个测试文件独立子进程，钩子不外溢、不影响其余测试。
 const dataModule = (code) => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 
 const I18N_STUB = dataModule(
@@ -28,8 +27,8 @@ const API_BUSINESS_STUB = dataModule(
   + 'export const eventApi = {};export const teamApi = {};export const systemApi = {};'
 );
 
-// 同步钩子（registerHooks 要求）：nextResolve 同步返回结果对象
-export function resolve(specifier, context, nextResolve) {
+// 异步 resolve（module.register 要求）：await nextResolve
+export async function resolve(specifier, context, nextResolve) {
   // ①② 深链短路：必须发生在「无扩展名补全」之前，否则会真加载 request.js/i18n 并炸
   if (/(^|\/)i18n$/.test(specifier)) {
     return { url: I18N_STUB, shortCircuit: true };
@@ -38,14 +37,14 @@ export function resolve(specifier, context, nextResolve) {
     return { url: API_BUSINESS_STUB, shortCircuit: true };
   }
   try {
-    return nextResolve(specifier, context);
+    return await nextResolve(specifier, context);
   } catch (err) {
     if (err?.code === 'ERR_MODULE_NOT_FOUND' || err?.code === 'ERR_UNSUPPORTED_DIR_IMPORT') {
       try {
-        return nextResolve(specifier + '.js', context);
+        return await nextResolve(specifier + '.js', context);
       } catch {
         try {
-          return nextResolve(specifier + '/index.js', context);
+          return await nextResolve(specifier + '/index.js', context);
         } catch {
           // 两种补全都失败：抛出原始错误，保持诊断信息可读
         }

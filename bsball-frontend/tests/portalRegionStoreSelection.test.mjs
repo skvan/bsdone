@@ -18,12 +18,11 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { registerHooks } from 'node:module';
-// 钩子文件是普通 .js 模块（无外部依赖），可直接静态导入其 resolve 函数；
-// registerHooks 同步注册（当前线程立即生效），随后动态 import 走钩子链
+import { register } from 'node:module';
+// 异步 loader 钩子：Node 20 可用（registerHooks 需 Node 22.15+，CI 为 Node 20）
+// register 注册后，随后的动态 import 走钩子链
 //（静态 import 的模块图在求值前已解析，钩子不可达 → store 必须动态 import）
-import { resolve } from './esmResolveHooks.mjs';
-registerHooks({ resolve });
+register('./esmResolveHooks.mjs', import.meta.url);
 
 // localStorage stub：store 的 persist()/readStoredRegion/readStoredSelection 依赖；
 // 须在 import store 前就绪（store 顶层求值虽不触库，保证时序无隐患）
