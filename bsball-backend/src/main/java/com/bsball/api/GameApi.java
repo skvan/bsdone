@@ -83,10 +83,10 @@ public class GameApi {
     private final GamePlayerStatService gamePlayerStatService;
 
     @GetMapping(value={"/list"})
-    public Result<PageResult<GameResponseDTO>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) Long teamId) {
+    public Result<PageResult<GameResponseDTO>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         List<Long> eids = this.parseLongList(eventIds);
         List<Integer> yrs = this.parseIntegerList(years);
-        PageResult<Game> raw = this.gameService.list(page, pageSize, sortProp, sortOrder, eventId, eids, yrs, teamId);
+        PageResult<Game> raw = this.gameService.list(page, pageSize, sortProp, sortOrder, eventId, eids, yrs, teamId, region, provinceAdcode);
         List<GameResponseDTO> items = raw.getList().stream().map(GameResponseDTO::from).collect(Collectors.toList());
         return Result.ok(PageResult.of(items, (long)raw.getTotal()));
     }

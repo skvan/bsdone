@@ -57,12 +57,14 @@ import com.bsball.service.StatsService;
 import com.bsball.stats.PlayerStatDrillBattingMetric;
 import com.bsball.stats.PlayerStatDrillFieldingMetric;
 import com.bsball.stats.PlayerStatDrillPitchingMetric;
+import com.bsball.utils.ChinaRegionGroups;
 import com.bsball.utils.LeaderQualification;
 import com.bsball.utils.StatsFormatUtil;
 import com.bsball.utils.StatsLeadersOrderBy;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -90,6 +92,44 @@ public class StatsService {
     private long resolveTenantId() {
         Long t = CurrentUserHolder.getTenantId();
         return t != null ? t.longValue() : this.tenantProperties.getDefaultId();
+    }
+
+    /**
+     * Issue #751 P2：把统计榜接口的 {@code region}/{@code provinceAdcode} 解析为球队 id 集合。
+     *
+     * <p>与 P1 列表过滤同一口径：{@link ChinaRegionGroups.Selection#cityPrefixes()} +
+     * {@code TeamRepository.findIdsByRegion} 的「前两位」命中（排除已解散球队）；未知大区 / 非法省码 / 跨区冲突仍由
+     * {@link ChinaRegionGroups#resolve} 抛既有 400，不新增消息键。积分榜与其他统计端点统一使用该口径
+     * （审查遗留修复：不再为积分榜单开「含已解散」队集）。</p>
+     *
+     * @param region         大区 code；缺省/空串/纯空格/ALL（大小写不敏感）表示不过滤
+     * @param provinceAdcode 6 位省份 adcode；缺省表示不按省收窄
+     * @return {@code null} 表示不限制；非 null（可能为空集合）表示仅这些球队命中
+     */
+    private List<Long> resolveRegionTeamIds(String region, String provinceAdcode) {
+        ChinaRegionGroups.Selection selection = ChinaRegionGroups.resolve(region, provinceAdcode);
+        if (selection == null) {
+            return null;
+        }
+        long tid = this.resolveTenantId();
+        return this.teamRepository.findIdsByRegion(Long.valueOf(tid), selection.cityPrefixes());
+    }
+
+    /**
+     * 球队集合与区域球队集合求交集：任一侧 {@code null} 表示不限制，保留请求侧原顺序。
+     *
+     * <p>返回空集合表示「限定了球队但无命中」；调用方必须直接返回空页/空列表，
+     * 不能把空集合交给 SQL（MyBatis 的 {@code teamIds.size() > 0} 判断会退化为不过滤）。</p>
+     */
+    private static List<Long> intersectTeamIds(List<Long> requested, List<Long> regionTeamIds) {
+        if (regionTeamIds == null) {
+            return requested;
+        }
+        if (requested == null) {
+            return regionTeamIds;
+        }
+        Set<Long> allowed = new HashSet<Long>(regionTeamIds);
+        return requested.stream().filter(allowed::contains).toList();
     }
 
     public Map<String, Object> getPlayerStats(Long playerId, String gameMode) {
@@ -901,7 +941,16 @@ public class StatsService {
     }
 
     public PageResult<Map<String, Object>> getBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
-        return this.getBattingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, true);
+        return this.getBattingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, null, null);
+    }
+
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
+    public PageResult<Map<String, Object>> getBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+        List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
+        if (scoped != null && scoped.isEmpty()) {
+            return PageResult.of(List.of(), 0L);
+        }
+        return this.getBattingLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, true);
     }
 
     public PageResult<Map<String, Object>> getBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, boolean applyQualification) {
@@ -925,7 +974,16 @@ public class StatsService {
     }
 
     public PageResult<Map<String, Object>> getPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
-        return this.getPitchingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, true);
+        return this.getPitchingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, null, null);
+    }
+
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
+    public PageResult<Map<String, Object>> getPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+        List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
+        if (scoped != null && scoped.isEmpty()) {
+            return PageResult.of(List.of(), 0L);
+        }
+        return this.getPitchingLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, true);
     }
 
     public PageResult<Map<String, Object>> getPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, boolean applyQualification) {
@@ -948,6 +1006,24 @@ public class StatsService {
         return PageResult.of(rows.stream().map(arg_0 -> this.toPitchingLeaderMap(arg_0)).collect(Collectors.toList()), (long)total, meta);
     }
 
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页（保留 minOuts 元数据）。 */
+    public PageResult<Map<String, Object>> getFieldingPositionLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds,
+            String playerKeyword, String position, String homeAway, String gameMode, Integer minOuts, int page, int pageSize, String sortProp, String sortOrder,
+            String region, String provinceAdcode) {
+        List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
+        if (scoped != null && scoped.isEmpty()) {
+            LinkedHashMap<String, Object> meta = new LinkedHashMap<>();
+            meta.put("minOuts", Integer.valueOf(StatsService.normalizePositionMinOuts(minOuts)));
+            return PageResult.of(List.of(), 0L, meta);
+        }
+        return this.getFieldingPositionLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, gameMode, minOuts, page, pageSize, sortProp, sortOrder);
+    }
+
+    /** 位置守备榜 minOuts 归一：缺省 9、下限 0、上限 999（与基路径一致）。 */
+    private static int normalizePositionMinOuts(Integer minOuts) {
+        return minOuts == null ? 9 : Math.max(0, Math.min(999, minOuts));
+    }
+
     /** 按位置守备榜（#478 P2）：player × position 聚合 GP/GS/INN；outs 换算棒球局数。 */
     public PageResult<Map<String, Object>> getFieldingPositionLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds,
             String playerKeyword, String position, String homeAway, String gameMode, Integer minOuts, int page, int pageSize, String sortProp, String sortOrder) {
@@ -959,7 +1035,7 @@ public class StatsService {
         String pos = StatsService.normalizeLeaderKeyword((String)position);
         String ha = StatsService.normalizeHomeAway((String)homeAway);
         String gm = StatsService.normalizeGameMode((String)gameMode);
-        int min = minOuts == null ? 9 : Math.max(0, Math.min(999, (int)minOuts));
+        int min = StatsService.normalizePositionMinOuts(minOuts);
         String orderBy = StatsLeadersOrderBy.fieldingPositions((String)sortProp, (String)sortOrder);
         long total = this.statsLeadersMapper.countFieldingPositionLeaders(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min));
         List<Map<String, Object>> rows = this.statsLeadersMapper.selectFieldingPositionLeadersPage(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min), orderBy, ps, offset);
@@ -998,6 +1074,15 @@ public class StatsService {
         return m;
     }
 
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
+    public PageResult<Map<String, Object>> getFieldingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+        List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
+        if (scoped != null && scoped.isEmpty()) {
+            return PageResult.of(List.of(), 0L);
+        }
+        return this.getFieldingLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder);
+    }
+
     public PageResult<Map<String, Object>> getFieldingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
         long tid = this.resolveTenantId();
         int p = StatsService.normalizePage((int)page);
@@ -1015,6 +1100,15 @@ public class StatsService {
         return PageResult.of(rows.stream().map(arg_0 -> this.toFieldingLeaderMap(arg_0)).collect(Collectors.toList()), (long)total);
     }
 
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
+    public PageResult<Map<String, Object>> getTeamBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String homeAway, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+        List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
+        if (scoped != null && scoped.isEmpty()) {
+            return PageResult.of(List.of(), 0L);
+        }
+        return this.getTeamBattingLeaders(eventId, eventIds, years, scoped, homeAway, gameMode, page, pageSize, sortProp, sortOrder);
+    }
+
     public PageResult<Map<String, Object>> getTeamBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String homeAway, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
         long tid = this.resolveTenantId();
         int p = StatsService.normalizePage((int)page);
@@ -1029,6 +1123,15 @@ public class StatsService {
         return PageResult.of(out, (long)total);
     }
 
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
+    public PageResult<Map<String, Object>> getTeamPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String homeAway, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+        List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
+        if (scoped != null && scoped.isEmpty()) {
+            return PageResult.of(List.of(), 0L);
+        }
+        return this.getTeamPitchingLeaders(eventId, eventIds, years, scoped, homeAway, gameMode, page, pageSize, sortProp, sortOrder);
+    }
+
     public PageResult<Map<String, Object>> getTeamPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String homeAway, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
         long tid = this.resolveTenantId();
         int p = StatsService.normalizePage((int)page);
@@ -1041,6 +1144,15 @@ public class StatsService {
         List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPitchingLeadersPage(Long.valueOf(tid), eventId, eventIds, years, teamIds, ha, gm, orderBy, ps, offset);
         List<Map<String, Object>> out = rows.stream().map(arg_0 -> this.toTeamPitchingLeaderMap(arg_0)).collect(Collectors.toList());
         return PageResult.of(out, (long)total);
+    }
+
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
+    public PageResult<Map<String, Object>> getTeamFieldingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String homeAway, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+        List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
+        if (scoped != null && scoped.isEmpty()) {
+            return PageResult.of(List.of(), 0L);
+        }
+        return this.getTeamFieldingLeaders(eventId, eventIds, years, scoped, homeAway, gameMode, page, pageSize, sortProp, sortOrder);
     }
 
     public PageResult<Map<String, Object>> getTeamFieldingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String homeAway, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
@@ -1058,11 +1170,29 @@ public class StatsService {
     }
 
     public PageResult<Map<String, Object>> getStandings(Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize) {
+        return this.getStandings(eventId, eventIds, years, gameMode, page, pageSize, null, null);
+    }
+
+    /**
+     * Issue #751 P2：按大区/省份过滤积分榜。
+     *
+     * <p>SQL 不接球队参数：战绩仍按全部比赛计算，产出整张积分榜后按「本区球队」行级过滤，
+     * 再分页；{@code total} 等于过滤后的总行数，分页切片与之一致。</p>
+     *
+     * <p>区域队集与其余统计端点统一：{@code findIdsByRegion}（排除已解散球队）。不按区时仍保留
+     * 已解散球队的历史口径（由队名解析标注 dissolved）；按区时不再包含已解散球队行。</p>
+     */
+    public PageResult<Map<String, Object>> getStandings(Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String region, String provinceAdcode) {
         int ps;
         long tid = this.resolveTenantId();
         String gm = StatsService.normalizeGameMode(gameMode);
         List<StandingGameRowDTO> games = this.statsLeadersMapper.selectStandingGames(Long.valueOf(tid), eventId, eventIds, years, gm);
         List<Map<String, Object>> all = this.buildStandingsRows(games);
+        List<Long> regionTeamIds = this.resolveRegionTeamIds(region, provinceAdcode);
+        if (regionTeamIds != null) {
+            Set<Long> allowed = new HashSet<Long>(regionTeamIds);
+            all = all.stream().filter(row -> allowed.contains((Long)row.get("teamId"))).toList();
+        }
         long total = all.size();
         if (total == 0L) {
             return PageResult.of(List.of(), (long)0L);
@@ -1082,13 +1212,32 @@ public class StatsService {
     }
 
     public Map<String, Object> getStarTopList(Long eventId, List<Long> eventIds, List<String> years, String gameMode, Integer limit, List<String> includeMetrics) {
+        return this.getStarTopList(eventId, eventIds, years, gameMode, limit, includeMetrics, null, null);
+    }
+
+    /**
+     * Issue #751 P2：按大区/省份过滤明星球员榜。
+     *
+     * <p>区域球队集合只解析一次，随后作为 {@code teamIds} 传给既有 leader 查询（10 指标 × 2 查询结构不变）；
+     * 区域无球队时全部指标返回空 rows，不触达 mapper。</p>
+     */
+    public Map<String, Object> getStarTopList(Long eventId, List<Long> eventIds, List<String> years, String gameMode, Integer limit, List<String> includeMetrics, String region, String provinceAdcode) {
         int topN = StatsService.normalizeTopListLimit((Integer)limit);
         String gm = StatsService.normalizeGameMode(gameMode);
         Set includeSet = includeMetrics == null ? Set.of() : (Set)includeMetrics.stream().filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toCollection(LinkedHashSet::new));
+        List<Long> regionTeamIds = this.resolveRegionTeamIds(region, provinceAdcode);
+        boolean regionEmpty = regionTeamIds != null && regionTeamIds.isEmpty();
         ArrayList metrics = new ArrayList();
         for (StarTopListMetricSpec spec : STAR_TOP_LIST_SPECS) {
             if (!includeSet.isEmpty() && !includeSet.contains(spec.key())) continue;
-            PageResult pr = "batting".equals(spec.domain()) ? this.getBattingLeaders(eventId, eventIds, years, null, null, null, null, null, null, gm, 1, topN, spec.sortProp(), spec.sortOrder(), "avg".equals(spec.key())) : this.getPitchingLeaders(eventId, eventIds, years, null, null, null, null, null, null, gm, 1, topN, spec.sortProp(), spec.sortOrder(), "era".equals(spec.key()));
+            PageResult pr;
+            if (regionEmpty) {
+                pr = PageResult.of(List.of(), 0L);
+            } else if ("batting".equals(spec.domain())) {
+                pr = this.getBattingLeaders(eventId, eventIds, years, regionTeamIds, null, null, null, null, null, gm, 1, topN, spec.sortProp(), spec.sortOrder(), "avg".equals(spec.key()));
+            } else {
+                pr = this.getPitchingLeaders(eventId, eventIds, years, regionTeamIds, null, null, null, null, null, gm, 1, topN, spec.sortProp(), spec.sortOrder(), "era".equals(spec.key()));
+            }
             LinkedHashMap<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("key", spec.key());
             item.put("title", spec.title());

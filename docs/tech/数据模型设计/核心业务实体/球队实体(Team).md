@@ -105,6 +105,7 @@ Note over Stats,Svc : "统计数据由StatsService基于赛事结果计算<br/>�
   - 租户 tenantId：多租户隔离字段，由服务层在创建时注入。
   - 联赛 leagueId：**已废弃（Issue #318）**——字段保留仅防 ddl-auto 改列，业务读写停止（创建/更新入参忽略、落库 null）；球队通过赛事报名参与多个办赛方的比赛。
   - 城市 city、主场 stadium：可选的地理与场地信息。
+  - 省/市 adcode：provinceAdcode / cityAdcode（VARCHAR(12)，可空，Issue #751 P0）——关联 `sys_china_region.adcode` 的结构化地区字段；**球队为地区唯一真值，球员地区继承所属球队**。列表支持按七大区/省份过滤（Issue #751 P1），详见下文「地区字段与按区过滤」。
 - 联系信息
   - 联系人 contactPerson、电话 contactPhone、邮箱 contactEmail：可选。
 - 展示与认证
@@ -138,6 +139,8 @@ class Team {
 +String wordmark
 +String bgImage
 +String city
++String provinceAdcode
++String cityAdcode
 +String stadium
 +String description
 +String contactPhone
@@ -162,6 +165,18 @@ Team --|> BaseEntity : "继承"
   - 非超管/租管创建者（单建/批量建队/门户自助建队）自动落为该队 `bs_team_manager` active 行并失效其范围缓存；超管/租管不自动落职（由管理员指派负责人）。
 - 负责人唯一性
   - `ux_bs_team_manager_team_user_active`（`WHERE deleted_at IS NULL`）保证同队同人只有一条未软删记录；解除为软停用，解除后可再次指派同一用户。
+
+### 地区字段与按区过滤（Issue #751 P0/P1）
+- 字段
+  - province_adcode：VARCHAR(12)，可空，6 位省级国标 adcode（如 110000）；普通索引 `idx_bs_team_province_adcode`。
+  - city_adcode：VARCHAR(12)，可空，6~12 位市/区县国标 adcode（如 110100）；普通索引 `idx_bs_team_city_adcode`。
+  - 语义：**球队为地区唯一真值，球员地区继承所属球队**（球员表不重复存储地区字段）。
+- 写入
+  - 管理端经 `GET /region/china/children` 省/市级联录入，创建/更新请求体可直接携带；`@Valid` 会以 400 拒绝空串/空白串与非 6~12 位数字码（可选字段请省略或传 null）；服务层对内部调用仍做空白串→null 归一。
+  - 启动期 `TeamRegionBackfillRunner`（@Order 21）按既有 `city` 文本保守回填：仅当两列皆空时，先按市级区划精确/去行政后缀匹配，再按省级匹配；匹配不到留空归入「全区」，由管理端手动补录；区划表 `sys_china_region` 为空时跳过。
+- 读取（按区过滤）
+  - 省份归属按 adcode 前两位判定（七大区静态目录 `ChinaRegionGroups`，共 31 省）：NORTH 华北=11~15；NORTHEAST 东北=21~23；EAST 华东=31~37；CENTRAL 华中=41~43；SOUTH 华南=44~46；SOUTHWEST 西南=50~54；NORTHWEST 西北=61~65。港澳台（71/81/82）本期不纳入。
+  - `GET /team/list` 按 `substring(coalesce(provinceAdcode, cityAdcode), 1, 2)` 归属（与 `TeamRegionPredicate`、`TeamRepository.findIdsByRegion` 同一口径）：省份非空取其前两位，为空回退城市前两位；误填市码（如 `440300`）仍按前两位命中，不会从所有分区静默消失；两者皆空或不匹配的球队不归任何大区，只在全区（region 缺省/ALL）出现。
 
 ### 生命周期与状态
 - 创建：自动填充 createdAt、updatedAt 与 createdBy（由框架监听器处理）。
@@ -258,6 +273,7 @@ Team --> BaseEntity
 - 查询优化
   - 使用分页与排序参数减少单次返回数据量。
   - 利用 Repository 提供的按租户、ID 集合查询方法，避免全表扫描。
+  - 按大区/省份过滤（Issue #751 P1）：先经 `idx_bs_team_province_adcode` / `idx_bs_team_city_adcode` 取出区域球队 id 集合，再与既有分页查询按 id 集合收窄，避免逐行函数计算。
 - 数据归一化
   - 空白字符串归一化为 null，降低无效数据存储与比较开销。
 - 统计计算

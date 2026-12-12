@@ -32,16 +32,21 @@ import LiveGamePbpSplitter from '../../components/admin/LiveGamePbpSplitter.vue'
 import { PBP_NARROW_MAX, effectivePbpDock, isHorizontalDock, normalizePbpDock, persistPbpDock, readPbpDock } from '../../utils/liveGamePbpDock.js';
 import LiveGameEarnedRunDrawer from '../../components/admin/LiveGameEarnedRunDrawer.vue';
 import LiveGamePitchMenu from '../../components/admin/LiveGamePitchMenu.vue';
+import LiveGameTimer from '../../components/admin/LiveGameTimer.vue';
+import * as issue762TimerUtil from '../../utils/liveGameTimer';
 import { useModalClose as nd } from '../../composables/useModalClose';
 import { usePermission as ad } from '../../composables/usePermission';
 import { POSITION_LABELS as It } from '../../utils/playerOptions';
 import { parseStoredLiveRecord as Yo } from '../../utils/liveGameStorage';
 // #445 打序重建：解析不到的球员保留槽位（不丢位）＋按该队已完成打席数回溯当前打者指针（纯函数模块）
 import { resolveBattingSlots as boResolveSlots, teamPlateAppearances as boTeamPA, orderLengthOf as boOrderLength, deriveBatterIndex as boBatterIndex, starterIdsOfOrderedStarters as boStarterIds } from '../../utils/liveGameBattingOrder';
+import { createStrikeoutCreditGuard, applyStrikeoutCredit } from '../../utils/liveGameStrikeoutCredit';
+import { auditLiveBatterStats } from '../../utils/liveGameStatAudit';
 import { watchLocalKey as ws } from '../../utils/liveGameStorage';
 import { takeEntryBootstrap as ld } from '../../utils/liveGameStorage';
 import { pickPreferredLiveRecord as id } from '../../utils/liveGameStorage';
 import { liveStorageKey as Ko } from '../../utils/liveGameStorage';
+import { countHalfInningHits } from '../../utils/liveGameHalfInning';
 import { findForeignWatchRecord as zo } from '../../utils/liveGameStorage';
 import { POSITION_CODE_MAP as Ss } from '../../utils/starterFieldingValidation';
 import { validateRosterPositions as sd } from '../../utils/starterFieldingValidation';
@@ -379,7 +384,7 @@ function _i(u){
 function chainDisp(u,f){
   return u==="DP"||u==="TP"?LgChainDisplay(u,f):_i(f)
 }
-// #696：漏接三振“在一垒出局”的传球链（steps 存在即链式；WP/PB/E 仍为单点选择）
+// #696：漏接三振链式流程（steps 存在即链式）；WP/PB 直接记账，E 为“失误人→传球链”两阶段
 function isDk3ChainFlow(u){
   return!!u&&u.type==="DK3_FIELDER_PICK"&&Array.isArray(u.steps)
 }
@@ -799,114 +804,13 @@ function Wd(u,f,l){
   }
   return o
 }
-function Xd(u,f,allowForce=true){
-  return f===u?[{
-    id:"out_pk",en:"Picked Off",cn:"牵制出局"
+function Xd(u,f,allowForce=false){
+  // #761：拖拽出局统一 5 项；同垒非接杀走牵制传球链（out_pk），接杀回传踩垒沿用封杀链（out_force），前进/后退走触杀链（out_tag）
+  return [{
+    id:u!==f?"out_tag":allowForce?"out_force":"out_pk",en:"Picked Off",cn:"牵制/触杀出局"
   }
   ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,...(allowForce?[{
-    id:"out_force",en:"Force Out",cn:"封杀出局"
-  }]:[])
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:f<u?[{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===1&&f===2?[{
     id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===1&&f===3?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===1&&f===4?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===2&&f===3?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:u===2&&f===4?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
-  }
-  ]:[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
   }
   ,{
     id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
@@ -958,24 +862,6 @@ function Yd(u,f){
   }
   ,{
     id:"safe_other",en:"Other",cn:"其他"
-  }
-  ]:null
-}
-function Kd(u,f){
-  return u!==1||f<=u?null:f===2||f===3||f===4?[{
-    id:"out_steal_fail",en:"Steal Failed",cn:"盗垒失败"
-  }
-  ,{
-    id:"out_tag",en:"Tagged Out",cn:"触杀出局"
-  }
-  ,{
-    id:"out_oi",en:"Offensive Interference",cn:"进攻方妨碍"
-  }
-  ,{
-    id:"out_appeal",en:"Out on Appeal",cn:"申诉出局"
-  }
-  ,{
-    id:"out_other",en:"Other",cn:"其他"
   }
   ]:null
 }
@@ -1043,8 +929,10 @@ var Bu=Yc("liveGame",()=>{
     const players=[...Te.value,...Ie.value,...I.value,...le.value];
     applyAbsolutePitcherTotals(players,absolute);
   }
+  // #698：同一打席 K 只记一次的幂等守卫（K_CHOOSE/第三好球与 DK3 出局等路径共用）
+  const strikeoutCreditGuard = createStrikeoutCreditGuard();
   function Cn(){
-    sentHitSprayRids.clear(),O.inning=1,O.isTop=!0,O.outs=0,O.halfInningOuts=[],O.balls=0,O.strikes=0,O.runners={
+    strikeoutCreditGuard.clear(),sentHitSprayRids.clear(),O.inning=1,O.isTop=!0,O.outs=0,O.halfInningOuts=[],O.balls=0,O.strikes=0,O.runners={
       1:null,2:null,3:null
     }
     ,O.batterIndex={
@@ -1092,6 +980,7 @@ var Bu=Yc("liveGame",()=>{
   }
   function qn(G){
     const pe=G.game;    O.inning=pe.inning??O.inning,O.isTop=pe.isTop??O.isTop,O.outs=pe.outs??O.outs,O.balls=pe.balls??O.balls,O.strikes=pe.strikes??O.strikes,O.runners=pe.runners??O.runners,O.batterIndex=pe.batterIndex??O.batterIndex,O.flow=normalizeErrorFlow(pe.flow??null),O.isGameEnd=pe.isGameEnd??!1,O.hasPitchThisAB=pe.hasPitchThisAB??!1,O.needNextBatter=pe.needNextBatter??!1,O.mvp=pe.mvp??null,O.svp=pe.svp??null,O.runnerDragCiRunnerId=pe.runnerDragCiRunnerId??null,O.playErrorCredited=pe.playErrorCredited??!1,O.playWpCredited=pe.playWpCredited??!1,O.playPbCredited=pe.playPbCredited??!1,O.lastPitchWasBall=Object.prototype.hasOwnProperty.call(pe,"lastPitchWasBall")?!!pe.lastPitchWasBall:(pe.balls??0)>0;
+    strikeoutCreditGuard.clear();
     const tt=G.teams;
     tt&&(te.away.score=tt.away?.score??te.away.score,te.away.innings=tt.away?.innings??te.away.innings,te.home.score=tt.home?.score??te.home.score,te.home.innings=tt.home?.innings??te.home.innings),G.lineup&&(Te.value=structuredClone(G.lineup.homeLineup),Ie.value=structuredClone(G.lineup.awayLineup),I.value=structuredClone(G.lineup.homeBench),le.value=structuredClone(G.lineup.awayBench),fe.value=G.lineup.awayFieldingPitcherId??null,Ae.value=G.lineup.homeFieldingPitcherId??null,ie.value=G.lineup.awayFieldingPitcherRow?structuredClone(G.lineup.awayFieldingPitcherRow):null,ke.value=G.lineup.homeFieldingPitcherRow?structuredClone(G.lineup.homeFieldingPitcherRow):null,Me.value=G.lineup.awayLastDhAddedFromPoolId??null,ve.value=G.lineup.homeLastDhAddedFromPoolId??null,i.value=G.lineup.awayUnavailablePlayerIds??[],dt.value=G.lineup.homeUnavailablePlayerIds??[]),(()=>{
       const t=a=>{
@@ -1188,7 +1077,7 @@ var Bu=Yc("liveGame",()=>{
     return Jn=0,G
   }
   return{
-    eventId:u,eventName:f,gameId:l,gameStarted:o,gameMode:_,initialBalls:R,initialStrikes:S,resetCountForNewBatter:F,loading:N,saveLoading:K,cloudSnapshotReloadLoading:M,isFullscreen:Le,teams:he,homeRoster:Be,awayRoster:oe,venueOptions:q,setupForm:X,homeTeam:ye,awayTeam:ae,gameState:O,teamsData:te,inningRuns:De,scoreAwayTotal:xe,scoreHomeTotal:Xe,homeLineup:Te,awayLineup:Ie,homeBench:I,awayBench:le,awayFieldingPitcherId:fe,homeFieldingPitcherId:Ae,awayFieldingPitcherRow:ie,homeFieldingPitcherRow:ke,awayLastDhAddedFromPoolId:Me,homeLastDhAddedFromPoolId:ve,awayUnavailablePlayerIds:i,homeUnavailablePlayerIds:dt,awayLineupStarterIds:k,homeLineupStarterIds:zt,awaySlotSubHistory:$e,homeSlotSubHistory:Ne,offenseRoster:Ye,batterIndex:Sa,currentBatter:ka,currentPitcher:yi,eventLog:wn,atBatSummaries:ln,playEvents:pn,earnedRunReconstruction,erDrawerVisible,applyEarnedRunTotals,pendingAtBatResultCode:Xn,pendingAtBatResultText:Yn,activeAbContext:sn,flowNotice:Kn,flowNoticeType:Pa,flowNoticeMeta:KnMeta,flowNoticeDismissible:KnDismiss,inningEndConfirmPending:Sn,liveGameHistory:Ue,liveGameRedoStack:Ft,canUndo:we,canRedo:Z,QUICK_PITCH_FADE_MS:Es,quickPitchFadeKey:wi,runnerPathAnimActive:ht,runnerPathAnimKey:xt,hitSprayFlyAnimActive:At,hitSprayFlyAnimTargetX:Ee,hitSprayFlyAnimTargetY:zn,hitSprayFlyAnimDuration:kn,hitSprayFlyAnimCurrentX:Ns,hitSprayFlyAnimCurrentY:rl,hitSprayHeatmapDialogVisible:ol,hitSprayHeatmapRecords:ot,game:Pn,gamePlayerStats:ul,resetAllState:Cn,saveState:Bn,undo:pl,redo:Ba,buildHistoryEntry:Tt,applyHistoryEntry:qn,snapshotLineupForHistory:Ca,lineupStarterIdsRef:fl,slotSubHistoryRef:cl,snapshotTeamLineupStarters:Ot,snapshotLineupStartersForBothTeams:jn,ensureLineupStartersCaptured:Ia,recordSlotSubstitution:rn,resetLineupStarterTracking:ut,resetRosterState:Si,resetPlayRunCredits:un,recordPlayRun:$t,consumePlayRunCredits:ki,isGameEnd:on
+    eventId:u,eventName:f,gameId:l,gameStarted:o,gameMode:_,initialBalls:R,initialStrikes:S,resetCountForNewBatter:F,loading:N,saveLoading:K,cloudSnapshotReloadLoading:M,isFullscreen:Le,teams:he,homeRoster:Be,awayRoster:oe,venueOptions:q,setupForm:X,homeTeam:ye,awayTeam:ae,gameState:O,teamsData:te,inningRuns:De,scoreAwayTotal:xe,scoreHomeTotal:Xe,homeLineup:Te,awayLineup:Ie,homeBench:I,awayBench:le,awayFieldingPitcherId:fe,homeFieldingPitcherId:Ae,awayFieldingPitcherRow:ie,homeFieldingPitcherRow:ke,awayLastDhAddedFromPoolId:Me,homeLastDhAddedFromPoolId:ve,awayUnavailablePlayerIds:i,homeUnavailablePlayerIds:dt,awayLineupStarterIds:k,homeLineupStarterIds:zt,awaySlotSubHistory:$e,homeSlotSubHistory:Ne,offenseRoster:Ye,batterIndex:Sa,currentBatter:ka,currentPitcher:yi,eventLog:wn,atBatSummaries:ln,playEvents:pn,earnedRunReconstruction,erDrawerVisible,applyEarnedRunTotals,strikeoutCreditGuard,pendingAtBatResultCode:Xn,pendingAtBatResultText:Yn,activeAbContext:sn,flowNotice:Kn,flowNoticeType:Pa,flowNoticeMeta:KnMeta,flowNoticeDismissible:KnDismiss,inningEndConfirmPending:Sn,liveGameHistory:Ue,liveGameRedoStack:Ft,canUndo:we,canRedo:Z,QUICK_PITCH_FADE_MS:Es,quickPitchFadeKey:wi,runnerPathAnimActive:ht,runnerPathAnimKey:xt,hitSprayFlyAnimActive:At,hitSprayFlyAnimTargetX:Ee,hitSprayFlyAnimTargetY:zn,hitSprayFlyAnimDuration:kn,hitSprayFlyAnimCurrentX:Ns,hitSprayFlyAnimCurrentY:rl,hitSprayHeatmapDialogVisible:ol,hitSprayHeatmapRecords:ot,game:Pn,gamePlayerStats:ul,resetAllState:Cn,saveState:Bn,undo:pl,redo:Ba,buildHistoryEntry:Tt,applyHistoryEntry:qn,snapshotLineupForHistory:Ca,lineupStarterIdsRef:fl,slotSubHistoryRef:cl,snapshotTeamLineupStarters:Ot,snapshotLineupStartersForBothTeams:jn,ensureLineupStartersCaptured:Ia,recordSlotSubstitution:rn,resetLineupStarterTracking:ut,resetRosterState:Si,resetPlayRunCredits:un,recordPlayRun:$t,consumePlayRunCredits:ki,isGameEnd:on
   }
   
 }
@@ -2160,21 +2049,6 @@ var hm=["aria-label"],ym={
         class:"lgpfm__en"
       }
       ,"Batter Out at 1st")],-1))])])):M.value==="dropped_3rd_look"?(h(),C("div",Rm,[n("button",{
-        type:"button",class:"lgpfm__item",onClick:i[26]||(i[26]=k=>I("dk3:lk:wp"))
-      }
-      ,[v(B,{
-        variant:c(o)("dk3:lk:wp")
-      }
-      ,null,8,["variant"]),i[175]||(i[175]=n("span",{
-        class:"lgpfm__item-main"
-      }
-      ,[n("span",{
-        class:"lgpfm__cn"
-      }
-      ,"暴投上一垒"),n("span",{
-        class:"lgpfm__en"
-      }
-      ,"Safe on First (WP)")],-1))]),n("button",{
         type:"button",class:"lgpfm__item",onClick:i[27]||(i[27]=k=>I("dk3:lk:pb"))
       }
       ,[v(B,{
@@ -5021,7 +4895,10 @@ var sg={
       eventName:S,gameId:R,gameStarted:F,gameMode:N,initialBalls:K,initialStrikes:M,loading:Le,saveLoading:he,cloudSnapshotReloadLoading:Be,isFullscreen:oe,homeLineup:q,awayLineup:X,homeBench:ye,awayBench:ae,awayFieldingPitcherId:O,homeFieldingPitcherId:te,awayFieldingPitcherRow:De,homeFieldingPitcherRow:xe,awayLastDhAddedFromPoolId:Xe,homeLastDhAddedFromPoolId:Te,awayUnavailablePlayerIds:Ie,homeUnavailablePlayerIds:I,awayLineupStarterIds:le,homeLineupStarterIds:fe,awaySlotSubHistory:Ae,homeSlotSubHistory:ie,eventLog:ke,atBatSummaries:Me,pendingAtBatResultCode:ve,pendingAtBatResultText:i,activeAbContext:dt,flowNotice:k,flowNoticeType:zt,flowNoticeMeta:flowMeta,flowNoticeDismissible:flowDismiss,liveGameHistory:$e,liveGameRedoStack:Ne,runnerPathAnimActive:Ye,runnerPathAnimKey:Sa,hitSprayFlyAnimActive:ka,hitSprayFlyAnimTargetX:yi,hitSprayFlyAnimTargetY:wn,hitSprayFlyAnimDuration:ln,hitSprayFlyAnimCurrentX:Xn,hitSprayFlyAnimCurrentY:Yn,hitSprayHeatmapDialogVisible:sn,hitSprayHeatmapRecords:Kn,teams:Pa,homeRoster:Sn,awayRoster:Ue,venueOptions:Ft,game:Es,gamePlayerStats:wi,quickPitchFadeKey:ht
     }
     =Kc(f),xt=$(()=>f.homeTeam),At=$(()=>f.awayTeam);
+    // #698：三振幂等守卫由 store 持有（重置/快照恢复/撤销在 store 内清空），组件侧取同一实例
+    const strikeoutCreditGuard = f.strikeoutCreditGuard;
     const reviewDrawerVisible=x(!1),reviewDrawerSession=x(0);
+    const issue762Timer=x(issue762TimerUtil.createLiveTimerState());
     function openReviewDrawer(){
       reviewDrawerSession.value+=1,reviewDrawerVisible.value=!0
     }
@@ -5748,12 +5625,6 @@ var sg={
     ),ap=$(()=>{
       const e=ge.value;
       if(!e)return[];
-      const t=l.runnerDragCiRunnerId,a=e.runner.id??e.runner.name??null;
-      if(t!=null&&a===t&&e.fromBase===1&&e.toBase>1){
-        const s=Kd(e.fromBase,e.toBase);
-        if(s)return s
-      }
-      // 同垒封杀只用于接杀后回传踩垒；三振/牵制/盗垒/地滚等无此局面
       return Xd(e.fromBase,e.toBase,l.playOut?.firstKind==="batterCatch")
     }
     ),qe=x(!1),Cl=x(!1),at=x([]),St=x(0),Aa=x(null);
@@ -6013,15 +5884,7 @@ var sg={
         if(dpException){
           applyChainFieldingStats("FC",e.fielders),recordPlayOut(e.fielders,"batterContact"),m="FC",y=`${a.name}: 双杀机会传球失误，实际一出局，按野手选择记录（不计 E）`
         }else{
-          for(const pos of computeErrorChainAssists(e.fielders,chain)){
-            const fielder=resolveFieldingCreditTarget(pos,Vt(pos),s);
-            fielder?.stats?.fielding&&(fielder.stats.fielding.a=(fielder.stats.fielding.a??0)+1,accrueFieldingPlay(fielder.stats.fielding,pos,{a:1}))
-          }
-          const chainPutout=computeErrorChainPutout(e.fielders,chain);
-          if(chainPutout){
-            const fielder=resolveFieldingCreditTarget(chainPutout,Vt(chainPutout),s);
-            fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,chainPutout,{po:1}))
-          }
+          creditErrorChain(e.fielders,chain,s);
           m="E",y=g(sacType?`${a.name}: 失误 + 牺牲打 (Error + Sac)`:`${a.name}: ${chainText}${Un("E",e.fielders)||"失误 (E) 上垒"}`),y+=errorCreditNote(e.fielders)
         }
         D(y)
@@ -6396,10 +6259,11 @@ var sg={
         return
       }
       if(e.id==="out_pk"){
-        de(`拖拽-牵制出局[${s}>${r}]`),l.flow={
-          type:"PICKOFF_OUT",runner:a,runnerBase:s,selectRunner:!1
+        // #761：牵制出局不一定由投手发起，登记实际传球链（发起人→触杀者），PO/A 按链记账
+        de(`拖拽-牵制出局[${s}>${r}]`),clearChainVisual(),l.flow={
+          type:"RUNNER_OUT_TAG",runner:a,runnerBase:s,outAtBase:r,outType:"pickoff",steps:[]
         }
-        ,J("请点击接球触杀的守备员（牵制出局）");
+        ,J("牵制出局：请按传球顺序点选守备员（发起人→触杀者，可继续点选记录多传）");
         return
       }
       if(e.id==="out_oi"){
@@ -7171,12 +7035,12 @@ var sg={
     }
     )),Xr=$(()=>[...new Map([...X.value,...ae.value].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.batting.h??0),0)),Yr=$(()=>[...new Map([...q.value,...ye.value].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.batting.h??0),0)),Kr=$(()=>[...new Map([...X.value,...ae.value,...(De.value?[De.value]:[])].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.fielding.e??0),0)),zr=$(()=>[...new Map([...q.value,...ye.value,...(xe.value?[xe.value]:[])].map(p=>[p.id,p])).values()].reduce((e,t)=>e+(t.stats.fielding.e??0),0)),Ja=$(()=>{
       if(!lt.value)return null;
-      const e=l.inning-1;
+      const e=l.inning-1,half=l.isTop?"top":"bottom",hitsInHalf=countHalfInningHits(Me.value,l.inning,half);
       return l.isTop?{
-        teamName:At.value?.name??lgText("liveGame.team.away"),runsInHalf:o.away.innings[e]??0,h:Xr.value,oppE:zr.value
+        teamName:At.value?.name??lgText("liveGame.team.away"),runsInHalf:o.away.innings[e]??0,h:hitsInHalf,oppE:zr.value
       }
       :{
-        teamName:xt.value?.name??lgText("liveGame.team.home"),runsInHalf:o.home.innings[e]??0,h:Yr.value,oppE:Kr.value
+        teamName:xt.value?.name??lgText("liveGame.team.home"),runsInHalf:o.home.innings[e]??0,h:hitsInHalf,oppE:Kr.value
       }
       
     }
@@ -7269,16 +7133,22 @@ var sg={
       if(e.type==="PK")return e.selectRunner?`投手牵制：${t}`:e.pkFailOptionsShown?"牵制失败后局面：":"牵制成功还是失败？";
       if(e.type==="PK_PE")return"牵制暴传：选择失误者，再选择目标垒";
       if(e.type==="DK3_FIELDER_PICK"){
-        if(e.dk3Code?.endsWith(":e"))return"漏接三振：请点击失误责任守备员";
+        // #696：失误阶段先选失误责任守备员（可多选），选好再进传球链
+        if(e.dk3Phase==="error"){
+          const names=errorCreditNames(e.errorFielders??[]);
+          return names?`漏接三振：失误责任守备员 ${names}（各记 1E）— 可继续点选，或点「进入传球链」`:"漏接三振：请点选失误责任守备员（可多选），选好后点「进入传球链」"
+        }
         if(isDk3ChainFlow(e)){
           const dk3Steps=e.steps??[],dk3Len=dk3Steps.length,dk3Chain=chainDisp("DK3",dk3Steps).map(dk3Pos=>vi[dk3Pos]??dk3Pos).join("-");
           if(dk3Len>=hu)return`漏接三振：${dk3Chain}（已达上限 ${hu} 步）— 请点「完成记录」收尾`;
-          return dk3Len<=1?"漏接三振：捕手已接球 — 直接点「完成记录」记捕手触杀，或点选接球守备员形成传球链；开始下一动作也会自动收尾":`漏接三振：${dk3Chain}（已可完成）— 可继续点选后续传球，或点「完成记录」；开始下一动作也会自动收尾`
+          if(!dk3Len)return e.dk3Code?.endsWith(":e")?"漏接三振：请按传球顺序点选守备员（链尾为接球者；失误者不计助杀）":"漏接三振：请按传球顺序点选守备员（单点捕手/投手=触杀，连成链=传杀一垒出局）";
+          if(dk3Len===1)return`漏接三振：${dk3Chain}（已可完成，单人=触杀）— 可继续点选形成传杀链，或点「完成记录」`;
+          return`漏接三振：${dk3Chain}（已可完成）— 可继续点选后续传球，或点「完成记录」；开始下一动作也会自动收尾`
         }
         return"漏接三振：请选择完成处理的守备员"
       }
       if(e.type==="RUNNER_OUT_TAG"||e.type==="RUNNER_OUT_FORCE"){
-        const C2=_i(e.steps??[]),Y2=e.outType==="tag"?"触杀":"封杀";
+        const C2=_i(e.steps??[]),Y2=e.outType==="tag"?"触杀":e.outType==="pickoff"?"牵制":"封杀";
         if(e.stealFail){
           if(C2.length===0)return"盗垒失败：点击捕手（C）发起传球链";
           if(C2.length===1)return`盗垒失败：${nu(C2)} — 再点接球触杀者（记跑者 CS + 捕手 CCS）；或直接「完成记录」按捕手触杀记（跑者 CS、捕手 PO、不记 CCS）`;
@@ -7572,7 +7442,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       const E={
         id:w.id,inning:w.inning,half:w.half,sequence:nextPlaySequence(f.playEvents),batterPlayerId:w.batterPlayerId,pitcherPlayerId:w.pitcherPlayerId,resultCode:w.resultCode,resultText:w.resultText,outsBefore:w.outsBefore??l.outs,outsAfter:l.outs,basesBefore:m?.runnerIdsBefore??{1:null,2:null,3:null},basesAfter:{1:l.runners[1]?.id??null,2:l.runners[2]?.id??null,3:l.runners[3]?.id??null},scoringRunnerIds:scoringRunners.map((runner)=>runner.runnerId),scoringRunners,scoreDelta:{away:o.away.score-(m?.scoreAwayBefore??o.away.score),home:o.home.score-(m?.scoreHomeBefore??o.home.score)},rbi:w.rbi,recordedAt:w.recordedAt,options:pendingPlayOptions??w.options??null
       };
-      Me.value.push(w),f.playEvents.push(E),syncEarnedRunHalfInning(E,{halfComplete:l.outs>=3}),ve.value=null,i.value=null,pendingPlayOptions=null
+      issue762StartIfIdle(),Me.value.push(w),f.playEvents.push(E),syncEarnedRunHalfInning(E,{halfComplete:l.outs>=3}),ve.value=null,i.value=null,pendingPlayOptions=null
     }
     function syncEarnedRunHalfInning(event,options={}){
       // 该半局还没打完（未凑到第三出局）时只做现场预览：后端不删旧判定、不作废投手 R/ER 覆写、
@@ -7960,7 +7830,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         ensureFirstFieldPositions();
         ensureStartingPositions();
         const a={
-          v:1,savedAt:Date.now(),gameMode:N.value,...snapshotAtBatContext(),setupForm:{
+          v:1,savedAt:Date.now(),gameMode:N.value,...snapshotAtBatContext(),timer:issue762TimerUtil.serializeLiveTimer(issue762Timer.value),setupForm:{
             ..._
           }
           ,gameId:R.value,gameStarted:F.value,homeLineup:JSON.parse(JSON.stringify(q.value)),awayLineup:JSON.parse(JSON.stringify(X.value)),homeBench:JSON.parse(JSON.stringify(ye.value)),awayBench:JSON.parse(JSON.stringify(ae.value)),awayFieldingPitcherId:O.value,homeFieldingPitcherId:te.value,awayStarterFpId:awayStarterFpId.value,homeStarterFpId:homeStarterFpId.value,fieldingPositionsBaseline:fieldingPositionsTrusted,awayFieldingPitcherRow:De.value?JSON.parse(JSON.stringify(De.value)):null,homeFieldingPitcherRow:xe.value?JSON.parse(JSON.stringify(xe.value)):null,awayLastDhAddedFromPoolId:Xe.value,homeLastDhAddedFromPoolId:Te.value,awayUnavailablePlayerIds:[...Ie.value],homeUnavailablePlayerIds:[...I.value],awayLineupStarterIds:[...le.value],homeLineupStarterIds:[...fe.value],awaySlotSubHistory:Ae.value.map(s=>[...s]),homeSlotSubHistory:ie.value.map(s=>[...s]),teamsData:{
@@ -8011,8 +7881,26 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     // 直接把服务器给的原因抬到人前（#713）。
     // 提示按「这一次要播的话」去重，而不是按「本场是否已经失败过一次」：同一句不刷屏，
     // 内容换了（先抖动、后拒收）就必须看得见；成功后清脏标与已播记录，下次真故障能重新提示。
-    let snapshotSyncFailed=!1,snapshotSyncReason=null,snapshotNoticeShown=null;
+    let snapshotSyncFailed=!1,snapshotSyncReason=null,snapshotNoticeShown=null,lastBatterAuditSig="";
+    // #698：保存快照前审计「统计 PA/AB/SO 是否多于打席事件」，防幽灵值落库。
+    // 按 #733 口径不弹技术提示，仅 console 留痕（同一签名只打一次）。
+    function noticeBatterStatMismatch(snapshot){
+      try{
+        const issues=auditLiveBatterStats(snapshot);
+        if(!issues.length){
+          lastBatterAuditSig="";
+          return
+        }
+        const sig=JSON.stringify(issues);
+        if(sig===lastBatterAuditSig)return;
+        lastBatterAuditSig=sig;
+        console.warn("[LiveGame] batter stats vs atBatSummaries mismatch",issues)
+      }catch(error){
+        console.warn("[LiveGame] batter stat audit failed",error)
+      }
+    }
     async function pushLiveSnapshot(e){
+      noticeBatterStatMismatch(e);
       const body=JSON.stringify(e);
       // 原因说的是「这一发为什么没进去」：每次进来先清掉，免得拿上一拍的拒收话解释这一拍的故障
       snapshotSyncReason=null;
@@ -8073,7 +7961,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     }
     async function ZrLite(){
       // 离开时保存轻量现场快照（仅含最近20步撤销栈），最多等待10秒后放行
-      if(!R.value||!F.value)return;
+      if(!R.value||!F.value||finalReviewMode)return;
+      issue762PauseForExit();
       Tn(),to();
       const e=pa({
         includeUndoStacks:!1
@@ -8155,6 +8044,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     }
     async function Vl(e,t,stats){
       Ys();
+      strikeoutCreditGuard.clear();
       try{
         const a=e.setupForm;
         a&&(_.homeTeamId=a.homeTeamId,_.awayTeamId=a.awayTeamId,_.venue=a.venue??""),R.value=e.gameId??null,N.value=e.gameMode??"BASEBALL",F.value=!!e.gameStarted;
@@ -8227,7 +8117,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
         ke.value=vd(e.eventLog);
         const T=e.atBatSummaries;
-        Me.value=Array.isArray(T)?T:[],ve.value=null,i.value=null,typeof e.playEventsComplete==="boolean"&&(earnedRunPlayEventsTrusted=e.playEventsComplete),playerStatsIncludeFieldingAdjustments=e.playerStatsIncludeFieldingAdjustments===true,f.playEvents=Array.isArray(e.playEvents)?JSON.parse(JSON.stringify(e.playEvents)):[],restoreRunLedger(e.runLedger),await ao([...s,...g],[...r,...m],t?.homeList,t?.awayList);
+        Me.value=Array.isArray(T)?T:[],ve.value=null,i.value=null,typeof e.playEventsComplete==="boolean"&&(earnedRunPlayEventsTrusted=e.playEventsComplete),playerStatsIncludeFieldingAdjustments=e.playerStatsIncludeFieldingAdjustments===true,f.playEvents=Array.isArray(e.playEvents)?JSON.parse(JSON.stringify(e.playEvents)):[],issue762RestoreTimer(e),restoreRunLedger(e.runLedger),await ao([...s,...g],[...r,...m],t?.homeList,t?.awayList);
         const Y=e.playerStatsById,j=E=>{
           let U=0;
           const d=[q.value,X.value,ye.value,ae.value,...xe.value?[xe.value]:[],...De.value?[De.value]:[]];
@@ -8365,6 +8255,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     }
     function ns(e){
       // 撤销/重做/历史恢复的实际入口（页面级 as/Ff 调用）：允许本次快照把逐棒记录带回更短（含 0）的那一份。
+      strikeoutCreditGuard.clear();
       allowEvidenceShrink=true;
       Object.assign(l,e.game),l.flow=normalizeErrorFlow(l.flow),Array.isArray(l.halfInningOuts)||(l.halfInningOuts=[]),Object.prototype.hasOwnProperty.call(e.game,"runnerDragCiRunnerId")||(l.runnerDragCiRunnerId=null),Object.prototype.hasOwnProperty.call(e.game,"playErrorCredited")||(l.playErrorCredited=!1),Object.prototype.hasOwnProperty.call(e.game,"playWpCredited")||(l.playWpCredited=!1),Object.prototype.hasOwnProperty.call(e.game,"playPbCredited")||(l.playPbCredited=!1),Object.prototype.hasOwnProperty.call(e.game,"lastPitchWasBall")||(l.lastPitchWasBall=(e.game?.balls??0)>0),Object.prototype.hasOwnProperty.call(e.game,"playOut")||(l.playOut=null),Cf(e.lineup),Bf(e),o.home.roster=q.value,o.away.roster=X.value,o.home.bench=ye.value,o.away.bench=ae.value,(()=>{
         const t=a=>{
@@ -9030,6 +8921,18 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         p.stats.fielding.a=(p.stats.fielding.a??0)+r.a,accrueFieldingPlay(p.stats.fielding,r.pos,{po:r.po,a:r.a})
       }
     }
+    // 失误传球链（#695）：链上除链尾外记 A，失误责任者不计 A；链尾非失误者时记 PO
+    function creditErrorChain(errorFielders,chain,pitcher=Se.value){
+      for(const pos of computeErrorChainAssists(errorFielders,chain)){
+        const fielder=resolveFieldingCreditTarget(pos,Vt(pos),pitcher);
+        fielder?.stats?.fielding&&(fielder.stats.fielding.a=(fielder.stats.fielding.a??0)+1,accrueFieldingPlay(fielder.stats.fielding,pos,{a:1}))
+      }
+      const putout=computeErrorChainPutout(errorFielders,chain);
+      if(putout){
+        const fielder=resolveFieldingCreditTarget(putout,Vt(putout),pitcher);
+        fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,putout,{po:1}))
+      }
+    }
     function canSecondPlayOut(firstKind,kind){
       if(firstKind==="strikeout")return kind==="steal";
       if(firstKind==="batterCatch")return kind==="tag"||kind==="force";
@@ -9069,7 +8972,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       type==="DP"&&creditDoublePlayFielders(s.map(r=>r.pos))
     }
-    // #483：三振守备记账。caught=普通/擦棒被捕三振（捕手 PO）；dropped=漏接三振（C 自己触杀=捕手 PO，其他守备员=捕手 A + 该守备员 PO）。
+    // #483：三振守备记账（caught=普通/擦棒被捕三振捕手 PO）；dropped 分支保留给旧快照兼容，
+    // #696 后漏接三振「在一垒出局」改走实际传球链 Dn（末位 PO、前位 A），不再按捕手固定口径特判。
     function creditStrikeoutFielding(kind,fielderCode){
       const credit=strikeoutFieldingCredit(kind,fielderCode),catcher=resolveFieldingCreditTarget("C",Vt("C"),Se.value);
       if(credit.catcherPo&&catcher?.stats?.fielding)catcher.stats.fielding.po=(catcher.stats.fielding.po??0)+credit.catcherPo,accrueFieldingPlay(catcher.stats.fielding,"C",{po:credit.catcherPo});
@@ -9103,6 +9007,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         J("好球数已达上限(3)","warning");
         return
       }
+      issue762StartIfIdle();
       de(e==="B"?"坏球":e==="S"?"好球":e==="SM"?"挥空":e==="F"?"界外":"触身"),l.hasPitchThisAB=!0;
       const t=dn();
       Ea(),l.lastPitchWasBall=e==="B";
@@ -9155,7 +9060,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         J("请先完成当前打席（选择三振类型；若为三出局，请先确认半局结束/攻守交换）","warning");
         return
       }
-      de("故意四坏保送"),l.hasPitchThisAB=!0,l.playErrorCredited=!1,l.playWpCredited=!1,l.playPbCredited=!1,l.lastPitchWasBall=!1;
+      issue762StartIfIdle(),de("故意四坏保送"),l.hasPitchThisAB=!0,l.playErrorCredited=!1,l.playWpCredited=!1,l.playPbCredited=!1,l.lastPitchWasBall=!1;
       const e=be.value;
       if(!e)return;
       const t=Se.value,a=ei();
@@ -9163,11 +9068,25 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       let s=`${e.name}: 故意四坏保送 (IBB)`;
       D(s,a??void 0),a&&(s=`${s} · ${a}`),Je("IBB",s),Qe()
     }
+    // #698：同一打席 K 只记一次；K_CHOOSE/第三好球与漏接三振（DK3）出局等路径共用此入口。
+    // abSeq 取「已完成打席数」：全文件仅 Qr() 会 push atBatSummaries，同一打席内恒定，下一打席自然换 key。
+    function creditBatterStrikeout(player, looking, pitcher){
+      return applyStrikeoutCredit({
+        guard:strikeoutCreditGuard,
+        inning:l.inning,
+        isTop:l.isTop,
+        batterId:player?.id,
+        abSeq:Me.value.length,
+        player,
+        looking,
+        pitcher
+      })
+    }
     function vo(e){
       if(l.flow?.type!=="K_CHOOSE")return;
       de("三振"),l.flow=null,gt();
       const t=be.value,a=Se.value,s=e==="swing",r=s?"挥空三振 (K)":"目送三振 (ꓘ)";
-      l.outs++,Ipy(),t.stats.batting.so=(t.stats.batting.so??0)+1,t.stats.batting.ab=(t.stats.batting.ab??0)+1,e==="swing"?t.stats.batting.so_swing=(t.stats.batting.so_swing??0)+1:t.stats.batting.so_looking=(t.stats.batting.so_looking??0)+1,a?.stats?.pitching&&(a.stats.pitching.pitchSo=(a.stats.pitching.pitchSo??0)+1),creditStrikeoutFielding("caught"),recordPlayOut([],"strikeout");
+      l.outs++,Ipy(),creditBatterStrikeout(t,e!=="swing",a),creditStrikeoutFielding("caught"),recordPlayOut([],"strikeout");
       const p=Rt(`${t.name}: ${r}`);
       Je(s?"K_SWING":"K_LOOKING",p),l.balls=0,l.strikes=0,Qe()
     }
@@ -9175,7 +9094,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       if(l.flow?.type!=="K_CHOOSE")return;
       de("界外三振"),l.flow=null,gt();
       const e=be.value,t=Se.value;
-      l.outs++,Ipy(),e.stats.batting.so=(e.stats.batting.so??0)+1,e.stats.batting.ab=(e.stats.batting.ab??0)+1,e.stats.batting.so_swing=(e.stats.batting.so_swing??0)+1,t?.stats?.pitching&&(t.stats.pitching.pitchSo=(t.stats.pitching.pitchSo??0)+1),creditStrikeoutFielding("caught"),recordPlayOut([],"strikeout"),Je("K_SWING",Rt(`${e.name}: 界外三振 (K)`)),l.balls=0,l.strikes=0,Qe()
+      l.outs++,Ipy(),creditBatterStrikeout(e,false,t),creditStrikeoutFielding("caught"),recordPlayOut([],"strikeout"),Je("K_SWING",Rt(`${e.name}: 界外三振 (K)`)),l.balls=0,l.strikes=0,Qe()
     }
     function go(){
       const e=l.flow?.type==="K_CHOOSE";
@@ -9191,7 +9110,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       const t=be.value;
       if(!t)return;
       const a=Se.value;
-      e||(l.hasPitchThisAB=!0,Ea()),l.outs++,Ipy(),t.stats.batting.so=(t.stats.batting.so??0)+1,t.stats.batting.ab=(t.stats.batting.ab??0)+1,t.stats.batting.so_swing=(t.stats.batting.so_swing??0)+1,a?.stats?.pitching&&(a.stats.pitching.pitchSo=(a.stats.pitching.pitchSo??0)+1),creditStrikeoutFielding("caught"),recordPlayOut([],"strikeout"),Je("K_SWING",Rt(`${t.name}: 擦棒被捕 (K)`)),l.balls=0,l.strikes=0,Qe()
+      e||(l.hasPitchThisAB=!0,Ea()),l.outs++,Ipy(),creditBatterStrikeout(t,false,a),creditStrikeoutFielding("caught"),recordPlayOut([],"strikeout"),Je("K_SWING",Rt(`${t.name}: 擦棒被捕 (K)`)),l.balls=0,l.strikes=0,Qe()
     }
     function Mf(){
       l.flow?.type==="K_CHOOSE"&&(wt(),Ha.value=["root","dropped_3rd"],aa.value=!0)
@@ -9405,10 +9324,10 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       
     }
-    function ii(e,t,a){
+    function ii(e,t){
       const s=be.value,r=Se.value;
       if(!s)return;
-      if(ue(s),ue(r??void 0),s.stats.batting.so=(s.stats.batting.so??0)+1,s.stats.batting.ab=(s.stats.batting.ab??0)+1,t?s.stats.batting.so_looking=(s.stats.batting.so_looking??0)+1:s.stats.batting.so_swing=(s.stats.batting.so_swing??0)+1,r?.stats?.pitching&&(r.stats.pitching.pitchSo=(r.stats.pitching.pitchSo??0)+1),e){
+      if(ue(s),ue(r??void 0),creditBatterStrikeout(s,!!t,r),e){
         l.playPbCredited=!1,l.playWpCredited=!0,r?.stats?.pitching&&(r.stats.pitching.wp=(r.stats.pitching.wp??0)+1);
         const w=ca();
         D(LgPitch({who:r?.name??"投手",kind:"wild_pitch"}),w??void 0)
@@ -9424,10 +9343,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       );
       applyForcePlanMoves(plan,{runCause:origin,origin,reasonCn,batter:s,pitcher:r});
-      const g=t?"判进":"挥空",m=e?"暴投":"捕逸",y=a?It[a]??a:"",b=`${s.name}: 漏接三振（${g}）：因${m}安全上一垒 (K+${e?"WP":"PB"})${y?`；守备处理 ${
-        y
-      }
-      `:""}`,finish=()=>{
+      const g=t?"判进":"挥空",m=e?"暴投":"捕逸",b=`${s.name}: 漏接三振（${g}）：因${m}安全上一垒 (K+${e?"WP":"PB"})`,finish=()=>{
         l.balls=0,l.strikes=0,D(b),Je(e?"DK3_REACH_WP":"DK3_REACH_PB",b),Qe()
       };
       if(startForceQueue(plan,outcomes=>{
@@ -9439,28 +9355,37 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       ))return;
       fn.value||Ge(forcePlanAnimation(plan)),finish()
     }
-    // #696：漏接三振出局按传球链记账——直接完成=捕手触杀 PO；C→1B=捕手 A + 一垒 PO。
+    // #696：漏接三振出局按实际传球链记账——单点=该守备员触杀（PO），多人链末位 PO、前位 A
     function So(e,t){
       const a=be.value,s=Se.value;
       if(!a)return;
-      const chain=_i(Array.isArray(t)&&t.length?t:["C"]);
-      ue(a),ue(s??void 0),Bt(Gt(a,"漏接三振出局")),a.stats.batting.so=(a.stats.batting.so??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,e?a.stats.batting.so_looking=(a.stats.batting.so_looking??0)+1:a.stats.batting.so_swing=(a.stats.batting.so_swing??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSo=(s.stats.pitching.pitchSo??0)+1);
-      // ≤2 步沿用 #483 单点规则（C=捕手PO；C→X=捕手A+X PO）；更长链用单出局链补中间助杀
-      chain.length<=2?creditStrikeoutFielding("dropped",chain[chain.length-1]):Dn(chain),recordPlayOut([],"strikeout");
-      const p=e?"判进":"挥空",g=Un2("DK3",chain),m=`${a.name}: 漏接三振（${p}）：${g||"捕手触杀出局"} (K)`;
+      const chain=_i(Array.isArray(t)?t:[]);
+      ue(a),ue(s??void 0),Bt(Gt(a,"漏接三振出局")),creditBatterStrikeout(a,!!e,s);
+      Dn(chain),recordPlayOut([],"strikeout");
+      const p=e?"判进":"挥空",g=Un2("DK3",chain),m=`${a.name}: 漏接三振（${p}）：${g||"触杀出局"} (K)`;
       D(m),Je("DK3_OUT_1ST",m),l.balls=0,l.strikes=0,Qe()
     }
-    function dk3ReachOnError(e,t){
+    // #696：漏接三振失误上一垒——先选失误责任守备员（可多选），再按传球链记录；沿用 #695 失误链 A/PO 口径
+    function dk3ReachOnError(e,errorFielders,chain=[]){
       const a=be.value,s=Se.value;
       if(!a)return;
+      const errors=(Array.isArray(errorFielders)?errorFielders:[errorFielders]).map(pos=>String(pos??"").trim().toUpperCase()).filter(Boolean);
+      if(!errors.length){
+        J("请先点选失误责任守备员","warning");
+        return
+      }
+      const seq=_i(Array.isArray(chain)?chain:[]);
       ue(a),ue(s??void 0);
       beginPlayLedger();
-      const plan=resolveBatterForceAdvance({batterBase:1,runners:l.runners,batter:a}),g=e?"判进":"挥空",y=`${a.name}: 漏接三振（${g}）：因守备失误安全上一垒 (K+E)${errorCreditNote([t])}`;
+      const plan=resolveBatterForceAdvance({batterBase:1,runners:l.runners,batter:a}),g=e?"判进":"挥空",chainNote=seq.length>1?`；传球链 ${nu(seq)}`:"",y=`${a.name}: 漏接三振（${g}）：因守备失误安全上一垒 (K+E)${chainNote}${errorCreditNote(errors)}`;
       const applyPlay=(outcomes,wouldScoreWithoutError=null)=>{
         applyForcedHomeOutcomes(plan,outcomes,{
           runCause:"ERROR",origin:"ERROR",reasonCn:"失误推进",batter:a,pitcher:s,wouldScoreWithoutError
         }
-        ),applyForcePlanMoves(plan,{runCause:"ERROR",origin:"ERROR",reasonCn:"失误推进",batter:a,pitcher:s}),a.stats.batting.so=(a.stats.batting.so??0)+1,a.stats.batting.ab=(a.stats.batting.ab??0)+1,e?a.stats.batting.so_looking=(a.stats.batting.so_looking??0)+1:a.stats.batting.so_swing=(a.stats.batting.so_swing??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSo=(s.stats.pitching.pitchSo??0)+1),creditFieldingError(Vt(t)),l.balls=0,l.strikes=0,D(y),Je("DK3_REACH_E",y),Qe()
+        ),applyForcePlanMoves(plan,{runCause:"ERROR",origin:"ERROR",reasonCn:"失误推进",batter:a,pitcher:s}),creditBatterStrikeout(a,!!e,s);
+        for(const pos of errors)creditFieldingError(Vt(pos));
+        creditErrorChain(errors,seq,s);
+        l.balls=0,l.strikes=0,D(y),Je("DK3_REACH_E",y),Qe()
       };
       if(startForceQueue(plan,async outcomes=>{
         const decision=await decideForcedErrorRbi(plan,outcomes);
@@ -9470,39 +9395,52 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       ))return;
       fn.value||Ge(forcePlanAnimation(plan)),applyPlay([])
     }
-    function jf(e){
-      if(_o()){
-        if(l.strikes<2&&l.flow?.type!=="K_CHOOSE"){
-          J("漏接三振应在至少两好球后记录","warning");
-          return
-        }
-        if(!["dk3:sw:wp","dk3:sw:pb","dk3:sw:e","dk3:sw:o1","dk3:lk:wp","dk3:lk:pb","dk3:lk:e","dk3:lk:o1"].includes(e)){
-          D(LgSys({kind:"dk3_guard",code:e}));
-          return
-        }
-        const chain=e.endsWith(":o1"),flow={
-          type:"DK3_FIELDER_PICK",dk3Code:e,selectRunner:!1
-        };
-        chain&&(flow.steps=["C"],flow.required=1),l.flow=flow;
-        const catcherReadyHint="漏接三振：捕手已接球 — 直接点「完成记录」记捕手触杀，或点选接球守备员形成传球链；开始下一动作也会自动收尾",fielderHint=e.endsWith(":e")?"漏接三振：请点击失误责任守备员":"漏接三振：请点击完成处理的守备员";
-        J(chain?catcherReadyHint:fielderHint,"info");
-        chain&&syncChainVisualFromFlow()
+    // #696：失误责任守备员选好后进入传球链
+    function dk3ErrorToChain(){
+      const f=l.flow;
+      if(!f||!f.dk3Code?.endsWith(":e")||f.dk3Phase!=="error")return;
+      if(!(f.errorFielders?.length??0)){
+        J("请先点选失误责任守备员","warning");
+        return
       }
-      
+      f.dk3Phase="chain",syncChainVisualFromFlow(),pt(),J("漏接三振：请按传球顺序点选守备员（链尾为接球者），完成后点「完成记录」","info")
+    }
+    function jf(e){
+      if(!_o())return;
+      if(l.strikes<2&&l.flow?.type!=="K_CHOOSE"){
+        J("漏接三振应在至少两好球后记录","warning");
+        return
+      }
+      // #696：目送三振不再提供暴投上一垒（判进好球与暴投冲突）
+      if(!["dk3:sw:wp","dk3:sw:pb","dk3:sw:e","dk3:sw:o1","dk3:lk:pb","dk3:lk:e","dk3:lk:o1"].includes(e)){
+        D(LgSys({kind:"dk3_guard",code:e}));
+        return
+      }
+      const looking=e.includes(":lk:");
+      // 暴投/捕逸上一垒：直接给投手/捕手记账，不再要求选择处理人
+      if(e.endsWith(":wp")||e.endsWith(":pb")){
+        de(`漏接三振:${e}`),qf(),l.flow=null,ii(e.endsWith(":wp"),looking);
+        return
+      }
+      // 失误上一垒：先选失误责任守备员（可多选）再进传球链；在一垒出局：直接进空传球链
+      const err=e.endsWith(":e"),flow={
+        type:"DK3_FIELDER_PICK",dk3Code:e,selectRunner:!1,steps:[],required:1
+      };
+      err&&(flow.dk3Phase="error",flow.errorFielders=[]),l.flow=flow;
+      J(err?"漏接三振：请点选失误责任守备员（可多选），选好后点「进入传球链」":"漏接三振：请按传球顺序点选守备员（单点捕手/投手=触杀，连成链=传杀一垒出局）","info");
+      err||syncChainVisualFromFlow()
     }
     function Jf(e){
       const t=l.flow,a=t?.type==="DK3_FIELDER_PICK"?t.dk3Code:void 0;
       if(isDk3ChainFlow(t))return;
       if(a)switch(de(`漏接三振:${a}`),qf(),l.flow=null,a){
-        case"dk3:sw:wp":ii(!0,!1,e);
+        case"dk3:sw:wp":ii(!0,!1);
         break;
-        case"dk3:sw:pb":ii(!1,!1,e);
+        case"dk3:sw:pb":ii(!1,!1);
         break;
         case"dk3:sw:e":dk3ReachOnError(!1,e);
         break;
-        case"dk3:lk:wp":ii(!0,!0,e);
-        break;
-        case"dk3:lk:pb":ii(!1,!0,e);
+        case"dk3:lk:pb":ii(!1,!0);
         break;
         case"dk3:lk:e":dk3ReachOnError(!0,e);
         break;
@@ -9900,13 +9838,20 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         return settleRunnerOut(e),!0
       }
       if(isDk3ChainFlow(e)){
+        if(e.dk3Phase==="error")return!1;
         if(!LgChainReady(e.type,e.steps??[],e.required??us(e.type)))return!1;
         if(!be.value){
           J("缺少击球员，无法完成漏接三振记录","warning");
           return!1
         }
-        const a=_i(e.steps??[]);
-        de(`漏接三振:${e.dk3Code}`),qf(),l.flow=null,So(e.dk3Code?.includes(":lk:"),a),finishChainVisual(a[a.length-1]??"C");
+        if(e.dk3Code?.endsWith(":e")&&!(e.errorFielders?.length??0)){
+          J("请先点选失误责任守备员","warning");
+          return!1
+        }
+        const a=_i(e.steps??[]),looking=e.dk3Code?.includes(":lk:");
+        de(`漏接三振:${e.dk3Code}`),qf(),l.flow=null;
+        e.dk3Code?.endsWith(":e")?dk3ReachOnError(looking,e.errorFielders??[],a):So(looking,a);
+        finishChainVisual(a[a.length-1]??"C");
         return!0
       }
       if(!CHAIN_TYPES.has(e.type))return!1;
@@ -10386,8 +10331,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       setTimeout(()=>gt(),0)
     }
     function settleRunnerOut(e){
-      const a=e.runner,s=e.runnerBase,r=e.outAtBase??s,p=e.outType,g=a.id??a.name??"?",y=p==="tag"?"触杀":"封杀",C1=_i(e.steps??[]),m=Vt(C1[C1.length-1]),isCs=!!e.stealFail&&C1[0]==="C"&&C1.length>=1,catcherCsCredit=isCs&&C1.length>=2&&C1[C1.length-1]!=="C",reasonCn=isCs?"盗垒死 (CS)":`${y}出局`;
-      l.flow=null,de(isCs?"盗垒死 (CS)":y+"出局"),beginPlayLedger(),pt(),l.runners[s]=null,yl(g,s,r),l.halfInningOuts.push(Gt(a,isCs?"盗垒死":y+"出局").trim()),l.outs++,Ipy(),Dn(C1),isCs&&(a.stats.batting.cs=(a.stats.batting.cs??0)+1),catcherCsCredit&&paceCatcherStat("catcherCs"),recordPlayOut(C1,e.stealFail?"steal":(p??"tag"));
+      const a=e.runner,s=e.runnerBase,r=e.outAtBase??s,p=e.outType,g=a.id??a.name??"?",y=p==="tag"?"触杀":p==="pickoff"?"牵制":"封杀",C1=_i(e.steps??[]),m=Vt(C1[C1.length-1]),isCs=!!e.stealFail&&C1[0]==="C"&&C1.length>=1,catcherCsCredit=isCs&&C1.length>=2&&C1[C1.length-1]!=="C",reasonCn=isCs?"盗垒死 (CS)":`${y}出局`;
+      l.flow=null,de(isCs?"盗垒死 (CS)":y+"出局"),beginPlayLedger(),pt(),l.runners[s]=null,yl(g,s,r),l.halfInningOuts.push(Gt(a,isCs?"盗垒死":y+"出局").trim()),l.outs++,Ipy(),Dn(C1),isCs&&(a.stats.batting.cs=(a.stats.batting.cs??0)+1),catcherCsCredit&&paceCatcherStat("catcherCs"),p==="pickoff"&&C1[0]==="P"&&creditPickoffAttempt(),recordPlayOut(C1,e.stealFail?"steal":(p??"tag"));
       // 本垒出局（同一 play、尚未投球、非盗垒/牵制）时按 9.08(c)/(d) 回撤上一打席的牺牲打
       r===4&&!isCs&&!e.stealFail&&revokeSacrificeOnRunnerOutAtHome(a);
       const b=C1.length>1?LgOut({reasonCn,runner:a,from:s,to:r,chain:LgNum(C1),outsCum:1,total:l.outs}):LgOut({reasonCn,runner:a,from:s,to:r,fielderCode:C1[0],fielder:m,outsCum:1,total:l.outs});
@@ -10589,6 +10534,16 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       }
       if(a?.type==="DK3_FIELDER_PICK"){
         if(isDk3ChainFlow(a)){
+          // #696：失误阶段先维护失误责任守备员列表（可多选，再点取消），进入传球链后再记录传球
+          if(a.dk3Phase==="error"){
+            const list=Array.isArray(a.errorFielders)?a.errorFielders:[];
+            if(!list.includes(e)&&list.length>=hu){
+              J(`单次最多记录 ${hu} 名失误责任者`,"warning");
+              return
+            }
+            a.errorFielders=selectErrorFielder(a.errorFielders,e,!0),pt();
+            return
+          }
           if(a.steps.length>=hu){
             J(`单次最多记录 ${hu} 步传球，请「完成记录」收尾`,"warning");
             return
@@ -12124,7 +12079,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         const b=ei();
         ss(),r.stats.batting.hbp=(r.stats.batting.hbp??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchBbHp=(p.stats.pitching.pitchBbHp??0)+1,p.stats.pitching.pitchHbp=(p.stats.pitching.pitchHbp??0)+1),g="HBP",m=isEnglishUi.value?`${r.name}: Hit by pitch (HBP)`:`${r.name}: 死球 (HBP)`,D(m,b??void 0),b&&(m=`${m} · ${b}`)
       }
-      else if(e==="K")l.outs++,Ipy(),r.stats.batting.so=(r.stats.batting.so??0)+1,r.stats.batting.ab=(r.stats.batting.ab??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSo=(p.stats.pitching.pitchSo??0)+1),recordPlayOut([],"strikeout"),g="K",m=`${r.name}: 三振`,m=Rt(m);
+      else if(e==="K")l.outs++,Ipy(),creditBatterStrikeout(r,null,p),recordPlayOut([],"strikeout"),g="K",m=`${r.name}: 三振`,m=Rt(m);
       // 地滚球出局：只推进被迫进垒链；飞球/平飞/接杀不推进
       else if(e==="G"||e==="F"||e==="L"||e==="TAG"){
         l.outs++,Ipy(),r.stats.batting.ab=(r.stats.batting.ab??0)+1,paceGoFo(e,p),Dn(t);
@@ -12156,16 +12111,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         applyForcePlanMoves(plan,{runCause:"ERROR",reasonCn:"失误推进",batter:r,pitcher:p}),fn.value||Ge(forcePlanAnimation(plan));
         sacType?sacType==="SF"?(r.stats.batting.sf=(r.stats.batting.sf??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSf=(p.stats.pitching.pitchSf??0)+1)):(r.stats.batting.sh=(r.stats.batting.sh??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSh=(p.stats.pitching.pitchSh??0)+1)):r.stats.batting.ab=(r.stats.batting.ab??0)+1;
         for(const b of t)creditFieldingError(Vt(b));
-        // 失误传球链（#695）：链上除最后一人外记 A，失误责任者不计 A；链尾不是失误者时记 PO
-        for(const pos of computeErrorChainAssists(t,chain)){
-          const fielder=resolveFieldingCreditTarget(pos,Vt(pos),Se.value);
-          fielder?.stats?.fielding&&(fielder.stats.fielding.a=(fielder.stats.fielding.a??0)+1,accrueFieldingPlay(fielder.stats.fielding,pos,{a:1}))
-        }
-        const chainPutout=computeErrorChainPutout(t,chain);
-        if(chainPutout){
-          const fielder=resolveFieldingCreditTarget(chainPutout,Vt(chainPutout),Se.value);
-          fielder?.stats?.fielding&&(fielder.stats.fielding.po=(fielder.stats.fielding.po??0)+1,accrueFieldingPlay(fielder.stats.fielding,chainPutout,{po:1}))
-        }
+        creditErrorChain(t,chain);
         const chainText=chain.length>1?`${nu(chain)} `:"";
         g="E",m=sacType?y(`${r.name}: 失误 + 牺牲打 (Error + Sac)`):`${r.name}: ${chainText}${Un("E",t)||"失误 (E) 上垒"}`,m+=errorCreditNote(t),D(m),s("E",0)
       }
@@ -12570,12 +12516,12 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       await LgConfirm(lgText("liveGame.endGame.confirmMessage"),lgText("liveGame.endGame.confirmTitle"),{
         confirmButtonText:lgText("liveGame.endGame.confirmOk"),cancelButtonText:lgText("liveGame.common.cancel"),type:"warning",draggable:!0
       }
-      ),l.isGameEnd=!0,D(LgSys({kind:"game_end"}));
+      ),l.isGameEnd=!0,issue762PauseForExit(),D(LgSys({kind:"game_end"}));
       try{
         await hs({
           throwOnError:!0
         }
-        ),_l()
+        ),issue762TimerUtil.clearLiveTimerBackup(localStorage,issue762TimerKey.value),_l()
       }
       catch{
         l.isGameEnd=!1
@@ -12599,10 +12545,11 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       )
     }
     async function Do(e,t,a,s,r,p){
+      strikeoutCreditGuard.clear();
       fieldingPositionsTrusted=!hasHistoricalFieldingStats(r?.list);
       // /stats 行带 fieldingAdjustmentA 时才说明统计已含补记；否则 Do 重建的仍是基础统计。
       playerStatsIncludeFieldingAdjustments=(r?.list??[]).some(row=>Number(row.fieldingAdjustmentA)>0);
-      f.playEvents=[],clearRunLedger();
+      f.playEvents=[],clearRunLedger(),issue762RestoreTimer(null);
       const g=r.list??[],m=new Map(g.map(P=>[`${P.teamId}_${P.playerId}`,P])),b=(P,A,T,Y)=>{
         const j=P.positions?.[0],V=(T?.position!=null&&String(T.position).trim()!==""?String(T.position).trim():void 0)??j??"",E=(P.name??P.shortName??"")||"队员",U=(P.number??T?.number??"")||"-";
         return T?{
@@ -12853,7 +12800,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         substitutionMode.value&&cancelSubstitutionMode(),await ZrLite(),_l()
       }
       ,onSaveAndLeave:async()=>{
-        substitutionMode.value&&cancelSubstitutionMode(),await hs({
+        substitutionMode.value&&cancelSubstitutionMode(),issue762PauseForExit(),await hs({
           throwOnError:!0
         }
         ),_l()
@@ -12989,6 +12936,58 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     function oi(e){
       return e.map(t=>`${t.id??"x"}:${t.position??"-"}`).join("|")
     }
+    const issue762TimerKey=$(()=>`${Ko(Re.value,R.value)}-timer`);
+    const issue762TimerButtonKey=$(()=>issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_IDLE?"liveGame.timer.start":issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_RUNNING?"liveGame.timer.pause":"liveGame.timer.resume");
+    const issue762TimerButtonText=$(()=>lgText(issue762TimerButtonKey.value));
+    const issue762TimerLabel=$(()=>lgText("liveGame.timer.label"));
+    function issue762CanPersist(){
+      return !!(R.value&&F.value&&!finalReviewMode);
+    }
+    function issue762SetTimer(next){
+      issue762Timer.value=next;
+      issue762TimerUtil.writeLiveTimerBackup(localStorage,issue762TimerKey.value,next);
+    }
+    function issue762Toggle(){
+      issue762SetTimer(issue762TimerUtil.toggleLiveTimer(issue762Timer.value,Date.now()));
+      if(issue762CanPersist())void Pf();
+    }
+    function issue762StartIfIdle(){
+      if(issue762Timer.value.status!==issue762TimerUtil.LIVE_TIMER_IDLE)return;
+      issue762SetTimer(issue762TimerUtil.startLiveTimer(issue762Timer.value,Date.now()));
+    }
+    function issue762PauseForExit(){
+      const next=issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_RUNNING?issue762TimerUtil.pauseLiveTimer(issue762Timer.value,Date.now()):issue762Timer.value;
+      issue762SetTimer(next);
+    }
+    function issue762OnPageHide(){
+      issue762PauseForExit();
+      if(!issue762ExitPersisted&&issue762CanPersist()){
+        issue762ExitPersisted=!0;
+        void ZrLite();
+      }
+    }
+    function issue762RestoreTimer(snapshot){
+      issue762Timer.value=issue762TimerUtil.restoreLiveTimer(snapshot?.timer);
+      const savedAt=Number(snapshot?.savedAt)||0;
+      const backup=issue762TimerUtil.readLiveTimerBackup(localStorage,issue762TimerKey.value);
+      if(backup&&backup.savedAt>savedAt)issue762Timer.value=backup.timer;
+      // 赛后复核只读：若快照仍是 running，内存中冻结展示，不写快照
+      if(finalReviewMode&&issue762Timer.value.status===issue762TimerUtil.LIVE_TIMER_RUNNING){
+        issue762Timer.value=issue762TimerUtil.pauseLiveTimer(issue762Timer.value,Date.now());
+      }
+      issue762ExitPersisted=!1;
+    }
+    let issue762ExitPersisted=!1;
+    As(()=>{
+      window.addEventListener("pagehide",issue762OnPageHide);
+      window.addEventListener("beforeunload",issue762OnPageHide);
+    }
+    );
+    wu(()=>{
+      window.removeEventListener("pagehide",issue762OnPageHide);
+      window.removeEventListener("beforeunload",issue762OnPageHide);
+    }
+    );
     return Ce(()=>[F.value?1:0,R.value??0,l.inning,l.isTop?1:0,l.outs,l.balls,l.strikes,l.runners[1]?.id??0,l.runners[2]?.id??0,l.runners[3]?.id??0,l.batterIndex.away,l.batterIndex.home,o.away.score,o.home.score,o.away.innings.join(","),o.home.innings.join(","),O.value??0,te.value??0,ke.value.length,oi(X.value),oi(q.value),oi(ae.value),oi(ye.value),Me.value.length].join("|"),()=>{
       nt()||Ti||Xu()
     }
@@ -13132,7 +13131,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           }
           )])]),_:1
         }
-        )):W("",!0),c(F)?(h(),Oe(s,{
+        )):W("",!0),c(F)?(h(),Oe(LiveGameTimer,{
+          key:"live-timer",state:issue762Timer.value,label:issue762TimerLabel.value,buttonText:c(issue762TimerButtonText),buttonAria:c(issue762TimerButtonText),disabled:finalReviewMode,onToggle:issue762Toggle
+        },null,16)):W("",!0),c(F)?(h(),Oe(s,{
           key:1,link:"",type:"primary",onClick:Ho
         }
         ,{
@@ -13321,6 +13322,12 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
         ,{
           default:L(()=>[Q(lgText("liveGame.flow.editOuts"))]),_:1
+        }
+        )):W("",!0),c(l).flow?.type==="DK3_FIELDER_PICK"&&c(l).flow.dk3Phase==="error"&&(c(l).flow.errorFielders?.length??0)>0?(h(),Oe(s,{
+          key:"dk3-error-next",size:"small",type:"primary",onClick:dk3ErrorToChain
+        }
+        ,{
+          default:L(()=>[Q("进入传球链")]),_:1
         }
         )):W("",!0),LgChainReady(c(l).flow.type,c(l).flow.steps??[],c(l).flow.required??us(c(l).flow.type))?(h(),Oe(s,{
           key:0,size:"small",type:"primary",onClick:completeChainFlow

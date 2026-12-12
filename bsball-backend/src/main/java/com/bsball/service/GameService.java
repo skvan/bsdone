@@ -36,6 +36,7 @@ import com.bsball.model.entity.Game;
 import com.bsball.model.entity.GamePlayerStat;
 import com.bsball.model.entity.GameSubstitutionEvent;
 import com.bsball.model.entity.Stadium;
+import com.bsball.model.entity.Team;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GamePlayerStatRepository;
 import com.bsball.repository.GameRepository;
@@ -47,14 +48,20 @@ import com.bsball.repository.StadiumRepository;
 import com.bsball.stats.earnedrun.EarnedRunPlay;
 import com.bsball.stats.earnedrun.EarnedRunReconstructionResult;
 import com.bsball.service.query.ScopeQuerySupport;
+import com.bsball.service.query.TeamRegionPredicate;
+import com.bsball.utils.ChinaRegionGroups;
 import com.bsball.utils.GamePlayerStatZeros;
 import com.bsball.utils.GameStatDeleteDiagnostics;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -118,8 +125,29 @@ public class GameService {
     private final GameSnapshotRepository gameSnapshotRepository;
     private final EventRegistrationService eventRegistrationService;
 
+    /**
+     * @deprecated 不带区划过滤的旧重载，仅为兼容存量调用方而保留；
+     *             请改用 {@link #list(Integer, Integer, String, String, Long, List, List, Long, String, String)} 并显式传
+     *             {@code region}/{@code provinceAdcode}（缺省即全区，行为与本方法一致）。
+     */
+    @Deprecated
     public PageResult<Game> list(Integer page, Integer pageSize, String sortProp, String sortOrder, Long eventId, List<Long> eventIds, List<Integer> years, Long teamId) {
-        boolean hasFilter;
+        return this.list(page, pageSize, sortProp, sortOrder, eventId, eventIds, years, teamId, null, null);
+    }
+
+    /**
+     * Issue #751 P1：比赛列表按大区/省份过滤。
+     *
+     * <p>{@code region} 缺省/空串/{@code ALL} 时与改动前行为完全一致；主队或客队属于该区即命中
+     * （与 {@code teamId} 的 or 逻辑同口径），同一场不会重复。{@code provinceAdcode} 与 {@code region}
+     * 同时给出时取交集。</p>
+     *
+     * @param region         大区 code，如 {@code NORTH}；缺省/空/ALL 表示不过滤
+     * @param provinceAdcode 6 位省份 adcode；缺省表示不按省收窄
+     * @return 分页结果
+     */
+    public PageResult<Game> list(Integer page, Integer pageSize, String sortProp, String sortOrder, Long eventId, List<Long> eventIds, List<Integer> years, Long teamId, String region, String provinceAdcode) {
+        ChinaRegionGroups.Selection regionSelection = ChinaRegionGroups.resolve(region, provinceAdcode);
         Long tid = this.tenantQueryPolicyService.tenantIdOrNullForQuery();
         long scopeTid = this.tenantQueryPolicyService.requiredTenantId();
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
@@ -128,26 +156,14 @@ public class GameService {
             return PageResult.of((List)List.of(), (long)0L);
         }
         Pageable p = this.buildPageable(page, pageSize, sortProp, sortOrder);
-        hasFilter = eventId != null || eventIds != null && !eventIds.isEmpty() || years != null && !years.isEmpty();
-        if (!hasFilter) {
-            Specification spec = (root, q, cb) -> {
-                ArrayList<Predicate> preds = new ArrayList<Predicate>();
-                preds.add(cb.isNull((Expression)root.get("deletedAt")));
-                if (tid != null) {
-                    preds.add(cb.equal((Expression)root.get("tenantId"), (Object)tid));
-                }
-                if (visibleEventIds != null) {
-                    preds.add(root.get("eventId").in((Collection)visibleEventIds));
-                }
-                if (teamId != null) {
-                    preds.add(cb.or((Expression)cb.equal((Expression)root.get("homeTeamId"), (Object)teamId), (Expression)cb.equal((Expression)root.get("awayTeamId"), (Object)teamId)));
-                }
-                return cb.and(preds.toArray(new Predicate[0]));
-            };
-            Page result = this.gameRepository.findAll((Specification)spec, p);
-            return PageResult.of((List)result.getContent(), (long)result.getTotalElements());
-        }
-        Specification spec = (root, q, cb) -> {
+        Specification spec = this.buildListSpec(tid, visibleEventIds, teamId, eventId, eventIds, years, regionSelection);
+        Page result = this.gameRepository.findAll((Specification)spec, p);
+        return PageResult.of((List)result.getContent(), (long)result.getTotalElements());
+    }
+
+    private Specification<Game> buildListSpec(Long tid, List<Long> visibleEventIds, Long teamId, Long eventId,
+            List<Long> eventIds, List<Integer> years, ChinaRegionGroups.Selection regionSelection) {
+        return (root, q, cb) -> {
             ArrayList<Predicate> preds = new ArrayList<Predicate>();
             preds.add(cb.isNull((Expression)root.get("deletedAt")));
             if (tid != null) {
@@ -169,10 +185,21 @@ public class GameService {
                 Predicate[] yearPreds = (Predicate[])years.stream().map(y -> cb.like((Expression)root.get("gameday"), y + "%")).toArray(Predicate[]::new);
                 preds.add(cb.or(yearPreds));
             }
+            if (regionSelection != null) {
+                preds.add(this.buildRegionPredicate(cb, q, root, regionSelection));
+            }
             return cb.and(preds.toArray(new Predicate[0]));
         };
-        Page result = this.gameRepository.findAll((Specification)spec, p);
-        return PageResult.of((List)result.getContent(), (long)result.getTotalElements());
+    }
+
+    /** 主队或客队属于所选大区；子查询按球队 id 命中，保证同一场只出现一次。 */
+    private Predicate buildRegionPredicate(CriteriaBuilder cb, CriteriaQuery<?> q, Root<Game> root,
+            ChinaRegionGroups.Selection regionSelection) {
+        Subquery<Long> teamIds = q.subquery(Long.class);
+        Root<Team> team = teamIds.from(Team.class);
+        teamIds.select(team.<Long>get("id"));
+        teamIds.where(TeamRegionPredicate.matches(cb, team, regionSelection));
+        return cb.or(root.<Long>get("homeTeamId").in(teamIds), root.<Long>get("awayTeamId").in(teamIds));
     }
 
     public Game get(Long id) {

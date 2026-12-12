@@ -23,6 +23,7 @@ package com.bsball.core;
 import com.bsball.common.Result;
 import com.bsball.exception.BusinessException;
 import com.bsball.exception.UnauthorizedException;
+import jakarta.validation.ConstraintViolationException;
 import java.util.Locale;
 import java.util.stream.Collectors;
 import lombok.Generated;
@@ -34,6 +35,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -126,6 +128,42 @@ public class GlobalExceptionHandler {
         String msg = e.getBindingResult().getFieldErrors().stream().map(err -> err.getField() + ": " + err.getDefaultMessage()).collect(Collectors.joining("; "));
         log.warn("\u53c2\u6570\u6821\u9a8c\u5931\u8d25: {}", (Object)msg);
         return ResponseEntity.badRequest().body(Result.fail((int)400, (String)msg));
+    }
+
+    // Issue #751 P3 评审 Minor 1：@Valid 走 MethodArgumentNotValidException，但 Hibernate AUTO 校验模式下
+    // 直接 save 带 Bean Validation 约束的实体（如 LeagueCreateRequest 首次引入 @Size/@Pattern）时，
+    // 约束违例抛的是 jakarta.validation.ConstraintViolationException；此前无对应 handler 会落到 Exception
+    // 兜底变 500。这里补映射为 400，字段名拼接文案格式对齐上面 handleValidation（同为硬编码，不引入新 messageKey）。
+    @ExceptionHandler(value={ConstraintViolationException.class})
+    public ResponseEntity<Result<Object>> handleConstraintViolation(ConstraintViolationException e) {
+        String msg = e.getConstraintViolations().stream().map(v -> v.getPropertyPath() + ": " + v.getMessage()).collect(Collectors.joining("; "));
+        log.warn("\u53c2\u6570\u6821\u9a8c\u5931\u8d25: {}", (Object)msg);
+        return ResponseEntity.badRequest().body(Result.fail((int)400, (String)msg));
+    }
+
+    // 审查遗留修复：JPA 在事务提交/flush 阶段抛出的约束违例常被 Spring 包装为
+    // TransactionSystemException；解包到 ConstraintViolationException 后复用 400 映射，避免校验失败落到 500。
+    @ExceptionHandler(value={TransactionSystemException.class})
+    public ResponseEntity<Result<Object>> handleTransactionSystem(TransactionSystemException e) {
+        ConstraintViolationException violation = GlobalExceptionHandler.findConstraintViolation(e);
+        if (violation != null) {
+            return this.handleConstraintViolation(violation);
+        }
+        return this.handleException(e);
+    }
+
+    private static ConstraintViolationException findConstraintViolation(Throwable error) {
+        Throwable current = error;
+        for (int depth = 0; current != null && depth < 8; depth++) {
+            if (current instanceof ConstraintViolationException violation) {
+                return violation;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 
     @ExceptionHandler(value={Exception.class})

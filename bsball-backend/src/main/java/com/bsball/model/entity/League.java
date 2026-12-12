@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Generated;
 import org.hibernate.annotations.Comment;
@@ -36,6 +37,16 @@ extends BaseEntity {
     private String name;
     @Comment(value="\u82f1\u6587\u540d")
     private String nameEn;
+    @Column(length=12)
+    @Size(max=12)
+    @Pattern(regexp="\\d{6,12}", message="\u7701\u4efd\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57")
+    @Comment(value="省份行政区划代码（6位，关联 sys_china_region.adcode）；联盟分区归属真值来源，可回填参赛球队默认地区")
+    private String provinceAdcode;
+    @Column(length=12)
+    @Size(max=12)
+    @Pattern(regexp="\\d{6,12}", message="\u5e02\u884c\u653f\u533a\u5212\u4ee3\u7801\u987b\u4e3a6~12\u4f4d\u6570\u5b57")
+    @Comment(value="市行政区划代码（6位，关联 sys_china_region.adcode）")
+    private String cityAdcode;
     @Comment(value="Logo")
     private String logo;
     @Column(length=2000)
@@ -68,6 +79,16 @@ extends BaseEntity {
     @Generated
     public String getNameEn() {
         return this.nameEn;
+    }
+
+    @Generated
+    public String getProvinceAdcode() {
+        return this.provinceAdcode;
+    }
+
+    @Generated
+    public String getCityAdcode() {
+        return this.cityAdcode;
     }
 
     @Generated
@@ -108,6 +129,16 @@ extends BaseEntity {
     @Generated
     public void setNameEn(String nameEn) {
         this.nameEn = nameEn;
+    }
+
+    @Generated
+    public void setProvinceAdcode(String provinceAdcode) {
+        this.provinceAdcode = provinceAdcode;
+    }
+
+    @Generated
+    public void setCityAdcode(String cityAdcode) {
+        this.cityAdcode = cityAdcode;
     }
 
     @Generated
