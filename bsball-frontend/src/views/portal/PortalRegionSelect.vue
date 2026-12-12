@@ -11,19 +11,50 @@
     </header>
 
     <section class="bs-region-map-slot" :aria-label="t('region.selectTitle')">
-      <component :is="mapComponent" v-if="mapComponent" :region="store.region" @select="onSelect" />
+      <div class="bs-region-viewswitch" role="group" :aria-label="t('region.viewSwitch')">
+        <button
+          type="button"
+          class="bs-region-viewswitch__btn"
+          :class="{ 'is-active': viewMode === 'tile' }"
+          :aria-pressed="viewMode === 'tile'"
+          data-view="tile"
+          @click="setView('tile')"
+        >
+          {{ t('region.viewTile') }}
+        </button>
+        <button
+          type="button"
+          class="bs-region-viewswitch__btn"
+          :class="{ 'is-active': viewMode === 'real' }"
+          :aria-pressed="viewMode === 'real'"
+          data-view="real"
+          @click="setView('real')"
+        >
+          {{ t('region.viewReal') }}
+        </button>
+      </div>
+      <!-- 任务22：tile 地图用显式选中态 selectedRegion（null=未选取全暗）；
+           实景图仍用数据口径 region（本轮只改 tile 视觉语义）。 -->
+      <component
+        :is="activeMap"
+        v-if="activeMap"
+        :region="store.region"
+        :selected-region="store.selectedRegion"
+        @select="onSelect"
+      />
       <p v-else class="bs-region-map-slot__loading" role="status">
-        {{ mapFailed ? t('region.mapUnavailable') : t('region.mapLoading') }}
+        {{ loadFailed ? t('region.mapUnavailable') : t('region.mapLoading') }}
       </p>
     </section>
 
     <section class="bs-region-buttons" role="group" :aria-label="t('region.selectTitle')">
-      <!-- 全区：语义等同“未筛选”（'ALL' 不进 PORTAL_REGION_CODES，仅作为 region 值） -->
+      <!-- 全区：语义等同“未筛选”（'ALL' 不进 PORTAL_REGION_CODES，仅作为 region 值）。
+           任务22：按压态绑定显式选中态 selectedRegion（未选取时 8 键全暗）。 -->
       <button
         type="button"
         class="bs-region-btn"
-        :class="{ 'is-active': store.region === 'ALL' }"
-        :aria-pressed="store.region === 'ALL'"
+        :class="{ 'is-active': store.selectedRegion === 'ALL' }"
+        :aria-pressed="store.selectedRegion === 'ALL'"
         data-region="ALL"
         @click="onSelect('ALL')"
       >
@@ -34,8 +65,8 @@
         :key="group.code"
         type="button"
         class="bs-region-btn"
-        :class="{ 'is-active': store.region === group.code }"
-        :aria-pressed="store.region === group.code"
+        :class="{ 'is-active': store.selectedRegion === group.code }"
+        :aria-pressed="store.selectedRegion === group.code"
         :data-region="group.code"
         @click="onSelect(group.code)"
       >
@@ -110,9 +141,57 @@ const { t, te } = useI18n();
 const { portalPath } = useTenantRouter();
 const { store, regionLabel, isFiltered, fetchGroups, applyInitial, writeRoute } = usePortalRegion();
 
-// 地图按需懒加载（echarts ~1.1MB 只在地图页拉）；加载失败时七区按钮仍可用
-const mapComponent = ref(null);
-const mapFailed = ref(false);
+// 地图视图：六角蜂巢（tile，纯 SVG，默认）/ 实景边界（real，ECharts 懒加载）。
+// 两个组件各自按需加载——只有切到实景才会拉 echarts（~1.1MB）；加载失败时七区按钮仍可用。
+const VIEW_STORAGE_KEY = 'bs-ball-portal-region-view';
+const VIEW_MODES = ['tile', 'real'];
+const viewMode = ref('tile');
+const tileComponent = ref(null);
+const realComponent = ref(null);
+const loadFailed = ref(false);
+
+const activeMap = computed(() => (viewMode.value === 'tile' ? tileComponent.value : realComponent.value));
+
+function readStoredView() {
+  try {
+    const stored = localStorage.getItem(VIEW_STORAGE_KEY);
+    return VIEW_MODES.includes(stored) ? stored : 'tile';
+  } catch {
+    return 'tile';
+  }
+}
+
+async function ensureView(mode) {
+  if (mode === 'tile') {
+    if (tileComponent.value) return;
+    try {
+      const mod = await import('../../components/portal/PortalRegionTileMap.vue');
+      tileComponent.value = markRaw(mod.default);
+    } catch {
+      loadFailed.value = true;
+    }
+    return;
+  }
+  if (realComponent.value) return;
+  try {
+    const mod = await import('../../components/portal/PortalRegionMap.vue');
+    realComponent.value = markRaw(mod.default);
+  } catch {
+    loadFailed.value = true;
+  }
+}
+
+function setView(mode) {
+  const next = VIEW_MODES.includes(mode) ? mode : 'tile';
+  viewMode.value = next;
+  loadFailed.value = false;
+  try {
+    localStorage.setItem(VIEW_STORAGE_KEY, next);
+  } catch {
+    // ignore：隐私模式下写不进去不影响本次会话
+  }
+  void ensureView(next);
+}
 
 const ENTRY_DEFS = [
   { key: 'events', path: 'events', labelKey: 'nav.events', descKey: 'region.entryEvents', mark: '01' },
@@ -151,9 +230,13 @@ function groupLabel(group) {
 }
 
 function onSelect(code) {
-  const next = String(code || 'ALL');
-  store.setRegion(next);
-  if (next === 'ALL') store.setProvince('');
+  // 任务22（反馈 3）：显式选中态往返——点已选中的分区（或全区/台湾）→ 取消回未选取态
+  //（8 键全暗、34 省全暗、URL 清 region/provinceAdcode）；点其他分区 = 切换选中；
+  // 未选取时点全区/台湾 = 选中 ALL（全区亮起）。地图块与分区按钮同走此函数。
+  // store.region 仍是数据口径（null→'ALL' 不过滤），hero 文案与入口卡行为不变。
+  const requested = String(code || 'ALL');
+  const next = requested === store.selectedRegion ? null : requested;
+  store.setSelectedRegion(next);
   void writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
 }
 
@@ -163,19 +246,18 @@ function onSelectProvince(adcode) {
 }
 
 function onClear() {
-  // 评审 n8：只清除 region/provinceAdcode，其余 query（eventId/years/…）保留——复用 writeRoute
-  void writeRoute({ region: 'ALL' });
+  // 评审 n8：只清除 region/provinceAdcode，其余 query（eventId/years/…）保留——复用 writeRoute。
+  // 任务22：清除 = 回未选取态（setSelectedRegion(null) 同步视觉态与省份下钻）。
+  store.setSelectedRegion(null);
+  void writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
 }
 
 onMounted(async () => {
   // 评审 m7：初始大区推导收敛到纯函数 resolveInitialRegion（URL 优先，缺省用本地默认值）
   applyInitial();
-  try {
-    const mod = await import('../../components/portal/PortalRegionMap.vue');
-    mapComponent.value = markRaw(mod.default);
-  } catch {
-    mapFailed.value = true;
-  }
+  const initialView = readStoredView();
+  viewMode.value = initialView;
+  await ensureView(initialView);
   await fetchGroups().catch(() => {});
 });
 </script>
@@ -253,6 +335,37 @@ onMounted(async () => {
   color: var(--bs-text-muted);
   font-size: 12px;
   text-align: center;
+}
+.bs-region-viewswitch {
+  display: inline-flex;
+  margin-bottom: 10px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bs-surface);
+}
+.bs-region-viewswitch__btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: var(--bs-text-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.bs-region-viewswitch__btn:hover {
+  color: var(--bs-accent-ink);
+}
+.bs-region-viewswitch__btn.is-active {
+  background: var(--bs-accent);
+  color: var(--bs-on-accent);
+  font-weight: 600;
+}
+.bs-region-viewswitch__btn:focus-visible {
+  outline: 2px solid var(--bs-accent);
+  outline-offset: 2px;
 }
 .bs-region-buttons {
   display: flex;

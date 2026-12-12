@@ -530,6 +530,12 @@
     "mapUnavailable": "Map resources are unavailable. Please use the region buttons below.",
     "mapLoading": "Loading map…",
     "mapTip": "Click a province to select its whole region (Hong Kong, Macao, Taiwan and sea areas are out of scope).",
+    "viewSwitch": "Map view",
+    "viewTile": "Hex map",
+    "viewReal": "Geographic map",
+    "mapTipTile": "Click a province tile to filter by its region; outlines and relative positions follow real geography, and tile areas are no longer proportional. Beijing, Tianjin, Shanghai, Hong Kong and Macao are shown as enlarged callout tiles with leader lines. Click Taiwan to select all regions; Hong Kong and Macao belong to South China.",
+    "styleHex": "Honeycomb",
+    "styleBlock": "Block map",
     "barHint": "This page is filtered by the selected region.",
     "eventsScopeHint": "Events and schedules are filtered by the selected region; only events with games in this region are listed.",
     "teamsScopeHint": "The home teams section is filtered by the selected region; events and news still show nationwide.",
@@ -559,6 +565,7 @@
   "nav": {
     "leagues": "Leagues",
     "home": "Home",
+    "regionSelect": "Region Select",
     "events": "Events",
     "teams": "Teams",
     "starPlayers": "Star Players",
@@ -924,6 +931,7 @@
   },
   "home": {
     "eventsTitle": "Events",
+    "regionSelect": "Region Select",
     "teamsTitle": "Teams",
     "newsTitle": "News",
     "newsTitleEn": "latest",

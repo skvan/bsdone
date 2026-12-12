@@ -15,6 +15,13 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { regionCodeFromProvinceAdcode } from '../../utils/portalRegionQuery';
+import {
+  REGION_COLORS,
+  UNASSIGNED_COLOR,
+  SELECTED_FALLBACK,
+  SELECTED_BORDER,
+  BORDER_COLOR
+} from '../../utils/portalRegionPalette';
 
 const props = defineProps({
   region: { type: String, default: 'ALL' }
@@ -25,19 +32,6 @@ const { t } = useI18n();
 const BASE = import.meta.env?.BASE_URL || '/bs-ball/';
 const GEO_URL = `${BASE.endsWith('/') ? BASE : `${BASE}/`}geo/datav-bound/100000_full.json`;
 const LOAD_TIMEOUT_MS = 8000;
-const UNASSIGNED_COLOR = '#c8ccd4'; // 港澳台/九段线：置灰不可选
-const SELECTED_FALLBACK = '#C8102E'; // --bs-map-selected 兜底值（暗色主题由令牌覆盖）
-const SELECTED_BORDER = '#8E0B21';
-const BORDER_COLOR = 'rgba(7,26,51,.28)';
-const REGION_COLORS = {
-  NORTH: '#c9a45b',
-  NORTHEAST: '#8fa8c8',
-  EAST: '#3d7fb5',
-  CENTRAL: '#2f7f7a',
-  SOUTH: '#b5654b',
-  SOUTHWEST: '#7c6aa8',
-  NORTHWEST: '#9a8f6a'
-};
 // 「放大」聚焦表：手工 center/zoom（不用 bbox，避免海南三沙把 SOUTH 视窗拉偏）
 const FOCUS_BY_REGION = {
   ALL: { center: [104.3, 28.48], zoom: 1 },
@@ -67,6 +61,67 @@ function hexToRgba(hex, alpha) {
 
 function selectedColor() {
   return readCssVar('--bs-map-selected', SELECTED_FALLBACK);
+}
+
+// 小行政区「等大标记」：锚点=真实经纬度；标记点=锚点+偏移（经/纬度增量），引线连接两者。
+// 目的：京/津/沪/渝/港/澳 在真实面积下几乎点不到，挂上等大圆点后与新疆等大省一样醒目可点。
+// 港澳台不纳入分区 → 置灰不可点（与省份面同口径）。偏移沿用原型视觉，不随本版调整。
+const SMALL_MARKERS = [
+  { name: '北京', adcode: '110000', anchor: [116.4, 39.9], offset: [-1.7, 2.0] },
+  { name: '天津', adcode: '120000', anchor: [117.2, 39.1], offset: [1.7, 0.4] },
+  { name: '上海', adcode: '310000', anchor: [121.5, 31.2], offset: [2.0, -0.3] },
+  { name: '重庆', adcode: '500000', anchor: [106.5, 29.6], offset: [-2.0, -0.5] },
+  { name: '香港', adcode: '810000', anchor: [114.2, 22.3], offset: [2.0, -1.5] },
+  { name: '澳门', adcode: '820000', anchor: [113.5, 22.2], offset: [-2.0, -2.0] }
+];
+const MARKER_SIZE = 16;
+
+function markerCoord(marker) {
+  return [marker.anchor[0] + marker.offset[0], marker.anchor[1] + marker.offset[1]];
+}
+
+// 标记样式字段写全（setOption 为 merge，缺省会沿用上一次的透明度/描边）
+function buildMarkerData(activeCode, highlight) {
+  return SMALL_MARKERS.map((marker) => {
+    const code = regionCodeFromProvinceAdcode(marker.adcode);
+    const isSelected = !!code && activeCode === code;
+    const dim = !!code && !!activeCode && !isSelected;
+    return {
+      name: marker.name,
+      coord: markerCoord(marker),
+      markerRegion: code,
+      selectable: !!code,
+      symbol: 'circle',
+      symbolSize: MARKER_SIZE,
+      itemStyle: {
+        color: !code ? UNASSIGNED_COLOR : isSelected ? highlight : REGION_COLORS[code],
+        borderColor: isSelected ? SELECTED_BORDER : '#ffffff',
+        borderWidth: 2,
+        opacity: dim ? 0.35 : 1,
+        shadowBlur: isSelected ? 12 : 0,
+        shadowColor: isSelected ? hexToRgba(highlight, 0.45) : 'transparent'
+      },
+      label: {
+        show: true,
+        position: 'top',
+        distance: 4,
+        formatter: marker.name,
+        color: '#201507',
+        fontSize: 11,
+        backgroundColor: 'rgba(255,255,255,.88)',
+        padding: [1, 4],
+        borderRadius: 3
+      }
+    };
+  });
+}
+
+// markLine 的 data 必须是「两端点对象数组」（ECharts 不接受 { coord: [起, 止] } 简写）
+function buildMarkerLines() {
+  return SMALL_MARKERS.map((marker) => [
+    { coord: marker.anchor },
+    { coord: markerCoord(marker) }
+  ]);
 }
 
 const host = ref(null);
@@ -156,7 +211,21 @@ function buildOption({ initial = false } = {}) {
             shadowOffsetY: 4
           }
         },
-        data: buildSeriesData(activeCode, highlight)
+        data: buildSeriesData(activeCode, highlight),
+        // 等大标记 + 引线：与地图同一坐标系（map series 自带），因此 center/zoom 变化时必然对齐
+        markPoint: {
+          symbol: 'circle',
+          symbolSize: MARKER_SIZE,
+          data: buildMarkerData(activeCode, highlight)
+        },
+        markLine: {
+          silent: true,
+          symbol: ['none', 'none'],
+          animation: false,
+          label: { show: false },
+          lineStyle: { color: 'rgba(7,26,51,.45)', width: 1 },
+          data: buildMarkerLines()
+        }
       }
     ]
   };
@@ -179,8 +248,9 @@ async function init() {
     chart.on('click', (params) => {
       if (params?.componentType !== 'series' || params?.seriesType !== 'map') return;
       const item = params.data || {};
-      if (!item.selectable) return; // 港澳台/九段线不可选
-      emit('select', String(item.value || ''));
+      if (!item.selectable) return; // 九段线等未纳入分区的面不可选（台湾→ALL、港澳→SOUTH 现已可选）
+      // 省份面用 value（大区 code）；等大标记用 markerRegion
+      emit('select', String(item.markerRegion ?? item.value ?? ''));
     });
     ready.value = true;
   } catch {

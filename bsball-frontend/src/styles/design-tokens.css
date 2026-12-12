@@ -34,6 +34,19 @@
 
   /* 地图选中大区的省份高亮（鲜红，与金色主色区分） */
   --bs-map-selected: #C8102E;
+  /* tile 双形态地图选中分区的高亮强化色（中国红，#751 反馈 6）；
+     实景地图仍用 --bs-map-selected，两令牌解耦避免全局视觉联动 */
+  --bs-map-selected-strong: #DE2910;
+  /* tile 双形态地图 hover 反馈（#751 任务 #31）：省块加深滤镜 + 省名变黑，
+     只允许组件消费令牌，不在 TileMap 内硬编码色值 */
+  --bs-map-hover-filter: brightness(0.82);
+  --bs-map-label-hover: #000000;
+  /* tile 地图标签离开色块时的描边光晕（#751 任务 #36②）：块状形态下 5 小省标签可能被
+     分离算法移出放大块（香港标签右移后整盒落在页面背景上）。省色调色板不随主题变化，
+     标签 fill 恒为深色 → 光晕在**两个主题都取浅色**才保对比；取值与 --bs-surface /
+     --bs-ink 同源，不引入新色相。选中态白字配深光晕（半透明，叠在浅背景上仍压得住） */
+  --bs-map-label-halo: #FFFFFF;
+  --bs-map-label-halo-selected: rgba(7, 26, 51, 0.72);
 
   --bs-hero-start: #0a2442;
   --bs-hero-mid: #071a33;
@@ -114,6 +127,17 @@ html[data-portal-theme="dark"] {
   --bs-danger: #f0758b;
 
   --bs-map-selected: #FF5C6C;
+  /* 中国红暗色提亮版（同色相提明度保对比） */
+  --bs-map-selected-strong: #FF4633;
+  /* 暗色档加深放缓（0.9）：省色调色板不随主题变化，最暗省色（#6f6a3c 类）压 0.18 后
+     亮度≈0.10，黑字对比掉到 3:1 边缘且块面与暗背景（--bs-canvas #0b1018）粘连；
+     0.9 档黑字对比 ≈3.5:1、块面与背景仍可分辨。亮色档 0.82 加深更明显（亮背景无粘连问题） */
+  --bs-map-hover-filter: brightness(0.9);
+  --bs-map-label-hover: #000000;
+  /* 暗色档光晕仍取浅色（= --bs-ink 暗色值）：标签 fill 不随主题变深色，落到
+     --bs-surface-soft(#101823) 上必须靠浅光晕保对比；选中态白字配更深光晕 */
+  --bs-map-label-halo: #F3F6FA;
+  --bs-map-label-halo-selected: rgba(3, 8, 16, 0.78);
 
   --bs-hero-start: #0a1b30;
   --bs-hero-mid: #06101d;

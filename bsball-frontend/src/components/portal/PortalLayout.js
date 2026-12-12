@@ -948,6 +948,12 @@ var oa={
         ])
       }
       ,[o(r,{
+        to:t(l)("region"),"data-testid":"nav-region-entry",class:"nav-region-entry",onClick:R=>b.value=!1
+      }
+      ,{
+        default:n(()=>[h(d(t(c)("nav.regionSelect")),1)]),_:1
+      }
+      ,8,["to"]),o(r,{
         to:t(l)(""),"exact-active-class":"nav-active",class:C(["nav-link-home",{
           "nav-active":A.value
         }

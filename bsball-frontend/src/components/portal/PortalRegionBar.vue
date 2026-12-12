@@ -82,12 +82,21 @@ onMounted(() => {
 
 async function onChange(event) {
   const next = event?.target?.value || 'ALL';
-  await writeRoute({ region: next });
+  // 复验 F1（#751 任务28）：与分区页 onSelect 同构——先 setSelectedRegion 同步显式
+  // 选中态，再走 writeRoute 回声路径。Scope bar 的 ALL 与清除同口径 = 未选取；
+  // 若直接 writeRoute（syncSelected:false 回声不重推选中态），stale 的 selectedRegion
+  // 会被 persist 一并入 localStorage，重进分区页即「hero=华东、地图全区亮起」的口径分裂。
+  // 参数须带 reconcile 后的完整态（provinceAdcode），否则回声会把 setSelectedRegion
+  // 刚归一的省份覆盖回空（writeRoute 用 URL 语义覆盖 store）。
+  store.setSelectedRegion(next === 'ALL' ? null : next);
+  await writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
   emit('change', next);
 }
 
 async function onClear() {
-  await writeRoute({ region: 'ALL' });
+  // 清除 = 未选取（与 store.clear / 分区页 onClear 同口径）
+  store.setSelectedRegion(null);
+  await writeRoute({ region: store.region, provinceAdcode: store.provinceAdcode });
   emit('change', 'ALL');
 }
 </script>

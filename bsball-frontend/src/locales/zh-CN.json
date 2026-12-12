@@ -530,6 +530,12 @@
     "mapUnavailable": "地图资源暂不可用，请使用下方的大区按钮选择。",
     "mapLoading": "地图加载中…",
     "mapTip": "点击地图上的省份即可整区选择（港澳台及海域不在分区范围内）。",
+    "viewSwitch": "地图视图",
+    "viewTile": "六角图",
+    "viewReal": "实景地图",
+    "mapTipTile": "点击省份色块即可按其所属大区筛选；轮廓与相对位置按真实地理呈现，色块面积不再等比。北京、天津、上海、香港、澳门以外置放大块加引线标示。点击台湾选择全区，香港、澳门归属华南。",
+    "styleHex": "蜂巢六角",
+    "styleBlock": "块状拼接",
     "barHint": "本页已按所选大区筛选。",
     "eventsScopeHint": "赛事与赛程已按所选大区筛选，仅列出该大区内有比赛的赛事。",
     "teamsScopeHint": "首页球队区块已按所选大区筛选，赛事与资讯仍展示全区。",
@@ -559,6 +565,7 @@
   "nav": {
     "leagues": "联盟",
     "home": "首页",
+    "regionSelect": "分区选择",
     "expandMenu": "展开菜单",
     "events": "赛事一览",
     "teams": "球队",
@@ -930,6 +937,7 @@
   },
   "home": {
     "eventsTitle": "赛事一览",
+    "regionSelect": "分区选择",
     "teamsTitle": "球队",
     "newsTitle": "资讯公告",
     "newsTitleEn": "news",
