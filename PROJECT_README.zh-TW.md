@@ -365,7 +365,7 @@ CSS 絕對定位覆蓋（規則 9）：
 
 ---
 
-## 9. Demo 帳號功能
+## 9. Demo 帳號與存取防護
 
 ### 9.1 登入
 
@@ -399,6 +399,13 @@ CSS 絕對定位覆蓋（規則 9）：
 - 偵測 DevTools 開啟時顯示全屏遮罩鎖死
 - demo / 非 admin 用戶易誤報
 - 解法：設 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清快取）
+
+### 9.5 介面速率限制與 CORS
+
+- 用戶端 IP：`HttpClientIpUtil` 優先取 nginx 覆寫寫入的 `X-Real-IP`，否則取 `X-Forwarded-For` 最後一跳；僅當直連對端為回環/內網位址時才信任轉送標頭（公網直連不會採用偽造標頭）。部署端請確認 nginx 設定 `proxy_set_header X-Real-IP $remote_addr;`；若前置 SLB/CDN，還需設定 `set_real_ip_from` / `real_ip_header`，否則全站會共用代理 IP 的登入額度。
+- 速率限制：公開路徑 300 次/分/IP、登入 5 次/分、排行榜 `/stats/leaders` 120 次/分（`APP_RATE_LIMIT_STATS` 可調，視窗 `APP_RATE_LIMIT_STATS_WINDOW`）；登入/公開/管理端視窗由 `app.rate-limit.window-sec`（`APP_RATE_LIMIT_WINDOW`）控制，其餘 POST 介面有各自視窗。
+- CORS：帶憑證的跨來源請求由 `APP_CORS_ALLOWED_ORIGIN_PATTERNS` 控制（逗號分隔），預設本站網域與本機開發位址，不再允許任意來源；錯誤回應不再手動回顯任意 Origin。
+- 直連暴露（不經 nginx）時，將 `APP_RATE_LIMIT_TRUST_FORWARDED` 設為 `false`，並確保後端連接埠僅對 nginx 開放。
 
 ---
 

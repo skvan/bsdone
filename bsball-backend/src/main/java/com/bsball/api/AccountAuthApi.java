@@ -31,6 +31,7 @@ import com.bsball.service.AuthCaptchaService;
 import com.bsball.service.SmsService;
 import com.bsball.service.SysConfigService;
 import com.bsball.service.TenantResolutionService;
+import com.bsball.utils.HttpClientIpUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import lombok.Generated;
@@ -65,7 +66,7 @@ public class AccountAuthApi {
         String tenantCode = AccountAuthApi.str(body, "tenantCode");
         long tid = this.sysConfigService.effectiveTenantId(this.resolveTenant(tenantId, tenantCode, request));
         this.authCaptchaService.validateLoginCaptchaIfNeeded(tid, body);
-        this.smsService.sendCode(phone, scene, tid, AccountAuthApi.clientIp((HttpServletRequest)request));
+        this.smsService.sendCode(phone, scene, tid, HttpClientIpUtil.getClientIp((HttpServletRequest)request));
         return Result.ok(Map.of("sent",true));
     }
 
@@ -74,7 +75,7 @@ public class AccountAuthApi {
         Long tenantId = AccountAuthApi.parseLong((Object)body.get("tenantId"));
         String tenantCode = AccountAuthApi.str(body, "tenantCode");
         long tid = this.sysConfigService.effectiveTenantId(this.resolveTenant(tenantId, tenantCode, request));
-        Map data = this.accountRegisterService.register(AccountAuthApi.str(body, "phone"), AccountAuthApi.str(body, "smsCode"), AccountAuthApi.str(body, "username"), AccountAuthApi.str(body, "password"), Boolean.TRUE.equals(body.get("acceptTerms")), Boolean.TRUE.equals(body.get("acceptPrivacy")), Long.valueOf(tid), AccountAuthApi.clientIp((HttpServletRequest)request));
+        Map data = this.accountRegisterService.register(AccountAuthApi.str(body, "phone"), AccountAuthApi.str(body, "smsCode"), AccountAuthApi.str(body, "username"), AccountAuthApi.str(body, "password"), Boolean.TRUE.equals(body.get("acceptTerms")), Boolean.TRUE.equals(body.get("acceptPrivacy")), Long.valueOf(tid), HttpClientIpUtil.getClientIp((HttpServletRequest)request));
         return Result.ok(data);
     }
 
@@ -122,17 +123,6 @@ public class AccountAuthApi {
         catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    private static String clientIp(HttpServletRequest request) {
-        if (request == null) {
-            return "";
-        }
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     @Generated
