@@ -365,7 +365,7 @@ CSS 绝对定位覆盖（规则 9）：
 
 ---
 
-## 9. Demo 账号功能
+## 9. Demo 账号与访问防护
 
 ### 9.1 登录
 
@@ -399,6 +399,13 @@ CSS 绝对定位覆盖（规则 9）：
 - 检测 DevTools 开启时显示全屏遮罩锁死
 - demo / 非 admin 用户易误报
 - 解决：设置 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清缓存）
+
+### 9.5 接口限流与 CORS
+
+- 客户端 IP：`HttpClientIpUtil` 优先取 nginx 覆盖写入的 `X-Real-IP`，否则取 `X-Forwarded-For` 最后一跳；仅当直连对端为回环/内网地址时才信任转发头（公网直连不会采用伪造头）。部署端需确保 nginx 设置 `proxy_set_header X-Real-IP $remote_addr;`；若前置 SLB/CDN，还需配置 `set_real_ip_from` / `real_ip_header`，否则全站会共享代理 IP 的登录额度。
+- 限流：公开路径 300 次/分/IP、登录 5 次/分、排行榜 `/stats/leaders` 120 次/分（`APP_RATE_LIMIT_STATS` 可调，窗口 `APP_RATE_LIMIT_STATS_WINDOW`）；登录/公开/管理端窗口由 `app.rate-limit.window-sec`（`APP_RATE_LIMIT_WINDOW`）控制，其余 POST 接口有各自窗口。
+- CORS：带凭据的跨域来源由 `APP_CORS_ALLOWED_ORIGIN_PATTERNS` 控制（逗号分隔），默认本站域名与本地开发地址，不再通配任意来源；错误响应不再手工回显任意 Origin。
+- 直连暴露（不经 nginx）时，将 `APP_RATE_LIMIT_TRUST_FORWARDED` 设为 `false`，并确保后端端口仅对 nginx 开放。
 
 ---
 

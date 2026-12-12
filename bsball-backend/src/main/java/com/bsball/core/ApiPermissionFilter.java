@@ -98,7 +98,6 @@ implements Filter {
         String token = auth != null && auth.startsWith("Bearer ") ? auth.substring(7).trim() : null;
         JwtService.TokenAuth tokenAuth = this.jwtService.authenticateBearerToken(token);
         if (tokenAuth.rejectAsUnauthorized()) {
-            ApiPermissionFilter.applyCorsHeaders((HttpServletRequest)req, (HttpServletResponse)res);
             res.setStatus(HttpStatus.UNAUTHORIZED.value());
             res.setContentType("application/json");
             res.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -117,7 +116,6 @@ implements Filter {
         }
         Long userId = tokenAuth.userId();
         if (userId != null && tokenAuth.tenantId() == null) {
-            ApiPermissionFilter.applyCorsHeaders((HttpServletRequest)req, (HttpServletResponse)res);
             res.setStatus(HttpStatus.UNAUTHORIZED.value());
             res.setContentType("application/json");
             res.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -158,7 +156,6 @@ implements Filter {
                     return;
                 }
                 if (jwtTid != null && tenantId != jwtTid && pathForCheck.startsWith("/sys/") && !this.apiPermissionService.isGuestAllowed(path, req.getMethod())) {
-                    ApiPermissionFilter.applyCorsHeaders((HttpServletRequest)req, (HttpServletResponse)res);
                     res.setStatus(HttpStatus.FORBIDDEN.value());
                     res.setContentType("application/json");
                     res.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -167,7 +164,6 @@ implements Filter {
                 }
                 boolean bl = allowed = this.apiPermissionService.canUserAccessApi(userId, path, req.getMethod()) || guestAllowed;
                 if (!allowed) {
-                    ApiPermissionFilter.applyCorsHeaders((HttpServletRequest)req, (HttpServletResponse)res);
                     res.setStatus(HttpStatus.FORBIDDEN.value());
                     res.setContentType("application/json");
                     res.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -179,7 +175,6 @@ implements Filter {
             }
             boolean allowed = this.apiPermissionService.isGuestAllowed(path, req.getMethod());
             if (!allowed) {
-                ApiPermissionFilter.applyCorsHeaders((HttpServletRequest)req, (HttpServletResponse)res);
                 res.setStatus(HttpStatus.FORBIDDEN.value());
                 res.setContentType("application/json");
                 res.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -329,7 +324,6 @@ implements Filter {
     }
 
     private void writeTenantReject(HttpServletRequest req, HttpServletResponse res, TenantAccessGuard.Decision decision) throws IOException {
-        ApiPermissionFilter.applyCorsHeaders((HttpServletRequest)req, (HttpServletResponse)res);
         // 唯一租户不可用拒绝响应（404 码通路 / 403 ID头与JWT通路）均置唯一码标记头，便于前端/网关精确识别。
         res.setHeader("X-Tenant-Unavailable", "1");
         res.setStatus(decision.code());
@@ -351,16 +345,6 @@ implements Filter {
         }
     }
 
-    private static void applyCorsHeaders(HttpServletRequest req, HttpServletResponse res) {
-        String origin = req.getHeader("Origin");
-        if (origin != null && !origin.isBlank()) {
-            res.setHeader("Access-Control-Allow-Origin", origin);
-            res.setHeader("Access-Control-Allow-Credentials", "true");
-            res.addHeader("Vary", "Origin");
-        }
-        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-        res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, X-Tenant-Id, X-Tenant-Code");
-    }
 
     @Generated
     public ApiPermissionFilter(ApiPermissionService apiPermissionService, ObjectMapper objectMapper, JwtService jwtService, TenantProperties tenantProperties, TenantResolutionService tenantResolutionService, AccountScopeService accountScopeService, TenantAccessGuard tenantAccessGuard) {
