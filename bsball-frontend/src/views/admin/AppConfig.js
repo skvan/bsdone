@@ -212,7 +212,7 @@ var bl={
       ],portalPromoTicketSlides:[{
         imageUrl:"",linkUrl:""
       }
-      ],adminLogoUrl:"",adminTitle:"",showFooterAdmin:!1,footerTextAdmin:"",authCaptchaEnabled:!0,authCaptchaType:"random",authCaptchaRandomTypes:["input","click","drag"],portalDevtoolsGuard:!0,portalDevtoolsGuardOverlay:!0,portalDevtoolsGuardDebuggerTrap:!0,portalDevtoolsGuardCopyrightNotice:!0
+      ],adminLogoUrl:"",adminTitle:"",showFooterAdmin:!1,footerTextAdmin:"",authCaptchaEnabled:!0,authCaptchaType:"random",authCaptchaRandomTypes:["input","click","drag"],portalDevtoolsGuard:!0,portalDevtoolsGuardCopyrightNotice:!0
     }
     ),C=D();
     let y=null;
@@ -299,7 +299,7 @@ var bl={
       ))),l.portalPromoTicketSlides=M(n.portalPromoTicketSlides.map(r=>({
         ...r
       }
-      ))),l.adminLogoUrl=n.adminLogoUrl,l.adminTitle=n.adminTitle,l.showFooterAdmin=n.showFooterAdmin,l.footerTextAdmin=n.footerTextAdmin,l.authCaptchaEnabled=n.authCaptchaEnabled,l.authCaptchaType=n.authCaptchaType,l.authCaptchaRandomTypes=[...n.authCaptchaRandomTypes],l.portalDevtoolsGuard=n.portalDevtoolsGuard,l.portalDevtoolsGuardOverlay=n.portalDevtoolsGuardOverlay,l.portalDevtoolsGuardDebuggerTrap=n.portalDevtoolsGuardDebuggerTrap,l.portalDevtoolsGuardCopyrightNotice=n.portalDevtoolsGuardCopyrightNotice
+      ))),l.adminLogoUrl=n.adminLogoUrl,l.adminTitle=n.adminTitle,l.showFooterAdmin=n.showFooterAdmin,l.footerTextAdmin=n.footerTextAdmin,l.authCaptchaEnabled=n.authCaptchaEnabled,l.authCaptchaType=n.authCaptchaType,l.authCaptchaRandomTypes=[...n.authCaptchaRandomTypes],l.portalDevtoolsGuard=n.portalDevtoolsGuard,l.portalDevtoolsGuardCopyrightNotice=n.portalDevtoolsGuardCopyrightNotice
     }
     async function Fe(){
       await N(async()=>{
@@ -309,7 +309,7 @@ var bl={
           return
         }
         const u={
-          siteName:l.siteName,siteTitle:l.siteTitle,logoUrl:l.logoUrl,faviconIco:l.faviconIco,showFooterPortal:l.showFooterPortal,footerTextPortal:l.footerTextPortal,publicViewCount:l.publicViewCount,portalHeaderBg:l.portalHeaderBg,portalHeaderText:l.portalHeaderText,portalHeaderMode:l.portalHeaderMode,portalFooterBg:l.portalFooterBg,portalFooterText:l.portalFooterText,portalLayoutWidthMode:l.portalLayoutWidthMode,portalContentMaxWidth:l.portalContentMaxWidth,portalHomeSectionOrder:[...l.portalHomeSectionOrder],portalHomeSectionHidden:[...l.portalHomeSectionHidden],portalPromoAdSlides:r,portalPromoTicketSlides:e,portalPromoAdImageUrl:r[0]?.imageUrl??"",portalPromoTicketImageUrl:e[0]?.imageUrl??"",adminLogoUrl:l.adminLogoUrl,adminTitle:l.adminTitle,showFooterAdmin:l.showFooterAdmin,footerTextAdmin:l.footerTextAdmin,authCaptchaEnabled:l.authCaptchaEnabled,authCaptchaType:l.authCaptchaType,authCaptchaRandomTypes:l.authCaptchaType==="random"?me(l.authCaptchaRandomTypes):["input","click","drag"],portalDevtoolsGuard:l.portalDevtoolsGuard,portalDevtoolsGuardOverlay:l.portalDevtoolsGuardOverlay,portalDevtoolsGuardDebuggerTrap:l.portalDevtoolsGuardDebuggerTrap,portalDevtoolsGuardCopyrightNotice:l.portalDevtoolsGuardCopyrightNotice,copyrightPortal:"",copyrightAdmin:""
+          siteName:l.siteName,siteTitle:l.siteTitle,logoUrl:l.logoUrl,faviconIco:l.faviconIco,showFooterPortal:l.showFooterPortal,footerTextPortal:l.footerTextPortal,publicViewCount:l.publicViewCount,portalHeaderBg:l.portalHeaderBg,portalHeaderText:l.portalHeaderText,portalHeaderMode:l.portalHeaderMode,portalFooterBg:l.portalFooterBg,portalFooterText:l.portalFooterText,portalLayoutWidthMode:l.portalLayoutWidthMode,portalContentMaxWidth:l.portalContentMaxWidth,portalHomeSectionOrder:[...l.portalHomeSectionOrder],portalHomeSectionHidden:[...l.portalHomeSectionHidden],portalPromoAdSlides:r,portalPromoTicketSlides:e,portalPromoAdImageUrl:r[0]?.imageUrl??"",portalPromoTicketImageUrl:e[0]?.imageUrl??"",adminLogoUrl:l.adminLogoUrl,adminTitle:l.adminTitle,showFooterAdmin:l.showFooterAdmin,footerTextAdmin:l.footerTextAdmin,authCaptchaEnabled:l.authCaptchaEnabled,authCaptchaType:l.authCaptchaType,authCaptchaRandomTypes:l.authCaptchaType==="random"?me(l.authCaptchaRandomTypes):["input","click","drag"],portalDevtoolsGuard:l.portalDevtoolsGuard,portalDevtoolsGuardCopyrightNotice:l.portalDevtoolsGuardCopyrightNotice,copyrightPortal:"",copyrightAdmin:""
         };
         try{
           if(await dl(re(),u),n.update(u),m.value===le&&P.value&&!await P.value.saveFromParent())return;
@@ -807,14 +807,14 @@ var bl={
               default:a(()=>[e[73]||(e[73]=d("p",{
                 class:"tab-pane-desc"
               }
-              ," 分为「访客前台」与「管理后台登录」两类策略；前台开发者工具相关项仅作用于门户路由，不影响后台排障。 ",-1)),o(Y,{
+              ," 分为「访客前台」与「管理后台登录」两类策略；访客前台仅做开发者工具检测上报与控制台声明，不遮挡页面、不影响后台排障。 ",-1)),o(Y,{
                 "content-position":"left"
               }
               ,{
                 default:a(()=>[...e[62]||(e[62]=[i("访客前台 · 开发者工具",-1)])]),_:1
               }
               ),o(s,{
-                label:"前端调试防护"
+                label:"前端调试检测上报"
               }
               ,{
                 default:a(()=>[o(w,{
@@ -823,31 +823,7 @@ var bl={
                 ,null,8,["modelValue"]),e[63]||(e[63]=d("span",{
                   class:"form-hint"
                 }
-                ,"总开关。关闭后：不再检测上报是否打开了开发者工具，且不启用下列交互类子项。",-1))]),_:1
-              }
-              ),o(s,{
-                label:"全屏点击遮罩",class:"devtools-sub-item"
-              }
-              ,{
-                default:a(()=>[o(w,{
-                  modelValue:l.portalDevtoolsGuardOverlay,"onUpdate:modelValue":e[26]||(e[26]=t=>l.portalDevtoolsGuardOverlay=t),disabled:!l.portalDevtoolsGuard
-                }
-                ,null,8,["modelValue","disabled"]),e[64]||(e[64]=d("span",{
-                  class:"form-hint"
-                }
-                ,"透明层拦截页面操作",-1))]),_:1
-              }
-              ),o(s,{
-                label:"无限调试断点",class:"devtools-sub-item"
-              }
-              ,{
-                default:a(()=>[o(w,{
-                  modelValue:l.portalDevtoolsGuardDebuggerTrap,"onUpdate:modelValue":e[27]||(e[27]=t=>l.portalDevtoolsGuardDebuggerTrap=t),disabled:!l.portalDevtoolsGuard
-                }
-                ,null,8,["modelValue","disabled"]),e[65]||(e[65]=d("span",{
-                  class:"form-hint"
-                }
-                ,"持续进入断点干扰调试",-1))]),_:1
+                ,"总开关。关闭后：不再检测上报是否打开了开发者工具，也不再输出控制台版权声明。",-1))]),_:1
               }
               ),o(s,{
                 label:"控制台侵权声明",class:"devtools-sub-item"

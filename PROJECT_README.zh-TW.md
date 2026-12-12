@@ -392,13 +392,16 @@ CSS 絕對定位覆蓋（規則 9）：
 
 > **注意**：演示數據隨服務重啟而消失。
 
-### 9.4 DevTools 反調試守衛
+### 9.4 DevTools 偵測上報（無感化）
 
 配置鍵 `portalDevtoolsGuard`（存 `sys_config` 表）：
 
-- 偵測 DevTools 開啟時顯示全屏遮罩鎖死
-- demo / 非 admin 用戶易誤報
-- 解法：設 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清快取）
+- 僅做「偵測 + 上報 + 控制台版權聲明」，不遮擋頁面、不注入中斷點、不攔截快速鍵
+- 偵測方式：控制台 getter 探針（瀏覽器側邊欄/頁面縮放不會誤報）；命中後按 8 分鐘節流上報到管理台「DevTools 上報」
+- 子項 `portalDevtoolsGuardCopyrightNotice` 控制控制台版權聲明
+- 管理端路徑不偵測；已登入 superAdmin/admin 豁免（不產生上報）
+- 整體關閉：設定 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清快取）
+- 說明：前端偵測不是安全邊界，真正的防抓取需依賴介面速率限制、授權與監控
 
 ---
 
@@ -471,9 +474,9 @@ gzip -9 -c file.js > file.js.gz
 
 ### 11.4 Demo 前台按鈕點不了
 
-**原因**：`portalDevtoolsGuard` 反調試守衛誤報，全屏 `not-allowed` 遮罩鎖死。
+**原因**：舊版前端守衛用「視窗外寬差 >110px」單次判定，瀏覽器側邊欄/頁面縮放會被誤判為開啟 DevTools，並鋪全屏遮罩。
 
-**解法**：
+**解法**：新版前端已移除遮擋、中斷點與快速鍵攔截（#778），只保留偵測上報與控制台聲明；升級後不再出現頁面點不動。仍使用舊版前端時，可臨時按租戶關閉守衛：
 
 ```sql
 -- sys_config 表（demo=租戶 2）

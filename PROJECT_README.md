@@ -392,13 +392,16 @@ CSS 绝对定位覆盖（规则 9）：
 
 > **注意**：演示数据随服务重启而消失。
 
-### 9.4 DevTools 反调试守卫
+### 9.4 DevTools 检测上报（无感化）
 
 配置键 `portalDevtoolsGuard`（存 `sys_config` 表）：
 
-- 检测 DevTools 开启时显示全屏遮罩锁死
-- demo / 非 admin 用户易误报
-- 解决：设置 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清缓存）
+- 仅做「检测 + 上报 + 控制台版权声明」，不遮挡页面、不注入断点、不拦截快捷键
+- 检测方式：控制台 getter 探针（浏览器侧边栏/页面缩放不会误报）；命中后按 8 分钟节流上报到管理台「DevTools 上报」
+- 子项 `portalDevtoolsGuardCopyrightNotice` 控制控制台版权声明
+- 管理端路径不检测；已登录 superAdmin/admin 豁免（不产生上报）
+- 整体关闭：设置 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清缓存）
+- 说明：前端检测不是安全边界，真正的防抓取依赖接口限流、鉴权与监控
 
 ---
 
@@ -471,9 +474,9 @@ gzip -9 -c file.js > file.js.gz
 
 ### 11.4 Demo 前台按钮点不了
 
-**原因**：`portalDevtoolsGuard` 反调试守卫误报，全屏 `not-allowed` 遮罩锁死。
+**原因**：旧版前端守卫用「窗口外宽差 >110px」单次判定，浏览器侧边栏/页面缩放会被误判为打开 DevTools，并铺全屏遮罩。
 
-**解决**：
+**解决**：新版前端已移除遮挡、断点与快捷键拦截（#778），只保留检测上报与控制台声明；升级后不再出现页面点不动。仍使用旧版前端时，可临时按租户关闭守卫：
 
 ```sql
 -- sys_config 表（demo=租户 2）
