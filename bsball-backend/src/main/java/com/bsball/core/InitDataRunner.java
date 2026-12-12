@@ -319,8 +319,6 @@ implements CommandLineRunner {
     private void ensurePortalDevtoolsGuardConfigIfNeeded() {
         long tid = this.resolveSeedTenantId();
         this.ensureSysConfigKeyIfAbsent(tid, "portalDevtoolsGuard", "true");
-        this.ensureSysConfigKeyIfAbsent(tid, "portalDevtoolsGuardOverlay", "true");
-        this.ensureSysConfigKeyIfAbsent(tid, "portalDevtoolsGuardDebuggerTrap", "true");
         this.ensureSysConfigKeyIfAbsent(tid, "portalDevtoolsGuardCopyrightNotice", "true");
     }
 
@@ -2103,7 +2101,7 @@ implements CommandLineRunner {
     }
 
     private void seedConfig(long adminId) {
-        for (String[] e : List.of(new String[]{"siteName", "BS Ball"}, new String[]{"siteTitle", "\u8d5b\u4e8b\u4e0e\u6570\u636e\u5c55\u793a"}, new String[]{"publicViewCount", "true"}, new String[]{"portalDevtoolsGuard", "true"}, new String[]{"portalDevtoolsGuardOverlay", "true"}, new String[]{"portalDevtoolsGuardDebuggerTrap", "true"}, new String[]{"portalDevtoolsGuardCopyrightNotice", "true"})) {
+        for (String[] e : List.of(new String[]{"siteName", "BS Ball"}, new String[]{"siteTitle", "\u8d5b\u4e8b\u4e0e\u6570\u636e\u5c55\u793a"}, new String[]{"publicViewCount", "true"}, new String[]{"portalDevtoolsGuard", "true"}, new String[]{"portalDevtoolsGuardCopyrightNotice", "true"})) {
             SysConfig c = new SysConfig();
             c.setTenantId(Long.valueOf(this.resolveSeedTenantId()));
             c.setConfigKey(e[0]);
