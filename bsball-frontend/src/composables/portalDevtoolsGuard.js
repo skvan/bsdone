@@ -1,31 +1,22 @@
-// 开发者工具防护链 —— 行为移植自编译产物入口 chunk（It/Uo/Yo/Ko/$o/zo/jo + it/ir/ha/or/Bt/nr）
-// 机制：门户路径下检测开发者工具（外宽差 >110 或 console 探针，4s 节流缓存）；
-//       命中后：遮挡层（阻断点击）+ debugger 陷阱（rAF 递归）+ 首次命中弹版权提示并上报（8 分钟节流）；
-//       管理端路径不启用；登录的 superAdmin/admin 用户豁免；F12/Ctrl+Shift+I,J,C/Ctrl+U/Cmd+Alt+I,J,C 拦截。
+// 开发者工具检测上报（Issue #778 无感化）
+// 只做三件事：控制台 getter 探针检测、命中后按 8 分钟节流上报、首次命中输出控制台版权声明。
+// 不遮挡页面、不注入 debugger 断点、不拦截 F12 等快捷键——前端拦截不是安全边界，
+// 真正的防抓取依赖接口限流、鉴权与监控（见安全专项）。
 import { watch } from 'vue';
-import { useRoute } from 'vue-router';
 import { useAppConfigStore } from '../stores/appConfig';
 import { useAuthStore } from '../stores/auth';
 import { resolveToken, currentTenantCode } from '../api/tokenStorage';
 import { reportDevtoolsIssue } from '../api/request';
 
-// 常量（与编译产物一致）
-const OVERLAY_POLL_MS = 120;
-const OUTER_WIDTH_DELTA = 110;
-const DETECT_THROTTLE_MS = 4000;
+const SCAN_INTERVAL_MS = 4000;
 const REPORT_THROTTLE_KEY = 'bsball_devtools_report_at';
 const REPORT_THROTTLE_MS = 480 * 1000;
 const APP_VERSION = import.meta.env.VITE_APP_VERSION;
 
-// 运行态
-let overlayEl = null;
-let detectTimer = null;
-let viewportDisposer = null;
-let trapRunning = false;
-let trapFrame = 0;
-let lastDetected = false;
-let guardActive = false; // Te：当前路径是否处于防护（非管理端）
+let scanTimer = null;
+let guardActive = false; // 当前路径是否处于检测范围（非管理端）
 let installed = false;
+let lastDetected = false;
 let routerRef = null;
 
 function isAdminPath(path) {
@@ -33,8 +24,7 @@ function isAdminPath(path) {
 }
 
 function guardEnabled() {
-  // 本地 vite dev 关闭防护：IDE 嵌入式预览面板/检查器使 outerWidth-innerWidth>110 误报命中，
-  // 全屏遮挡层会阻断页面操作导致无法本地验收；生产构建（DEV=false）行为与编译产物一致
+  // 本地 vite dev 关闭检测：IDE 内嵌预览/检查器会制造控制台渲染，产生无意义上报
   if (import.meta.env.DEV) return false;
   try {
     return useAppConfigStore().portalDevtoolsGuard !== false;
@@ -56,24 +46,8 @@ function isExemptUser() {
   }
 }
 
-function protectionActive() {
+function detectionActive() {
   return guardEnabled() && !isExemptUser();
-}
-
-function overlayEnabled() {
-  try {
-    return protectionActive() && useAppConfigStore().portalDevtoolsGuardOverlay !== false;
-  } catch {
-    return protectionActive();
-  }
-}
-
-function trapEnabled() {
-  try {
-    return protectionActive() && useAppConfigStore().portalDevtoolsGuardDebuggerTrap !== false;
-  } catch {
-    return protectionActive();
-  }
 }
 
 function noticeEnabled() {
@@ -84,11 +58,7 @@ function noticeEnabled() {
   }
 }
 
-// ---------- 检测 ----------
-function byOuterWidth() {
-  return window.outerWidth - window.innerWidth > OUTER_WIDTH_DELTA;
-}
-
+// 控制台 getter 探针：仅在控制台实际渲染对象时触发，正常浏览不会误报
 function probeConsole() {
   let detected = false;
   const mark = () => {
@@ -107,37 +77,15 @@ function probeConsole() {
       },
       configurable: true
     });
-    if (console.log(trap), detected) return detected;
-    if (console.warn(trap), detected) return detected;
-    if (console.info(trap), detected) return detected;
-    if (console.dir(trap), detected) return detected;
-    try {
-      console.table(trap);
-    } catch {
-      // ignore
-    }
+    console.log(trap);
+    if (detected) return true;
+    console.dir(trap);
   } catch {
     return false;
   }
   return detected;
 }
 
-let detectCheckedAt = 0;
-let detectCached = false;
-export function isDevtoolsOpen() {
-  if (byOuterWidth()) {
-    detectCached = false;
-    return true;
-  }
-  const now = Date.now();
-  if (detectCheckedAt === 0 || now - detectCheckedAt >= DETECT_THROTTLE_MS) {
-    detectCheckedAt = now;
-    detectCached = probeConsole();
-  }
-  return detectCached;
-}
-
-// ---------- 上报上下文与节流 ----------
 function buildContext() {
   const nav = typeof navigator !== 'undefined' ? navigator : undefined;
   const scr = typeof screen !== 'undefined' ? screen : undefined;
@@ -185,10 +133,6 @@ function reportThrottled() {
   return false;
 }
 
-function reportOnce() {
-  if (!reportThrottled()) reportDevtoolsIssue(buildContext());
-}
-
 // 控制台版权提示（首次命中时）
 function consoleNotice() {
   try {
@@ -208,152 +152,35 @@ function consoleNotice() {
   }
 }
 
-function onDetected(showNotice) {
-  if (showNotice) consoleNotice();
-  reportOnce();
-}
-
-// ---------- 遮挡层 / 陷阱 ----------
-function ensureOverlay() {
-  if (overlayEl) return;
-  overlayEl = document.createElement('div');
-  overlayEl.className = 'devtools-guard-overlay';
-  overlayEl.setAttribute('aria-hidden', 'true');
-  overlayEl.style.cssText = [
-    'position:fixed',
-    'inset:0',
-    'z-index:2147483646',
-    'background:transparent',
-    'pointer-events:auto',
-    'cursor:not-allowed',
-    'touch-action:none'
-  ].join(';');
-  document.body.appendChild(overlayEl);
-}
-
-function removeOverlay() {
-  overlayEl?.remove();
-  overlayEl = null;
-}
-
-function stopTrap() {
-  if (trapFrame !== 0) cancelAnimationFrame(trapFrame);
-  trapFrame = 0;
-  trapRunning = false;
-}
-
-function runTrap() {
-  if (!guardActive || !trapEnabled() || !isDevtoolsOpen()) {
-    stopTrap();
-    return;
-  }
-  trapRunning = true;
-  // eslint-disable-next-line no-debugger
-  debugger;
-  if (!guardActive || !trapEnabled() || !isDevtoolsOpen()) {
-    stopTrap();
-    return;
-  }
-  trapFrame = requestAnimationFrame(() => {
-    trapFrame = 0;
-    runTrap();
-  });
-}
-
-function startTrap() {
-  if (!trapRunning) runTrap();
-}
-
-// ---------- 主同步 ----------
-function sync() {
-  if (!guardActive || !guardEnabled()) {
-    removeOverlay();
-    stopTrap();
+function check() {
+  if (!guardActive || !detectionActive()) {
     lastDetected = false;
     return;
   }
-  const detected = isDevtoolsOpen();
-  if (detected && !lastDetected) onDetected(noticeEnabled());
+  const detected = probeConsole();
+  if (detected && !lastDetected) {
+    if (noticeEnabled()) consoleNotice();
+    if (!reportThrottled()) reportDevtoolsIssue(buildContext());
+  }
   lastDetected = detected;
-  if (detected) {
-    if (overlayEnabled()) ensureOverlay();
-    else removeOverlay();
-    if (trapEnabled()) startTrap();
-    else stopTrap();
-  } else {
-    removeOverlay();
-    stopTrap();
-  }
-}
-
-function onViewportChange() {
-  sync();
-}
-
-function attachViewportListeners() {
-  window.addEventListener('resize', onViewportChange);
-  const vv = window.visualViewport;
-  if (vv) {
-    const handler = () => sync();
-    vv.addEventListener('resize', handler);
-    vv.addEventListener('scroll', handler);
-    viewportDisposer = () => {
-      vv.removeEventListener('resize', handler);
-      vv.removeEventListener('scroll', handler);
-      viewportDisposer = null;
-    };
-  }
-}
-
-function detachViewportListeners() {
-  window.removeEventListener('resize', onViewportChange);
-  viewportDisposer?.();
 }
 
 function start() {
-  if (detectTimer == null) {
-    attachViewportListeners();
-    detectTimer = window.setInterval(sync, OVERLAY_POLL_MS);
-    sync();
+  if (scanTimer == null) {
+    scanTimer = window.setInterval(check, SCAN_INTERVAL_MS);
+    check();
   }
 }
 
 function stop() {
-  if (detectTimer != null) {
-    clearInterval(detectTimer);
-    detectTimer = null;
+  if (scanTimer != null) {
+    window.clearInterval(scanTimer);
+    scanTimer = null;
   }
-  detachViewportListeners();
-  removeOverlay();
-  stopTrap();
   lastDetected = false;
 }
 
-// 键位拦截（F12 / Ctrl+Shift+I/J/C / Ctrl+U / Cmd+Alt+I/J/C）
-function onKeydown(event) {
-  if (!guardActive || !protectionActive()) return;
-  if (event.key === 'F12') {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  if (event.ctrlKey && event.shiftKey && ['I', 'J', 'C', 'i', 'j', 'c'].includes(event.key)) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  if (event.ctrlKey && (event.key === 'u' || event.key === 'U')) {
-    event.preventDefault();
-    event.stopPropagation();
-    return;
-  }
-  if (event.metaKey && event.altKey && ['I', 'J', 'C', 'i', 'j', 'c'].includes(event.key)) {
-    event.preventDefault();
-    event.stopPropagation();
-  }
-}
-
-// 路径切换时更新启用态（管理端不防护）
+// 路径切换时更新检测范围（管理端不检测）
 function applyForPath(path) {
   guardActive = !isAdminPath(path);
   if (!guardEnabled()) {
@@ -364,7 +191,7 @@ function applyForPath(path) {
   else stop();
 }
 
-// 安装（对应编译产物 nr(router)；main.js 在 router.isReady 后调用）
+// 安装（main.js 在 router.isReady 后调用）
 export function installPortalDevtoolsGuard(router) {
   if (installed) return;
   installed = true;
@@ -377,15 +204,9 @@ export function installPortalDevtoolsGuard(router) {
     applyForPath(to.path);
   });
   watch(
-    () => [
-      appConfig.portalDevtoolsGuard,
-      appConfig.portalDevtoolsGuardOverlay,
-      appConfig.portalDevtoolsGuardDebuggerTrap,
-      appConfig.portalDevtoolsGuardCopyrightNotice
-    ],
+    () => [appConfig.portalDevtoolsGuard, appConfig.portalDevtoolsGuardCopyrightNotice],
     () => applyForPath(router.currentRoute.value.path),
     { immediate: true }
   );
   watch(() => auth.user, () => applyForPath(router.currentRoute.value.path), { deep: true });
-  window.addEventListener('keydown', onKeydown, true);
 }
