@@ -134,7 +134,7 @@ class DataSovereigntyRuleTest {
                 playerTeamService, apiPermissionService);
         leagueService = new LeagueService(leagueRepository, accountScopeService, scopeQuerySupport, guard,
                 personnelHistoryRecorder, tenantQueryPolicyService, leagueProvisionService, apiPermissionService,
-                eventRepository);
+                eventRepository, gameRepository, teamRepository);
         teamService = new TeamService(teamRepository, accountScopeService, scopeQuerySupport,
                 guard, personnelHistoryRecorder, tenantQueryPolicyService, teamManagerRepository,
                 apiPermissionService, gameRepository, playerTeamRepository, playerRepository, playerTeamService);

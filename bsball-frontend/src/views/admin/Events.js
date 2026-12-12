@@ -155,6 +155,15 @@ var tt={
       }
       )
     }
+    // ---- 赛事荣誉入口（Issue #307，手工补丁） ----
+    function openEventHonors(n){
+      U.push({
+        name:"AdminEventHonors",params:{
+          eventId:n.id
+        }
+      }
+      )
+    }
     async function me(n){
       await j(async()=>{
         try{
@@ -347,7 +356,7 @@ var tt={
               )=>[i(_(d(q)(s.updatedAt)),1)]),_:1
             }
             ),t(m,{
-              label:"操作","min-width":"100",fixed:d(Z),"class-name":"col-operation"
+              label:"操作","min-width":"170",fixed:d(Z),"class-name":"col-operation"
             }
             ,{
               default:a(({
@@ -388,6 +397,12 @@ var tt={
               }
               ,{
                 default:a(()=>[i("参赛球队")]),_:1
+              }
+              ,8,["onClick"])):y("",!0),d(k)("business:event:games")&&s.status==="ended"?(p(),g(f,{
+                key:6,link:"",type:"primary",onClick:B=>openEventHonors(s)
+              }
+              ,{
+                default:a(()=>[...e[25]||(e[25]=[i("荣誉评选",-1)])]),_:1
               }
               ,8,["onClick"])):y("",!0)]),_:1
             }

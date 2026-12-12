@@ -65,6 +65,23 @@ extends JpaRepository<Team, Long> {
     /** 超管资产视图（spec §6.10）：平台已归还（platform_owned=true 且已软删）的球队计数。 */
     public long countByPlatformOwnedTrueAndDeletedAtIsNotNull();
 
+    /**
+     * Issue #751 P1：按大区/省份过滤的球队 id 集合。
+     *
+     * <p>{@code tenantId} 为 {@code null} 表示全局查询（超管）。命中口径与
+     * {@code TeamRegionPredicate} 完全一致：{@code substring(coalesce(provinceAdcode, cityAdcode), 1, 2)}
+     * 落在 {@code cityPrefixes} 内，即省份优先、为空回退城市，均只比对前两位（误填市码也不会漏）。</p>
+     *
+     * @param tenantId     租户 ID；全局查询传 {@code null}
+     * @param cityPrefixes 省份 adcode 前两位集合
+     * @return 命中球队 id 列表
+     */
+    @Query(value="select t.id from Team t where t.deletedAt is null "
+            + "and (:tenantId is null or t.tenantId = :tenantId) "
+            + "and substring(coalesce(t.provinceAdcode, t.cityAdcode), 1, 2) in :cityPrefixes")
+    public List<Long> findIdsByRegion(@Param(value="tenantId") Long tenantId,
+            @Param(value="cityPrefixes") Collection<String> cityPrefixes);
+
     // 去联盟归属（Issue #318）：countByLeagueIdAndDeletedAtIsNull 已移除（联盟解散守卫改为"赛事全部结束"口径）
 }
 

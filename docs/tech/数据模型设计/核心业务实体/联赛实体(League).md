@@ -113,6 +113,10 @@ Note over S,H : "更新时会记录资料变更历史"
   - 租户 tenantId：多租户隔离关键字段，创建/更新/查询均强制校验。
   - 认证 verified：平台认证标记，用于门户展示蓝色对勾等。
   - 排序 sort：用于列表排序展示。
+- 地区字段（Issue #751 P3，`V20261206100000__league_region_adcode.sql`）
+  - 省 provinceAdcode：可空，VARCHAR(12)，`@Pattern(regexp="\\d{6,12}")`（与 Team 同规），关联 `sys_china_region.adcode`；联盟分区归属真值来源，可回填参赛球队默认地区。
+  - 市 cityAdcode：可空，VARCHAR(12)，校验同上；联盟按区过滤以 `substring(coalesce(provinceAdcode, cityAdcode), 1, 2)` 命中七大区前缀，无 adcode 的联盟自然不命中。
+  - 审批链路透传（另一张表 `bs_league_create_request`）：门户申请建联盟走审批链路时，省/市 adcode 先随申请单（`bs_league_create_request`，`V20261207100000__league_create_request_region_adcode.sql`）透传，审批通过后才回填落库到本表 `bs_league`；空串/空白串→null 的归一在回填时经唯一收口点 `LeagueService.createInternalForTenant` 完成（与免审批直建同口径）。
 
 ```mermaid
 classDiagram
@@ -133,6 +137,8 @@ class League {
 +String description
 +Integer verified
 +Integer sort
++String provinceAdcode
++String cityAdcode
 }
 League --|> BaseEntity : "继承"
 ```
@@ -183,6 +189,8 @@ text description
 varchar logo
 int verified
 int sort
+varchar province_adcode
+varchar city_adcode
 datetime created_at
 datetime updated_at
 datetime deleted_at
@@ -233,15 +241,24 @@ LEAGUE ||--o{ EVENT : "包含"
   - 行为：软删除，设置 deletedAt 与 deletedBy
   - 参考路径：`LeagueApi.delete:70-74`, `LeagueService.delete:135-148`
 - 列表查询
-  - 接口：GET /league/list?page=&pageSize=&sortProp=&sortOrder=
-  - 行为：分页、排序、租户隔离、数据范围过滤、忽略已删除
-  - 参考路径：`LeagueApi.list:46-50`, `LeagueService.list:56-75`
+  - 接口：GET /league/list?page=&pageSize=&sortProp=&sortOrder=&region=&provinceAdcode=
+  - 行为：分页、排序、租户隔离、数据范围过滤、忽略已删除；P3 起支持 region/provinceAdcode 可选过滤（与 team/list 语义逐字一致：缺省/空串/ALL 不过滤，未知 region/非法省码/跨区冲突返回 400），先查区域联盟 id 集合再分页
+  - 参考路径：`LeagueApi.list`, `LeagueService.list`, `LeagueRepository.findIdsByRegion`
 - 特殊规则配置（Issue #275）
   - 接口：GET /league/{id}/special-rules（读取生效值，无记录按默认兜底：extraBatter=false、forceHalf=true）；PUT /league/{id}/special-rules（camelCase 键子集/全集更新，返回更新后生效值）
   - 行为：联赛级开关 extra_batter（EP 制/额外打击者）/ force_half（强制换局），存表 bs_league_special_rule（行存在=以记录为准，无记录=默认值；规则行只写不删）
   - 守卫：租管仅可操作本租户联赛（跨租户 403），超管可跨租户；权限点 business:league:specialRule
   - 参考路径：`LeagueApi.getSpecialRules:139-147`, `LeagueApi.updateSpecialRules:149-157`, `LeagueSpecialRuleService`
   - 详见：`核心业务实体/联赛特殊规则实体(LeagueSpecialRule).md`
+- 地区字段与参赛球队回填（Issue #751 P3）
+  - 字段：provinceAdcode/cityAdcode（可空，6~12 位数字），PUT /league/update/{id} 直接透传（@Valid 校验）
+  - 列表过滤：GET /league/list 支持 region/provinceAdcode，口径 `substring(coalesce(province_adcode, city_adcode), 1, 2)` 命中七大区前缀（无 adcode 联盟自然不命中）
+  - 回填端点：POST /league/{id}/sync-team-regions —— 把联盟省/市 adcode 回填给「两 adcode 均为空」的参赛球队（默认值语义，绝不覆盖，幂等）；参赛球队集合 league→bs_event(league_id)→games→主/客队去重；返回 LeagueTeamRegionSyncResultDto（updated[]/skipped[]/计数）；守卫：404/跨租户 403/resourceGuard 403/联盟无 adcode 400（region.league.no-adcode）
+  - 默认/覆盖规则：球队自身 adcode 优先；跨区参赛把该队 adcode 改成异地即按新地区参与按区过滤，联盟不变，重复 sync 不会改回
+  - ⚠️ 运营警示（跨大区参赛球队）：给联盟归区时，若联盟内有跨大区参赛的球队，必须先到「球队管理」把该队 adcode 手填为正确地区，再执行「回填参赛球队默认地区」（sync-team-regions）。正确顺序：① 先手填跨区队 adcode → ② 再给联盟设地区 → ③ 最后回填。顺序颠倒（先回填再改）会把跨区队写成联盟所在城市，且因回填遵循「绝不覆盖已有值」语义无法自动纠正，只能人工改回。
+  - 权限：POST /league/{id}/sync-team-regions 挂「联盟管理」组，授权与 PUT /league/update/:id 对齐（`V20261206110000__league_sync_team_regions_api_grant.sql`）
+  - 参考路径：`LeagueApi.syncTeamRegions`, `LeagueService.syncTeamRegions`, `LeagueTeamRegionSyncResultDto`
+  - 详见：`API接口参考/区划数据API.md` 第四节与第九节
 
 ## 依赖关系分析
 - 耦合与内聚

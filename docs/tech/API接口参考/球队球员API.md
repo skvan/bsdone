@@ -78,7 +78,7 @@ A-->>C : 统一响应
 ### 球队管理（Team）
 - 接口概览
   - GET /team/select-options：获取下拉选项
-  - GET /team/list：分页列表（支持排序）
+  - GET /team/list?page=&pageSize=&sortProp=&sortOrder=&region=&provinceAdcode=：分页列表（支持排序；可选按七大区/省份过滤，Issue #751 P1）
   - GET /team/{id}：获取详情
   - POST /team/create：创建球队
   - PUT /team/update/{id}：更新球队
@@ -89,6 +89,7 @@ A-->>C : 统一响应
   - 删除为软删除，记录删除时间与操作人；解散前须无未开打比赛并走完整级联（球员离队/负责人失效）
 - 数据模型要点
   - 包含租户ID、名称、标识、城市、主场、描述、联系方式、展示开关、认证状态、排序等字段（`league_id` 列保留但已废弃恒为 null，实体字段写入停止，Issue #318）
+  - `provinceAdcode`/`cityAdcode`（6~12 位国标区划代码，关联 `sys_china_region.adcode`）：Issue #751 P0 新增，作为「联盟/球员分区域展示」的地区真值来源；球员地区继承所属球队。创建/更新请求体可直接携带两字段（省略则为 null），管理端经 `GET /region/china/children` 省/市级联录入；空串按 null 归一。
 
 ```mermaid
 classDiagram
@@ -102,6 +103,8 @@ class Team {
 +String wordmark
 +String bgImage
 +String city
++String provinceAdcode
++String cityAdcode
 +String stadium
 +String description
 +String contactPhone
@@ -116,7 +119,7 @@ class Team {
 ### 球员管理（Player）
 - 接口概览
   - GET /player/select-options：下拉选项
-  - GET /player/list：分页列表（支持按球队、ID集合、关键字、号码、位置、投打惯用手、状态、加入日期区间筛选）；球队筛选=存在该队“当前”经历，号码/位置筛选按经历段匹配；返回项含 teamEntries
+  - GET /player/list：分页列表（支持按球队、ID集合、关键字、号码、位置、投打惯用手、状态、加入日期区间筛选；可选按七大区/省份过滤，Issue #751 P1）；球队筛选=存在该队“当前”经历，号码/位置筛选按经历段匹配；返回项含 teamEntries
   - GET /player/check-full-name：全名重复性检查
   - GET /player/team-options?teamId=：某队“当前注册”球员可选项（号码/位置取自该队注册段，含投打手、状态，供阵容编辑选择）
   - GET /player/{id}：详情（含 teamEntries 球队经历）
@@ -201,6 +204,34 @@ class PlayerTeam {
 - 演进记录联动：“当前”集合变化时写 join/leave/transfer 事件，并回写 currentJoinRecordId
 - 阵容选择：GET /player/team-options?teamId= 返回该队“当前注册”球员，号码/守备位置取该队注册段（旧版阵容/模板页无需前端改动即受益）
 - 过渡期说明：旧编译版页面（球员列表/详情等）按镜像字段展示，仅显示主队/主背号；新工程（前端重建 B4 批次）将按 teamEntries 完整展示与编辑
+
+### 门户按区过滤（Issue #751 P1）
+
+`GET /team/list` 与 `GET /player/list` 新增两个可选参数（camelCase）：
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| region | String | 大区 code，大小写不敏感：`NORTH` 华北、`NORTHEAST` 东北、`EAST` 华东、`CENTRAL` 华中、`SOUTH` 华南、`SOUTHWEST` 西南、`NORTHWEST` 西北；**缺省/空串/`ALL` = 全区不过滤**（与改动前逐条一致） |
+| provinceAdcode | String | 6 位省份 adcode，必须是七大区目录内 31 个省份之一（如 `310000`）；与 `region` 同时给出时为交集，省份不属于所给大区返回 400 |
+
+- 省份→大区静态映射：`NORTH`=11~15；`NORTHEAST`=21~23；`EAST`=31~37；`CENTRAL`=41~43；`SOUTH`=44~46；`SOUTHWEST`=50~54；`NORTHWEST`=61~65；合计 31 省，港澳台（71/81/82）本期不纳入。目录可由 `GET /region/china/groups` 获取（静态、不查库）。
+- `/team/list`：统一按「前两位」判定——`substring(coalesce(provinceAdcode, cityAdcode), 1, 2)` 命中目标大区的前缀集合（与 `TeamRegionPredicate`、`TeamRepository.findIdsByRegion` 同一规则）。因此省份列误填市码（如 `440300`）仍能按前两位命中华南，不会从所有分区静默消失；两者皆空或不匹配的球队不归任何大区，只在全区（region 缺省/ALL）出现。
+- `/player/list`：球员存在当前所属球队（`bs_player_team.is_current = true`）在该区即命中（球队侧同样按前两位口径）；与既有 `teamId` 组合时取交集（同一当前经历段同时满足）；`ids` 参数分支同样按当前球队做内存交集过滤，无当前球队（自由球员）不归任何大区，过滤后 `total` 与内容一致；`teamId=0`（自由球员）叠加 `region` 时返回空页；未传 `region` 时既有行为逐条不变。
+- `/player/list?deleted=true`（回收站）：**不支持实际区划过滤**——仅当与实际过滤条件同时出现时返回 400：`region` 为七大区之一（非 `ALL`/空串/纯空格），或 `provinceAdcode` 非空（文案键 `region.player.deleted.unsupported`）；`region=ALL`/不传时保持既有回收站分页行为。
+- 非法值统一返回业务码 400（同时映射 HTTP 400），`msg` 按请求语言解析，文案键：`region.group.unknown`（未知大区）、`region.province.invalid`（非法省份）、`region.province.conflict`（省份不属于所给大区）、`region.player.deleted.unsupported`（回收站列表带区过滤）；词典为 `messages.properties` / `messages_zh_TW.properties` / `messages_en.properties`。
+- 权限与范围不变：仍受租户、软删与数据可见域（`AccountScopeService` / `ScopeQuerySupport`）约束。
+- 联赛按区过滤（Issue #751 P3）：`GET /league/list` 同样支持 `region` / `provinceAdcode`，语义与球队列表一致；未设置地区 adcode 的联盟只在全区出现。
+
+```mermaid
+flowchart LR
+A["请求: region/provinceAdcode"] --> B{"解析"}
+B -->|缺省/空/ALL| C["不附加区域条件"]
+B -->|合法大区| D["展开为省份 adcode 集合"]
+B -->|非法| E["400 + messageKey"]
+D --> F["team: 地区列命中 / player: 当前球队经历命中"]
+C --> G["原分页查询"]
+F --> G
+```
 
 ### 教练管理（Coach）
 - 接口概览

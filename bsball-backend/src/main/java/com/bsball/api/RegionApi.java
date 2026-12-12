@@ -15,6 +15,7 @@
 package com.bsball.api;
 
 import com.bsball.common.Result;
+import com.bsball.model.dto.ChinaRegionGroupDto;
 import com.bsball.model.dto.ChinaRegionItemDto;
 import com.bsball.service.RegionService;
 import java.util.List;
@@ -32,6 +33,12 @@ public class RegionApi {
     @GetMapping(value={"/children"})
     public Result<List<ChinaRegionItemDto>> children(@RequestParam(required=false) String parentAdcode) {
         return Result.ok(this.regionService.listChinaChildren(parentAdcode));
+    }
+
+    /** Issue #751 P1：七大区分组目录（静态，不查库；不包含 ALL）。 */
+    @GetMapping(value={"/groups"})
+    public Result<List<ChinaRegionGroupDto>> groups() {
+        return Result.ok(this.regionService.listGroups());
     }
 
     @Generated

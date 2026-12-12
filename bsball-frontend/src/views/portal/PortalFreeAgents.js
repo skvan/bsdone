@@ -6,6 +6,8 @@ import { useI18n } from 'vue-i18n';
 import { playerApi } from '../../api/business';
 import { resolveAssetUrl } from '../../api/request';
 import { useTenantRouter } from '../../composables/useTenantRouter';
+// #751 P2 region：自由球员为全区口径，不给 /player/list 加 region；仅在已选大区时提示
+import { usePortalRegion } from '../../composables/usePortalRegion';
 import { DEFAULT_AVATAR_SVG_PATH, onAvatarError } from '../../utils/placeholderAssets';
 import { POSITION_LABELS } from '../../utils/playerOptions';
 import '../../styles/legacy/portal-free-agents.css';
@@ -15,6 +17,8 @@ export default defineComponent({
   setup() {
     const { t, te, locale } = useI18n();
     const { portalPath } = useTenantRouter();
+    const { isFiltered, syncFromRoute } = usePortalRegion();
+    syncFromRoute();
 
     const loading = ref(false);
     const rows = ref([]);
@@ -71,6 +75,26 @@ export default defineComponent({
     return () =>
       h('div', { class: 'portal-free-agents' }, [
         h('div', { class: 'free-agents-toolbar' }, [h('h2', { class: 'free-agents-title' }, t('freeAgents.title'))]),
+        isFiltered.value
+          ? h(
+              'p',
+              {
+                class: 'free-agents-region-hint',
+                role: 'note',
+                'data-testid': 'free-agents-region-hint',
+                style: {
+                  margin: '0 0 12px',
+                  padding: '8px 12px',
+                  borderLeft: '3px solid var(--bs-accent, #c9a45b)',
+                  borderRadius: '0 6px 6px 0',
+                  background: 'var(--bs-surface-soft, rgba(201, 164, 91, 0.08))',
+                  color: 'var(--bs-text-muted, #6b7785)',
+                  fontSize: '12px'
+                }
+              },
+              t('freeAgents.regionHint')
+            )
+          : null,
         rows.value.length === 0 && !loading.value
           ? h(ElEmpty, { description: t('freeAgents.empty') })
           : h('div', { class: 'free-agents-grid' }, rows.value.map(playerCard)),

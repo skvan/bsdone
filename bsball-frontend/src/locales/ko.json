@@ -483,6 +483,46 @@
     "confirmRefresh": "지금 새로고침",
     "cancelLater": "나중에"
   },
+  "region": {
+    "all": "전체 권역",
+    "allShort": "전체 권역",
+    "north": "화북",
+    "northeast": "동북",
+    "east": "화동",
+    "central": "화중",
+    "south": "화남",
+    "southwest": "서남",
+    "northwest": "서북",
+    "dataScope": "데이터 범위",
+    "selectTitle": "권역별로 찾기",
+    "hint": "권역을 선택하면 대회, 팀, 리그, 기록 순위는 해당 권역 데이터만 표시됩니다. 자유 계약 선수는 전국 기준이 유지됩니다.",
+    "current": "현재 권역",
+    "province": "성",
+    "provinceAll": "전체 성",
+    "clear": "모든 권역 보기",
+    "empty": "이 권역에는 아직 데이터가 없습니다",
+    "dataGapHint": "일부 과거 대회는 권역이 등록되지 않았을 수 있습니다. 데이터가 적으면 '전체 권역'으로 돌아가 확인해 주세요.",
+    "mapUnavailable": "지도 리소스를 사용할 수 없습니다. 아래 권역 버튼을 사용해 주세요.",
+    "mapLoading": "지도 불러오는 중…",
+    "mapTip": "지도에서 성을 클릭하면 해당 권역 전체가 선택됩니다(홍콩·마카오·대만 및 해역은 제외).",
+    "viewSwitch": "지도 보기",
+    "viewTile": "육각 지도",
+    "viewReal": "실제 지도",
+    "mapTipTile": "성 타일을 클릭하면 해당 권역으로 필터링됩니다. 윤곽과 상대 위치는 실제 지리에 따르며 타일 면적은 더 이상 비례하지 않습니다. 베이징·톈진·상하이·홍콩·마카오는 확대 타일과 지시선으로 표시됩니다. 대만을 클릭하면 전체 권역, 홍콩·마카오는 화남에 속합니다.",
+    "styleHex": "허니콤",
+    "styleBlock": "블록형",
+    "barHint": "이 페이지는 선택한 권역으로 필터링되어 있습니다.",
+    "eventsScopeHint": "대회·일정은 선택한 권역으로 필터링되어, 해당 권역에 경기가 있는 대회만 표시됩니다.",
+    "teamsScopeHint": "홈 팀 영역은 선택한 권역으로 필터링됩니다. 대회·소식은 전국 기준으로 표시됩니다.",
+    "leaguesScopeHint": "리그 목록은 선택한 권역으로 필터링되어, 해당 권역에 등록된 리그만 표시됩니다.",
+    "entriesTitle": "권역 콘텐츠로 이동",
+    "entriesSub": "현재 권역: {region}",
+    "entryEvents": "이 권역의 대회·일정 보기",
+    "entryTeams": "이 권역의 팀 보기",
+    "entryLeagues": "이 권역의 리그 보기",
+    "entryStats": "이 권역의 기록 순위 보기",
+    "entryStarPlayers": "이 권역의 스타 선수 보기"
+  },
   "portalLeagues": {
     "title": "리그 목록",
     "apply": "리그 생성 신청",
@@ -500,6 +540,7 @@
   "nav": {
     "leagues": "리그",
     "home": "홈",
+    "regionSelect": "지역 선택",
     "events": "대회",
     "teams": "팀",
     "starPlayers": "스타 선수",
@@ -786,7 +827,8 @@
     "leagues": "리그",
     "clubhouse": "내 홈",
     "intro": "시스템 소개",
-    "welcome": "환영합니다"
+    "welcome": "환영합니다",
+    "portalRegion": "권역별 보기"
   },
   "stadiumDetail": {
     "notFound": "구장을 찾을 수 없습니다.",
@@ -857,6 +899,7 @@
   },
   "home": {
     "eventsTitle": "대회",
+    "regionSelect": "지역 선택",
     "teamsTitle": "팀",
     "newsTitle": "소식",
     "newsTitleEn": "news",
@@ -884,7 +927,8 @@
   },
   "freeAgents": {
     "title": "자유 계약 선수",
-    "empty": "자유 계약 선수가 없습니다"
+    "empty": "자유 계약 선수가 없습니다",
+    "regionHint": "자유 계약 선수는 전국 기준이므로 권역 필터가 적용되지 않습니다."
   },
   "starPlayers": {
     "title": "스타 선수",
@@ -2177,6 +2221,12 @@
     "noPositions": "포지션별 내역이 없습니다"
   },
   "liveGame": {
+    "timer": {
+      "label": "경과 시간",
+      "start": "시작",
+      "pause": "일시정지",
+      "resume": "계속"
+    },
     "revision": {
       "scopeFieldingPositions": "포지션별 수비"
     },
@@ -2197,5 +2247,122 @@
       "partialConfirmOk": "확정",
       "partialDone": "현재 이닝을 로컬 기록으로 확정했습니다. 남은 누락은 경기 후 확인하거나 클라우드에서 복원하세요."
     }
+  },
+  "honors": {
+    "title": "대회 영예",
+    "back": "← 대회 관리로 돌아가기",
+    "refresh": "추천 다시 불러오기",
+    "save": "저장",
+    "saved": "대회 영예가 저장되었습니다",
+    "saveFailed": "저장에 실패했습니다. 잠시 후 다시 시도하세요.",
+    "loadFailed": "대회 영예를 불러오지 못했습니다",
+    "dirtyHint": "저장하지 않은 조정이 있습니다",
+    "discardConfirm": "저장하지 않은 조정이 있습니다. 페이지를 떠나면 사라집니다. 떠나시겠습니까?",
+    "discardTitle": "떠나기 확인",
+    "refreshConfirm": "추천을 다시 불러오면 저장하지 않은 조정이 덮어씌워집니다. 계속하시겠습니까?",
+    "refreshConfirmTitle": "추천 다시 불러오기",
+    "statusEnded": "종료됨",
+    "modeBaseball": "야구",
+    "modeSoftball": "소프트볼",
+    "tabs": {
+      "lineup": "베스트 라인업",
+      "awards": "개인상"
+    },
+    "ruleTitle": "선정 규칙",
+    "ruleGames": "편성 경기 {n}",
+    "ruleBatting": "타자 기준: PA ≥ {minPa}",
+    "rulePitching": "투수 기준: IP ≥ {minIp}",
+    "ruleLineupScope": "대회 전체 기록, 각 선수는 한 포지션에만 배치, 출전 자격을 충족한 선수만 집계",
+    "ruleAwards": "대회 전체 기록 기준, 한 선수가 여러 상을 동시에 받을 수 있습니다",
+    "ruleGoldGlove": "골드글러브 기준: 수비 이닝 ≥ {minInnings}",
+    "ruleSilver": "실버슬러거는 투수(P)를 제외하고 지명타자(DH)를 포함합니다",
+    "noPlayer": "선정 없음",
+    "sampleSmall": "표본 부족",
+    "manual": "수동 조정",
+    "systemRecommended": "시스템 추천",
+    "replace": "교체",
+    "restore": "추천 복원",
+    "fieldTitle": "구장 개요",
+    "summary": "선정 개요",
+    "determined": "확정 포지션",
+    "manualCount": "수동 조정",
+    "recommendedCount": "시스템 추천",
+    "dhHint": "구장의 포지션이나 아래 카드를 클릭하면 선수를 교체할 수 있습니다. 수동 조정은 저장 후 적용됩니다.",
+    "legendManual": "수동 조정",
+    "legendRecommended": "시스템 추천",
+    "legendSample": "표본 부족",
+    "positionsTitle": "포지션별 상세",
+    "positionsHint": "총 {total}개 포지션",
+    "stats": {
+      "avg": "AVG",
+      "obp": "OBP",
+      "slg": "SLG",
+      "ops": "OPS",
+      "hr": "HR",
+      "rbi": "RBI",
+      "sb": "SB",
+      "pa": "PA",
+      "gp": "GP",
+      "era": "ERA",
+      "whip": "WHIP",
+      "ip": "IP",
+      "so": "SO",
+      "w": "W",
+      "l": "L",
+      "sv": "SV",
+      "po": "PO",
+      "a": "A",
+      "e": "E",
+      "dp": "DP",
+      "inn": "INN",
+      "pb": "PB",
+      "tcPct": "수비율",
+      "record": "승-패"
+    },
+    "pos": {
+      "C": "포수",
+      "P": "투수",
+      "1B": "1루수",
+      "2B": "2루수",
+      "3B": "3루수",
+      "SS": "유격수",
+      "LF": "좌익수",
+      "CF": "중견수",
+      "RF": "우익수",
+      "DH": "지명타자",
+      "XF": "자유 수비"
+    },
+    "dialog": {
+      "titleSlot": "선수 교체 · {name}",
+      "titleAward": "선수 교체 · {name}",
+      "selectLabel": "선수 선택",
+      "searchPlaceholder": "이름 또는 팀으로 검색",
+      "groupPosition": "이 포지션 출전 선수({metric} 순)",
+      "groupAward": "이 상의 후보 선수({metric} 순)",
+      "groupOthers": "기타 출전 선수(검색 가능)",
+      "noCandidates": "선택 가능한 선수가 없습니다",
+      "empty": "선수를 선택하세요",
+      "appearance": "{position} 출전 {games}경기",
+      "conflict": "{position}에 이미 선정됨",
+      "hint": "교체 후 저장을 눌러야 적용됩니다",
+      "confirm": "확인"
+    },
+    "errors": {
+      "notEnded": "대회가 종료된 후에만 대회 영예를 선정할 수 있습니다",
+      "conflict": "이 선수는 이미 {position}에 선정되어 있습니다. 한 선수가 여러 포지션을 차지할 수 없습니다",
+      "saveForbidden": "대회 영예를 저장할 권한이 없습니다",
+      "saveInvalid": "저장 내용이 선정 규칙에 맞지 않습니다. 확인 후 다시 시도하세요",
+      "staleSave": "다른 사용자가 대회 영예를 수정했습니다. 새로 고치면 최신 내용이 표시됩니다."
+    }
+  },
+  "awards": {
+    "mvp": "최우수선수",
+    "bestPitcher": "최우수 투수",
+    "goldGlove": "골드글러브",
+    "silverSlugger": "실버슬러거",
+    "goldGloveHint": "수비 위치별 선정, 투수 포함(소프트볼은 XF 포함)",
+    "silverHint": "수비 위치별 선정, 투수 제외, 지명타자 포함",
+    "noteXf": "소프트볼: 베스트 라인업과 실버슬러거는 XF를 포함하며 골드글러브도 XF를 포함합니다.",
+    "fieldingRate": "수비율"
   }
 }

@@ -31,7 +31,7 @@ test('同一 play 承接暴投/捕逸走普通进垒，不再要求失误守备�
 
 test('漏接三振捕逸仍给捕手记 PB（保留入口）', () => {
   const src = read('../src/views/admin/LiveGame.js');
-  const body = slice(src, 'function ii(e,t,a){', 'function So(e,t){');
+  const body = slice(src, 'function ii(e,t){', 'function So(e,t){');
   assert.match(body, /paceCatcherStat\("pb"\)/, '漏接三振捕逸未记 PB');
 });
 

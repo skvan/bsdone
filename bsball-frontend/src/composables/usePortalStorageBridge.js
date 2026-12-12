@@ -3,6 +3,8 @@
 import { onMounted, onUnmounted } from 'vue';
 import { i18n } from '../i18n';
 import { usePortalThemeStore } from '../stores/portalTheme';
+// #751 P2 region：跨标签同步门户大区存储
+import { usePortalRegionStore } from '../stores/portalRegion';
 import { useAppConfigStore } from '../stores/appConfig';
 import { createSingleFlightDebounce } from '../utils/singleFlightDebounce';
 
@@ -30,6 +32,12 @@ function onStorageChange(event) {
   }
   if (event.key === 'bs-ball-portal-theme') {
     usePortalThemeStore().reloadFromStorage();
+    return;
+  }
+  // #751 P2 region：仅当本标签无 URL 大区参数时跟随持久值（URL 是运行时真相）
+  if (event.key === 'bs-ball-portal-region') {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.get('region') && !params.get('provinceAdcode')) usePortalRegionStore().hydrateFromStorage();
     return;
   }
   if (event.key === 'bsball.portal.fieldSettingsGuide.v1') {

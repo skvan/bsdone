@@ -483,6 +483,46 @@
     "confirmRefresh": "今すぐ再読み込み",
     "cancelLater": "後で"
   },
+  "region": {
+    "all": "すべての地区",
+    "allShort": "全地域",
+    "north": "華北",
+    "northeast": "東北",
+    "east": "華東",
+    "central": "華中",
+    "south": "華南",
+    "southwest": "西南",
+    "northwest": "西北",
+    "dataScope": "データ範囲",
+    "selectTitle": "地区から探す",
+    "hint": "地区を選ぶと、大会・チーム・リーグ・成績ランキングはその地区のデータのみ表示されます。フリーエージェントは全国集計のままです。",
+    "current": "現在の地区",
+    "province": "省",
+    "provinceAll": "すべての省",
+    "clear": "すべての地区を見る",
+    "empty": "この地区にはまだデータがありません",
+    "dataGapHint": "一部の過去大会には地区が登録されていない場合があります。データが少ない場合は「すべての地区」に戻してご確認ください。",
+    "mapUnavailable": "地図リソースを利用できません。下の地区ボタンをご利用ください。",
+    "mapLoading": "地図を読み込み中…",
+    "mapTip": "地図上の省をクリックすると地区全体を選択できます（香港・マカオ・台湾と海域は対象外です）。",
+    "viewSwitch": "地図ビュー",
+    "viewTile": "六角マップ",
+    "viewReal": "実地図",
+    "mapTipTile": "省份のタイルをクリックするとその所属地区で絞り込めます。輪郭と相対位置は実地理に基づき、タイル面積は比率どおりではありません。北京・天津・上海・香港・マカオは拡大タイルと引き出し線で表示します。台湾をクリックすると全地域、香港・マカオは華南に属します。",
+    "styleHex": "ハニカム",
+    "styleBlock": "ブロック状",
+    "barHint": "このページは選択した地区で絞り込まれています。",
+    "eventsScopeHint": "大会・日程は選択した地区で絞り込まれ、この地区に試合がある大会のみ表示されます。",
+    "teamsScopeHint": "ホームのチーム欄は選択した地区で絞り込まれます。大会・ニュースは全国のままです。",
+    "leaguesScopeHint": "リーグ一覧は選択した地区で絞り込まれ、この地区に登録されたリーグのみ表示されます。",
+    "entriesTitle": "この地区のコンテンツへ",
+    "entriesSub": "現在の地区：{region}",
+    "entryEvents": "この地区の大会・日程を見る",
+    "entryTeams": "この地区のチームを見る",
+    "entryLeagues": "この地区のリーグを見る",
+    "entryStats": "この地区の成績ランキングを見る",
+    "entryStarPlayers": "この地区のスター選手を見る"
+  },
   "portalLeagues": {
     "title": "リーグ一覧",
     "apply": "リーグ作成を申請",
@@ -500,6 +540,7 @@
   "nav": {
     "leagues": "リーグ",
     "home": "ホーム",
+    "regionSelect": "地域選択",
     "events": "大会",
     "teams": "チーム",
     "starPlayers": "スター選手",
@@ -787,7 +828,8 @@
     "leagues": "リーグ",
     "clubhouse": "マイホーム",
     "intro": "システム紹介",
-    "welcome": "ようこそ"
+    "welcome": "ようこそ",
+    "portalRegion": "地区別表示"
   },
   "stadiumDetail": {
     "notFound": "球場が見つからないか、削除されています。",
@@ -858,6 +900,7 @@
   },
   "home": {
     "eventsTitle": "大会",
+    "regionSelect": "地域選択",
     "teamsTitle": "チーム",
     "newsTitle": "ニュース",
     "newsTitleEn": "news",
@@ -885,7 +928,8 @@
   },
   "freeAgents": {
     "title": "フリーエージェント",
-    "empty": "フリーエージェントはいません"
+    "empty": "フリーエージェントはいません",
+    "regionHint": "フリーエージェントは全国集計のため、地区フィルターの対象外です。"
   },
   "starPlayers": {
     "title": "スター選手",
@@ -2180,6 +2224,12 @@
     "noPositions": "ポジション別の明細はありません"
   },
   "liveGame": {
+    "timer": {
+      "label": "経過時間",
+      "start": "開始",
+      "pause": "一時停止",
+      "resume": "再開"
+    },
     "revision": {
       "scopeFieldingPositions": "ポジション別守備"
     },
@@ -2200,5 +2250,122 @@
       "partialConfirmOk": "確定する",
       "partialDone": "現在のイニングをローカル記録で確定しました。残りの不足は試合後に確認するかクラウドから復元してください。"
     }
+  },
+  "honors": {
+    "title": "大会栄誉",
+    "back": "← イベント管理に戻る",
+    "refresh": "推薦を再取得",
+    "save": "保存",
+    "saved": "大会栄誉を保存しました",
+    "saveFailed": "保存に失敗しました。しばらくしてから再試行してください。",
+    "loadFailed": "大会栄誉の読み込みに失敗しました",
+    "dirtyHint": "未保存の調整があります",
+    "discardConfirm": "未保存の調整があります。ページを離れると失われます。離れますか？",
+    "discardTitle": "離脱の確認",
+    "refreshConfirm": "推薦を再取得すると未保存の調整が上書きされます。続行しますか？",
+    "refreshConfirmTitle": "推薦を再取得",
+    "statusEnded": "終了済み",
+    "modeBaseball": "野球",
+    "modeSoftball": "ソフトボール",
+    "tabs": {
+      "lineup": "ベストナイン",
+      "awards": "個人賞"
+    },
+    "ruleTitle": "選考ルール",
+    "ruleGames": "消化試合数 {n}",
+    "ruleBatting": "打者基準：PA ≥ {minPa}",
+    "rulePitching": "投手基準：IP ≥ {minIp}",
+    "ruleLineupScope": "大会全体の成績。各選手は 1 ポジションのみ。出場資格を満たす選手のみ集計",
+    "ruleAwards": "大会全体の成績で集計。1 人の選手が複数の賞を同時受賞できます",
+    "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}",
+    "ruleSilver": "シルバースラッガーは投手（P）を除き、指名打者（DH）を含みます",
+    "noPlayer": "該当なし",
+    "sampleSmall": "サンプル不足",
+    "manual": "手動調整",
+    "systemRecommended": "システム推薦",
+    "replace": "交代",
+    "restore": "推薦に戻す",
+    "fieldTitle": "球場概要",
+    "summary": "選考概要",
+    "determined": "確定ポジション",
+    "manualCount": "手動調整",
+    "recommendedCount": "システム推薦",
+    "dhHint": "球場上のポジションまたは下のカードをクリックすると選手を交代できます。手動調整は保存後に反映されます。",
+    "legendManual": "手動調整",
+    "legendRecommended": "システム推薦",
+    "legendSample": "サンプル不足",
+    "positionsTitle": "ポジション別詳細",
+    "positionsHint": "全 {total} ポジション",
+    "stats": {
+      "avg": "AVG",
+      "obp": "OBP",
+      "slg": "SLG",
+      "ops": "OPS",
+      "hr": "HR",
+      "rbi": "RBI",
+      "sb": "SB",
+      "pa": "PA",
+      "gp": "GP",
+      "era": "ERA",
+      "whip": "WHIP",
+      "ip": "IP",
+      "so": "SO",
+      "w": "W",
+      "l": "L",
+      "sv": "SV",
+      "po": "PO",
+      "a": "A",
+      "e": "E",
+      "dp": "DP",
+      "inn": "INN",
+      "pb": "PB",
+      "tcPct": "守備率",
+      "record": "勝-敗"
+    },
+    "pos": {
+      "C": "捕手",
+      "P": "投手",
+      "1B": "一塁手",
+      "2B": "二塁手",
+      "3B": "三塁手",
+      "SS": "遊撃手",
+      "LF": "左翼手",
+      "CF": "中堅手",
+      "RF": "右翼手",
+      "DH": "指名打者",
+      "XF": "自由守備"
+    },
+    "dialog": {
+      "titleSlot": "選手を交代 · {name}",
+      "titleAward": "選手を交代 · {name}",
+      "selectLabel": "選手を選択",
+      "searchPlaceholder": "名前またはチームで検索",
+      "groupPosition": "このポジションの出場選手（{metric} 順）",
+      "groupAward": "この賞の候補選手（{metric} 順）",
+      "groupOthers": "その他の出場選手（検索可）",
+      "noCandidates": "選択できる選手がいません",
+      "empty": "選手を選択してください",
+      "appearance": "{position} 出場 {games} 試合",
+      "conflict": "{position} に選出済み",
+      "hint": "交代後は保存をクリックすると反映されます",
+      "confirm": "確定"
+    },
+    "errors": {
+      "notEnded": "大会終了後にのみ大会栄誉を選考できます",
+      "conflict": "この選手はすでに {position} に選出されています。同一選手を複数ポジションに配置できません",
+      "saveForbidden": "大会栄誉を保存する権限がありません",
+      "saveInvalid": "保存内容が選考ルールに違反しています。確認して再試行してください",
+      "staleSave": "大会栄誉は他のユーザーによって変更されました。更新後、最新の内容が表示されます。"
+    }
+  },
+  "awards": {
+    "mvp": "最優秀選手",
+    "bestPitcher": "最優秀投手",
+    "goldGlove": "ゴールドグラブ",
+    "silverSlugger": "シルバースラッガー",
+    "goldGloveHint": "守備位置別に選出。投手を含みます（ソフトボールは XF も含む）",
+    "silverHint": "守備位置別に選出。投手を除き、指名打者を含みます",
+    "noteXf": "ソフトボール：ベストナインとシルバースラッガーは XF を含み、ゴールドグラブにも XF が含まれます。",
+    "fieldingRate": "守備率"
   }
 }

@@ -26,6 +26,8 @@ import { useEventGames as Ct } from '../../composables/useEventGames';
 import { computeEventGroups as Nt } from '../../composables/useEventGames';
 import { getEventYear as Ft } from '../../composables/useEventGames';
 import '../../styles/legacy/portal-events.css';
+// #751 P2 评审 M1：大区作用域指示（勿手改文件的登记性偏离；数据收窄仍由 useEventGames 负责）
+import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
 var Vt={
   class:"portal-events"
 }
@@ -87,7 +89,7 @@ var Vt={
     ),ae=f(null);
     let G=0,T=null;
     const{
-      loading:h,error:me,events:x,gamesWithMeta:ne,teamsFull:le,retry:Ce
+      loading:h,error:me,events:x,gamesWithMeta:ne,teamsFull:le,retry:Ce,isFiltered:Rf
     }
     =Ct(),Ne=Nt(x,ne,u,S,k,V,I),j=$(()=>{
       const e=Ne.value.filter(t=>t.games.length>0);
@@ -453,7 +455,10 @@ var Vt={
     }
     ),(e,t)=>{
       const a=et,s=ze,p=st,y=lt,v=it,L=nt,ue=dt,J=tt;
-      return o(),c("div",Vt,[E("div",Dt,[i(xt,{
+      return o(),c("div",Vt,[i(PortalRegionBar,{
+        key:"region-scope",mode:"indicator",hintKey:"region.eventsScopeHint"
+      }
+      ),E("div",Dt,[i(xt,{
         years:S.value,"onUpdate:years":t[0]||(t[0]=n=>S.value=n),"event-id":u.value,"onUpdate:eventId":t[1]||(t[1]=n=>u.value=n),"team-ids":k.value,"onUpdate:teamIds":t[2]||(t[2]=n=>k.value=n),"game-status":V.value,"onUpdate:gameStatus":t[3]||(t[3]=n=>V.value=n),"game-mode":I.value,"onUpdate:gameMode":t[4]||(t[4]=n=>I.value=n),"year-options":Fe.value,"events-for-select":se.value,"teams-full":l(le),onChange:Se
       }
       ,null,8,["years","event-id","team-ids","game-status","game-mode","year-options","events-for-select","teams-full"]),i(s,{
@@ -538,7 +543,7 @@ var Vt={
         )]),_:1
       }
       )])),64))])])),64))])):!l(h)&&j.value.length===0?(o(),c("div",Lt,[i(y,{
-        description:l(r)("events.noEventsOrGames")
+        description:l(r)(Rf.value?"region.empty":"events.noEventsOrGames")
       }
       ,null,8,["description"])])):(o(),c("div",Ut,[fe.value>0&&(l(d)==="list"||l(d)==="calendar")?(o(),H(ue,{
         key:0,type:"info",closable:!1,"show-icon":"",class:"undated-schedule-alert"

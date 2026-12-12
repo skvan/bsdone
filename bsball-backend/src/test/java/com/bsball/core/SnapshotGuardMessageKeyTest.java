@@ -52,6 +52,15 @@ import org.springframework.web.servlet.LocaleResolver;
 class SnapshotGuardMessageKeyTest {
 
     private static final String WIPED_KEY = "snapshot.guard.events.wiped";
+    /**
+     * 词典键 → 应当引用它的源文件（前缀登记）。Issue #751 P1 后词典不再只服务快照守门：
+     * region.* 由 {@code ChinaRegionGroups} 解析，其余仍归 GameService。新增词典键必须先在此登记，
+     * 否则「不留孤儿键」那条会红——守的是同一件事：一句文案背后必须有一处代码真的在用它。
+     */
+    private static final java.util.Map<String, String> KEY_OWNERS = java.util.Map.of(
+            "snapshot.", "com/bsball/service/GameService.java",
+            "reconstruct.", "com/bsball/service/GameService.java",
+            "region.", "com/bsball/utils/ChinaRegionGroups.java");
     /** messages_en.properties 里的招牌词：出现即说明响应真的是英文。 */
     private static final String EN_MARK = "Restore Session from Cloud";
     private static final Locale DEFAULT_LOCALE = Locale.getDefault();
@@ -88,12 +97,20 @@ class SnapshotGuardMessageKeyTest {
     }
 
     private String extractMsg(MvcResult res) throws Exception {
+        return extractMsg(res, 409, 200);
+    }
+
+    private String extractMsg(MvcResult res, int expectedBusinessCode) throws Exception {
+        return extractMsg(res, expectedBusinessCode, 200);
+    }
+
+    private String extractMsg(MvcResult res, int expectedBusinessCode, int expectedHttpStatus) throws Exception {
         String body = res.getResponse().getContentAsString(StandardCharsets.UTF_8);
         Result<?> parsed = new com.fasterxml.jackson.databind.ObjectMapper()
                 .readValue(body, Result.class);
-        assertEquals(200, res.getResponse().getStatus(),
-                "409 是业务码不是 HTTP 状态（request.js 靠 body.code 判）：" + body);
-        assertEquals(409, parsed.getCode(), body);
+        assertEquals(expectedHttpStatus, res.getResponse().getStatus(),
+                "HTTP 状态与业务码映射不符（409 走 200，400 走 400）：" + body);
+        assertEquals(expectedBusinessCode, parsed.getCode(), body);
         return parsed.getMsg();
     }
 
@@ -261,6 +278,23 @@ class SnapshotGuardMessageKeyTest {
     }
 
     @Test
+    @DisplayName("region.* 三键在三种语言下用字符串参数真过 MessageFormat：注入原文、无残留花括号")
+    void regionKeysRenderWithStringArgumentsInEveryLocale() throws Exception {
+        // 上面的全键遍历统一拿 Integer 当参数；region.* 的实际参数是字符串（大区代码/adcode），
+        // 这里按真实类型再过一遍：{0} 对字符串是原样 toString，既不该被数字格式化，也不该丢字符。
+        String[] args = {"XX", "NORTH"};
+        for (String key : new String[] {"region.group.unknown", "region.province.invalid", "region.province.conflict"}) {
+            for (String locale : new String[] {"zh-CN", "zh-TW", "en"}) {
+                String file = localeFileOf(locale);
+                String msg = extractMsg(call("region:" + key, locale, null), 400, 400);
+                assertEquals(expectedText(file, key, args), msg, locale + " / " + key + " 解出来的不是词典那句话");
+                assertTrue(msg.contains("XX"), locale + " / " + key + " 没把字符串参数插进去：" + msg);
+                assertFalse(msg.contains("{") || msg.contains("}"), locale + " / " + key + " 残留了花括号：" + msg);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("application.yml 的 spring.messages 与本测试装 MessageSource 的方式一致")
     void applicationYmlMatchesHowTheBundleIsAssembled() throws Exception {
         // 本测试手装的 MessageSource 只在「和线上那份装法相同」时才有意义。这句比对不是重复啰嗦：
@@ -281,10 +315,36 @@ class SnapshotGuardMessageKeyTest {
         // 上面那些语言选择的例（探针自己的键字面量在词典里查不到，只好退原文）。
         // 本条独有的那一格是反方向：词典里多出一个没人引用的键（新增忘接线、或删了某条
         // 拒收分支却留着文案）。那一格其他例子都不会动，只有这里会红。
-        String guard = readSource("com/bsball/service/GameService.java");
+        // Issue #751 P1 起按键前缀分派：GameService 与 ChinaRegionGroups 各自认领自己那批键。
+        java.util.Map<String, String> sources = new java.util.HashMap<>();
         for (String key : keysOf("messages")) {
-            assertTrue(guard.contains("\"" + key + "\""),
-                    "词典键 " + key + " 在 GameService 里没被引用");
+            String owner = ownerSourceOf(key);
+            assertNotNull(owner, "词典键 " + key + " 没登记归属源文件：新增键须在 KEY_OWNERS 登记，否则孤儿检查形同虚设");
+            if (!sources.containsKey(owner)) {
+                sources.put(owner, readSource(owner));
+            }
+            assertTrue(sources.get(owner).contains("\"" + key + "\""),
+                    "词典键 " + key + " 在 " + owner + " 里没被引用");
+        }
+    }
+
+    /** 按键前缀找归属源文件；未登记返回 null（由调用方断言失败）。 */
+    private static String ownerSourceOf(String key) {
+        return KEY_OWNERS.entrySet().stream()
+                .filter(e -> key.startsWith(e.getKey()))
+                .map(java.util.Map.Entry::getValue)
+                .findFirst()
+                .orElse(null);
+    }
+
+    @Test
+    @DisplayName("KEY_OWNERS 前缀互斥：任一 key 最多命中一个 owner，不靠 Map 迭代顺序默默兜底")
+    void keyOwnerPrefixesAreMutuallyExclusive() throws Exception {
+        // ownerSourceOf 用 findFirst：若两个 owner 前缀重叠（如新增 region.xxx 又叠上 "re"），
+        // 归属会取决于 Map 遍历顺序，孤儿检查就成了掷骰。这条把「最多一个 owner」显式钉死。
+        for (String key : keysOf("messages")) {
+            long hits = KEY_OWNERS.keySet().stream().filter(key::startsWith).count();
+            assertTrue(hits <= 1, "词典键 " + key + " 命中了 " + hits + " 个 owner 前缀：" + KEY_OWNERS.keySet());
         }
     }
 
@@ -311,16 +371,20 @@ class SnapshotGuardMessageKeyTest {
         return "messages";
     }
 
-    /** 不经过 MessageFormat 的期望值：只把 {@code {N,number,#}} 换成第 N 个参数。 */
+    /** 不经过 MessageFormat 的期望值：把 {@code {N,number,#}} 或 {@code {N}} 换成第 N 个参数。 */
     private static String expectedText(String bundleFile, String key, String[] args) throws Exception {
         try (var in = new ClassPathResource(bundleFile + ".properties").getInputStream()) {
             String raw = new PropertyResourceBundle(in).getString(key);
             String out = raw;
+            // 先长后短：{0,number,#} 必须先于 {0} 替换，否则会留下 ",number,#}"。
             for (int i = 0; i < args.length; i++) {
                 out = out.replace("{" + i + ",number,#}", args[i]);
             }
+            for (int i = 0; i < args.length; i++) {
+                out = out.replace("{" + i + "}", args[i]);
+            }
             assertFalse(out.contains("{") || out.contains("}"),
-                    "本探针只认 {N,number,#} 这一种占位符写法，" + bundleFile + "/" + key + " 用了别的：" + raw);
+                    "本探针只认 {N} 与 {N,number,#} 两种占位符写法，" + bundleFile + "/" + key + " 用了别的：" + raw);
             return out;
         }
     }
@@ -362,6 +426,11 @@ class SnapshotGuardMessageKeyTest {
                         // 参数一律给两个：现有模板最多用到 {1}，多出来的参数 MessageFormat 会忽略
                         throw new BusinessException(409, "兜底原文 24", probe.substring(4),
                                 Integer.valueOf(24), Integer.valueOf(18));
+                    }
+                    if (probe.startsWith("region:")) {
+                        // 按真实参数类型（字符串）发：验证 {0}/{1} 注入的是原文而不是数字格式化
+                        throw new BusinessException(400, "兜底原文 XX", probe.substring(7),
+                                "XX", "NORTH");
                     }
                     throw new IllegalStateException("unknown probe: " + probe);
             }
