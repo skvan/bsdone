@@ -32,7 +32,6 @@ import GameStageFields from '../../components/admin/GameStageFields.vue';
 import { fetchResult } from '../../api/request';
 import { lineupTemplateApi as lo } from '../../api/business';
 import { useTenantRouter as ki } from '../../composables/useTenantRouter';
-import { useFixedOperationColumn as Vi } from '../../composables/useListTable';
 import { useListTableAttrs as go } from '../../composables/useListTable';
 import { DEFAULT_SORT_GAME_TIME as _i } from '../../composables/useListTable';
 import { DEFAULT_SORT as wi } from '../../composables/useListTable';
@@ -40,6 +39,9 @@ import { useModalClose as Ii } from '../../composables/useModalClose';
 import { useSubmitLock as Si } from '../../composables/useSubmitLock';
 import { formatGameStatusLabel as Ti } from '../../utils/dateExtras';
 import { usePermission as ko } from '../../composables/usePermission';
+// #40：快速记录入口闸门（saveResult 权限 OR quick_record 功能＋球队绑定，拍板口径见 utils/quickRecordGate.js）
+import { useAuthStore } from '../../stores/auth';
+import { hasQuickRecordGate } from '../../utils/quickRecordGate';
 import { makeStatKey as Ci } from '../../utils/gamePlayerStat';
 import { inferPitchAbState as inferPitchAb, syncAutoPitchAb as syncPitchAb, toSavePitchAb as savePitchAb } from '../../utils/pitchAbState';
 import { createBatterStatDefaults as Xe } from '../../utils/gamePlayerStat';
@@ -629,10 +631,10 @@ var Li={
     =di(),{
       hasPerm:ie
     }
-    =ko(),we=P(null),Ee=P([]),Ie=go({
+    =ko(),qrAuth=useAuthStore(),qrGate=M(()=>hasQuickRecordGate(qrAuth.user,ie)),we=P(null),Ee=P([]),Ie=go({
       defaultSort:_i
     }
-    ),ve=Vi();
+    );
     const _rr=pi();
     function ze($,q){
       const he=$==null||$==="",ce=q==null||q==="";
@@ -781,7 +783,7 @@ var Li={
             ,1032,["type"])]),_:1
           }
           ),s(re,{
-            label:"操作","min-width":"240",fixed:Y(ve),"class-name":"col-operation"
+            label:"操作","min-width":"240",fixed:"right","class-name":"col-operation"
           }
           ,{
             default:o(({
@@ -799,7 +801,7 @@ var Li={
             ,{
               default:o(()=>[...q[11]||(q[11]=[R("继续录入",-1)])]),_:1
             }
-            ,8,["onClick"])):j("",!0),(K.status==="live"||K.status==="scheduled")&&Y(ie)("business:game:saveResult")?(a(),V(he,{
+            ,8,["onClick"])):j("",!0),(K.status==="live"||K.status==="scheduled")&&Y(qrGate)?(a(),V(he,{
               key:8,link:"",type:"warning",onClick:ne=>$.$emit("quickRecord",K)
             }
             ,{

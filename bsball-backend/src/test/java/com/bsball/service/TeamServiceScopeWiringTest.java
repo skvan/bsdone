@@ -27,7 +27,9 @@ import com.bsball.common.PageResult;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
+import com.bsball.model.dto.ManagedTeamDto;
 import com.bsball.model.entity.Team;
+import com.bsball.model.entity.TeamManager;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
@@ -252,6 +254,93 @@ class TeamServiceScopeWiringTest {
         assertEquals(403, ex.getCode());
         assertEquals("无权删除该球队", ex.getMessage());
         verify(resourceGuard, never()).assertCanManageTeam(any());
+    }
+
+    // ------------------------------------------------------------------ 任务 #36：listMyManaged
+
+    @Test
+    @DisplayName("my-managed 未登入：401「请先登录」且不查库")
+    void listMyManaged_notLoggedIn_401() {
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.listMyManaged());
+        assertEquals(401, ex.getCode());
+        assertEquals("请先登录", ex.getMessage());
+        verifyNoInteractions(teamManagerRepository, teamRepository);
+    }
+
+    @Test
+    @DisplayName("my-managed 无 bs_team_manager 行：空集且不查球队、不走可见范围推断")
+    void listMyManaged_noManagerRows_empty_noTeamQuery() {
+        CurrentUserHolder.set(7L, TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(teamManagerRepository.findByUserIdAndTenantIdAndStatusAndDeletedAtIsNull(7L, TENANT_ID, TeamManager.STATUS_ACTIVE))
+                .thenReturn(List.of());
+
+        assertEquals(List.of(), service.listMyManaged());
+
+        verify(teamRepository, never()).findByIdInIncludingDissolved(any());
+        verifyNoInteractions(scopeQuerySupport);
+    }
+
+    @Test
+    @DisplayName("my-managed 正常输出：{id,name,shortName,logo,leagueId}，以 bs_team_manager 为唯一权威")
+    void listMyManaged_returnsContractFields() {
+        CurrentUserHolder.set(7L, TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(teamManagerRepository.findByUserIdAndTenantIdAndStatusAndDeletedAtIsNull(7L, TENANT_ID, TeamManager.STATUS_ACTIVE))
+                .thenReturn(List.of(manager(100L), manager(101L)));
+        Team a = team(100L, TENANT_ID);
+        a.setShortName("A队");
+        a.setLogo("/logo/a.png");
+        a.setLeagueId(5L);
+        Team b = team(101L, TENANT_ID);
+        b.setShortName("B队");
+        when(teamRepository.findByIdInIncludingDissolved(List.of(100L, 101L))).thenReturn(List.of(b, a));
+
+        List<ManagedTeamDto> out = service.listMyManaged();
+
+        assertEquals(2, out.size());
+        assertEquals(new ManagedTeamDto(100L, "球队100", "A队", "/logo/a.png", 5L), out.get(0), "按 bs_team_manager 顺序输出");
+        assertEquals(new ManagedTeamDto(101L, "球队101", "B队", null, null), out.get(1));
+        verifyNoInteractions(scopeQuerySupport);
+    }
+
+    @Test
+    @DisplayName("my-managed 过滤：软删球队与他租户球队一律剔除（仓储含已解散球队，须自行过滤）")
+    void listMyManaged_filtersSoftDeletedAndCrossTenant() {
+        CurrentUserHolder.set(7L, TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(teamManagerRepository.findByUserIdAndTenantIdAndStatusAndDeletedAtIsNull(7L, TENANT_ID, TeamManager.STATUS_ACTIVE))
+                .thenReturn(List.of(manager(100L), manager(101L), manager(102L)));
+        Team ok = team(100L, TENANT_ID);
+        Team dissolved = team(101L, TENANT_ID);
+        dissolved.setDeletedAt(java.time.LocalDateTime.now());
+        Team crossTenant = team(102L, OTHER_TENANT);
+        when(teamRepository.findByIdInIncludingDissolved(List.of(100L, 101L, 102L)))
+                .thenReturn(List.of(ok, dissolved, crossTenant));
+
+        List<ManagedTeamDto> out = service.listMyManaged();
+
+        assertEquals(1, out.size());
+        assertEquals(100L, out.get(0).id());
+    }
+
+    @Test
+    @DisplayName("my-managed 重复负责行去重：同一球队只输出一次")
+    void listMyManaged_distinctTeamIds() {
+        CurrentUserHolder.set(7L, TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(teamManagerRepository.findByUserIdAndTenantIdAndStatusAndDeletedAtIsNull(7L, TENANT_ID, TeamManager.STATUS_ACTIVE))
+                .thenReturn(List.of(manager(100L), manager(100L)));
+        when(teamRepository.findByIdInIncludingDissolved(List.of(100L))).thenReturn(List.of(team(100L, TENANT_ID)));
+
+        assertEquals(1, service.listMyManaged().size());
+    }
+
+    private static TeamManager manager(long teamId) {
+        TeamManager tm = new TeamManager();
+        tm.setTeamId(teamId);
+        tm.setStatus(TeamManager.STATUS_ACTIVE);
+        return tm;
     }
 
     private static Team team(long id, long tenantId) {

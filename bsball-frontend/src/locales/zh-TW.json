@@ -590,6 +590,112 @@
     "portalLoginEntry": "登入 / 註冊",
     "accountProfile": "個人資料"
   },
+  "portal": {
+    "entry": {
+      "title": "門戶入口",
+      "lead": "選擇進入方式，或登入後管理你的球隊與主場",
+      "guestBrowse": "免登入進入",
+      "guestBrowseDesc": "按大區瀏覽賽事、球隊排名與球員統計",
+      "login": "登入",
+      "loginDesc": "登入後進入 MY TEAM 或我的主場",
+      "chooseTitle": "歡迎回來，{name}",
+      "chooseLead": "選擇你要去的地方",
+      "myTeamDesc": "管理你負責的球隊：快速記錄與球隊數據",
+      "myClubhouseDesc": "查看你的個人數據駕駛艙",
+      "browsePortal": "先逛逛門戶",
+      "loading": "正在確認登入狀態…"
+    },
+    "myTeam": {
+      "nav": {
+        "myTeam": "MY TEAM",
+        "myClubhouse": "我的主場"
+      },
+      "title": "MY TEAM · 我的球隊",
+      "lead": "管理你負責的球隊：名冊、數據與球員明細",
+      "checking": "正在確認資格…",
+      "switchTeam": "切換球隊",
+      "loadTeamsFailed": "球隊清單載入失敗",
+      "emptyTeams": "暫無可管理的球隊",
+      "emptyTeamsDesc": "你還沒有被指派為任何球隊的負責人。如有疑問請聯繫聯盟管理員，也可以先去我的主場查看個人數據。",
+      "actions": {
+        "quickRecord": "快速記錄"
+      },
+      "tabs": {
+        "roster": "球隊名冊",
+        "stats": "球員數據"
+      },
+      "detail": {
+        "title": "球員明細",
+        "openPortal": "查看門戶主頁"
+      },
+      "roster": {
+        "searchPlaceholder": "搜尋球員姓名",
+        "invite": "邀請球員",
+        "import": "批次匯入",
+        "colName": "球員",
+        "colNumber": "背號",
+        "colPositions": "守備位置",
+        "colStatus": "狀態",
+        "colActions": "操作",
+        "detail": "明細",
+        "edit": "編輯",
+        "remove": "移出球隊",
+        "statusActive": "在役",
+        "statusRetired": "退役",
+        "empty": "名冊暫無球員",
+        "emptyDesc": "用「邀請球員」把既有檔案加入球隊，或「批次匯入」新建球員。",
+        "removeConfirm": "確定將 {name} 移出「{team}」？只解除當前球隊關係，歷史數據保留。",
+        "removeTitle": "移出球隊",
+        "removeDone": "已移出球隊",
+        "removeFailed": "移出失敗"
+      },
+      "edit": {
+        "title": "編輯球員 · {name}",
+        "name": "姓名",
+        "nameRequired": "請輸入球員姓名",
+        "birthDate": "出生日期",
+        "batHand": "打擊側",
+        "throwHand": "投球側",
+        "entries": "球隊經歷",
+        "save": "儲存",
+        "saved": "已儲存",
+        "saveFailed": "儲存失敗",
+        "invalidTeam": "球隊經歷存在無效球隊，請重新選擇",
+        "duplicateTeam": "球隊經歷存在重複球隊，請先刪除重複段",
+        "currentRequired": "請保留至少一段「當前球隊」經歷"
+      },
+      "stats": {
+        "batting": "打擊",
+        "pitching": "投球",
+        "eventsPlaceholder": "全部賽事",
+        "yearsPlaceholder": "全部年份",
+        "modeAll": "全部賽制",
+        "modeBaseball": "棒球",
+        "modeSoftball": "壘球",
+        "fieldSettings": "數據項調整",
+        "hint": "共 {n} 名球員（含暫無出賽紀錄者），點擊列查看明細。",
+        "noRecordNote": "計數為 0 表示暫無出賽紀錄。",
+        "empty": "暫無球員數據",
+        "settingsSaved": "數據項設定已儲存"
+      },
+      "import": {
+        "title": "批次匯入球員",
+        "hint": "貼上 CSV（欄：name,number,positions,birthDate；positions 用 / 分隔，逗號分欄不支援引號）。匯入到「{team}」。",
+        "placeholder": "name,number,positions,birthDate\n張三,10,P/C,2000-01-01",
+        "template": "下載範本",
+        "parse": "解析預覽",
+        "parsed": "解析出 {n} 列",
+        "noRows": "沒有可匯入的列（name 為必填）",
+        "strategy": "重複策略",
+        "strategyHint": "按 姓名+出生日期 判定重複（兩者皆非空才參與）。",
+        "skip": "跳過重複",
+        "overwrite": "覆蓋更新",
+        "submit": "匯入 {n} 名球員",
+        "done": "匯入完成：新增 {created}、更新 {updated}、跳過 {skipped}",
+        "failed": "匯入失敗"
+      }
+    }
+  },
   "portalFeedback": {
     "drawerTitle": "意見回饋",
     "typeLabel": "回饋類型",

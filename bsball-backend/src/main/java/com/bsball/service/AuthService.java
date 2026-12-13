@@ -30,14 +30,18 @@ import com.bsball.config.TenantProperties;
 import com.bsball.exception.BusinessException;
 import com.bsball.exception.UnauthorizedException;
 import com.bsball.model.entity.SysMenu;
+import com.bsball.model.entity.SysRole;
 import com.bsball.model.entity.SysTenant;
 import com.bsball.model.entity.SysUser;
 import com.bsball.model.entity.SysUserTenant;
+import com.bsball.model.entity.TeamManager;
 import com.bsball.repository.SysMenuRepository;
+import com.bsball.repository.SysRoleRepository;
 import com.bsball.repository.SysTenantRepository;
 import com.bsball.repository.SysUserRepository;
 import com.bsball.repository.SysUserRoleRepository;
 import com.bsball.repository.SysUserTenantRepository;
+import com.bsball.repository.TeamManagerRepository;
 import com.bsball.service.ApiPermissionService;
 import com.bsball.service.JwtService;
 import com.bsball.utils.PasswordEncoder;
@@ -65,6 +69,9 @@ public class AuthService {
     private final SysUserTenantRepository sysUserTenantRepository;
     private final SysTenantRepository sysTenantRepository;
     private final TenantAccessGuard tenantAccessGuard;
+    private final SysRoleRepository sysRoleRepository;
+    private final TeamManagerRepository teamManagerRepository;
+    private final UserFeatureGrantService userFeatureGrantService;
     private static final Pattern PHONE_LOGIN_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
 
     public Map<String, Object> login(String username, String password, Long requestedTenantId) {
@@ -241,7 +248,35 @@ public class AuthService {
         m.put("strictDataScope", this.tenantProperties.isStrictDataScope());
         m.put("superAdmin", this.apiPermissionService.isSuperAdmin(user.getId()));
         m.put("tenantAdmin", this.apiPermissionService.isTenantAdmin(user.getId()));
+        // 任务 #36：新增三字段（其余既有字段一律不动）——前端入口闸门与 MY TEAM 的唯一权威来源。
+        m.put("roleCodes", this.resolveRoleCodes(roleIds, currentTenantId));
+        m.put("teamIds", this.resolveManagedTeamIds(user.getId(), currentTenantId));
+        m.put("features", this.userFeatureGrantService.listFeatureKeys(user.getId(), currentTenantId));
         return m;
+    }
+
+    /** 当前租户下生效的角色代码：平台级角色（tenant_id IS NULL）＋ 本租户自定义角色。 */
+    private List<String> resolveRoleCodes(List<Long> roleIds, Long currentTenantId) {
+        if (roleIds == null || roleIds.isEmpty()) {
+            return List.of();
+        }
+        return this.sysRoleRepository.findAllById(roleIds).stream()
+                .filter(r -> r.getDeletedAt() == null)
+                .filter(r -> r.getTenantId() == null || Objects.equals(r.getTenantId(), currentTenantId))
+                .map(SysRole::getCode)
+                .filter(c -> c != null && !c.isBlank())
+                .distinct().sorted().collect(Collectors.toList());
+    }
+
+    /** 以 bs_team_manager（tenant + user + status='active'）为唯一权威的自有球队 ID。 */
+    private List<Long> resolveManagedTeamIds(Long userId, Long currentTenantId) {
+        if (userId == null || currentTenantId == null) {
+            return List.of();
+        }
+        return this.teamManagerRepository
+                .findByUserIdAndTenantIdAndStatusAndDeletedAtIsNull(userId, currentTenantId, TeamManager.STATUS_ACTIVE)
+                .stream().map(TeamManager::getTeamId).filter(Objects::nonNull)
+                .distinct().sorted().collect(Collectors.toList());
     }
 
     private String resolveTenantCodeString(Long tenantId) {
@@ -268,7 +303,7 @@ public class AuthService {
     }
 
     @Generated
-    public AuthService(ApiPermissionService apiPermissionService, JwtService jwtService, TenantProperties tenantProperties, SysUserRepository sysUserRepository, SysUserRoleRepository sysUserRoleRepository, TenantRoleConfigService tenantRoleConfigService, SysMenuRepository sysMenuRepository, SysUserTenantRepository sysUserTenantRepository, SysTenantRepository sysTenantRepository, TenantAccessGuard tenantAccessGuard) {
+    public AuthService(ApiPermissionService apiPermissionService, JwtService jwtService, TenantProperties tenantProperties, SysUserRepository sysUserRepository, SysUserRoleRepository sysUserRoleRepository, TenantRoleConfigService tenantRoleConfigService, SysMenuRepository sysMenuRepository, SysUserTenantRepository sysUserTenantRepository, SysTenantRepository sysTenantRepository, TenantAccessGuard tenantAccessGuard, SysRoleRepository sysRoleRepository, TeamManagerRepository teamManagerRepository, UserFeatureGrantService userFeatureGrantService) {
         this.apiPermissionService = apiPermissionService;
         this.jwtService = jwtService;
         this.tenantProperties = tenantProperties;
@@ -279,6 +314,9 @@ public class AuthService {
         this.sysUserTenantRepository = sysUserTenantRepository;
         this.sysTenantRepository = sysTenantRepository;
         this.tenantAccessGuard = tenantAccessGuard;
+        this.sysRoleRepository = sysRoleRepository;
+        this.teamManagerRepository = teamManagerRepository;
+        this.userFeatureGrantService = userFeatureGrantService;
     }
 }
 

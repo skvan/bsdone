@@ -30,6 +30,7 @@ import com.bsball.common.PaginationSupport;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
+import com.bsball.model.dto.ManagedTeamDto;
 import com.bsball.model.dto.PlayerTeamEntryDto;
 import com.bsball.model.dto.TeamOptionDto;
 import com.bsball.model.entity.Player;
@@ -46,7 +47,9 @@ import com.bsball.utils.ChinaRegionGroups;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import lombok.Generated;
 import org.springframework.data.domain.Page;
@@ -177,6 +180,39 @@ public class TeamService {
             throw new BusinessException(403, "\u65e0\u6743\u67e5\u770b\u8be5\u7403\u961f");
         }
         return t;
+    }
+
+    /**
+     * 任务 #36：我管理的球队（GET /team/my-managed）。
+     * <p>唯一权威 = bs_team_manager（tenant_id + user_id + status='active' 且未软删）；
+     * 绝不以 team list / select-options 的可见范围推断归属（后者受 effective scope 影响，非归属关系）。</p>
+     * <p>已解散（软删）与跨租户的球队一律排除；输出顺序沿用关系行顺序（去重）。</p>
+     */
+    public List<ManagedTeamDto> listMyManaged() {
+        Long uid = CurrentUserHolder.get();
+        if (uid == null) {
+            throw new BusinessException(401, "请先登录");
+        }
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        List<Long> teamIds = this.teamManagerRepository
+                .findByUserIdAndTenantIdAndStatusAndDeletedAtIsNull(uid, Long.valueOf(tid), TeamManager.STATUS_ACTIVE)
+                .stream().map(TeamManager::getTeamId).filter(Objects::nonNull).distinct().toList();
+        if (teamIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Team> byId = new LinkedHashMap<>();
+        for (Team t : this.teamRepository.findByIdInIncludingDissolved(teamIds)) {
+            if (t == null || t.getId() == null || t.getDeletedAt() != null) continue;
+            if (!Objects.equals(t.getTenantId(), Long.valueOf(tid))) continue;
+            byId.put(t.getId(), t);
+        }
+        List<ManagedTeamDto> out = new ArrayList<>();
+        for (Long id : teamIds) {
+            Team t = byId.get(id);
+            if (t == null) continue;
+            out.add(new ManagedTeamDto(t.getId(), t.getName(), t.getShortName(), t.getLogo(), t.getLeagueId()));
+        }
+        return out;
     }
 
     /**

@@ -36,6 +36,9 @@ import LiveGameTimer from '../../components/admin/LiveGameTimer.vue';
 import * as issue762TimerUtil from '../../utils/liveGameTimer';
 import { useModalClose as nd } from '../../composables/useModalClose';
 import { usePermission as ad } from '../../composables/usePermission';
+// #40：快速记录入口闸门（saveResult 权限 OR quick_record 功能＋球队绑定，拍板口径见 utils/quickRecordGate.js）
+import { useAuthStore } from '../../stores/auth';
+import { hasQuickRecordGate } from '../../utils/quickRecordGate';
 import { POSITION_LABELS as It } from '../../utils/playerOptions';
 import { parseStoredLiveRecord as Yo } from '../../utils/liveGameStorage';
 // #445 打序重建：解析不到的球员保留槽位（不丢位）＋按该队已完成打席数回溯当前打者指针（纯函数模块）
@@ -4926,6 +4929,8 @@ var sg={
       hasPerm:Ns
     }
     =ad();
+    // #40：顶栏「快速记录」切换按钮闸门（与 Games.js 列表按钮同口径；不再仅看 gameStarted）
+    const qrAuth=useAuthStore(),canQuickRecord=$(()=>hasQuickRecordGate(qrAuth.user,Ns));
     Gc("(max-width: 768px)");
     const{
       width:rl
@@ -13041,7 +13046,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         ,{
           default:L(()=>[Q(lgText("liveGame.top.editLineup"),-1)]),_:1
         }
-        ,8,["disabled","title"])):W("",!0),c(F)&&!finalReviewMode?(h(),Oe(s,{
+        ,8,["disabled","title"])):W("",!0),c(canQuickRecord)&&!finalReviewMode?(h(),Oe(s,{
           key:"quick-record",size:"small",title:lgText("admin.quickRecord.switchTitle"),onClick:goQuickRecord
         }
         ,{

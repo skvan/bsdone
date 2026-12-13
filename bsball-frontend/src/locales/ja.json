@@ -564,6 +564,112 @@
     "slideIndex": "{n}枚目",
     "feedback": "ご意見・フィードバック"
   },
+  "portal": {
+    "entry": {
+      "title": "ポータル入口",
+      "lead": "入り方を選ぶか、ログインしてチームとマイホームを管理",
+      "guestBrowse": "ログインせずに閲覧",
+      "guestBrowseDesc": "地区別に試合・チーム順位・選手統計を見る",
+      "login": "ログイン",
+      "loginDesc": "ログイン後に MY TEAM またはマイホームへ",
+      "chooseTitle": "おかえりなさい、{name}さん",
+      "chooseLead": "行き先を選んでください",
+      "myTeamDesc": "担当チームの管理：クイック記録とチームデータ",
+      "myClubhouseDesc": "個人データダッシュボードを見る",
+      "browsePortal": "まずポータルを見る",
+      "loading": "ログイン状態を確認中…"
+    },
+    "myTeam": {
+      "nav": {
+        "myTeam": "MY TEAM",
+        "myClubhouse": "マイホーム"
+      },
+      "title": "MY TEAM · マイチーム",
+      "lead": "担当チームを管理：名簿・データ・選手詳細",
+      "checking": "資格を確認中…",
+      "switchTeam": "チームを切り替え",
+      "loadTeamsFailed": "チーム一覧の読み込みに失敗しました",
+      "emptyTeams": "管理できるチームがありません",
+      "emptyTeamsDesc": "まだどのチームの責任者にも任命されていません。ご不明な点はリーグ管理者にお問い合わせください。マイホームで個人データを見ることもできます。",
+      "actions": {
+        "quickRecord": "クイック記録"
+      },
+      "tabs": {
+        "roster": "チーム名簿",
+        "stats": "選手データ"
+      },
+      "detail": {
+        "title": "選手詳細",
+        "openPortal": "ポータルページを見る"
+      },
+      "roster": {
+        "searchPlaceholder": "選手名で検索",
+        "invite": "選手を招待",
+        "import": "一括インポート",
+        "colName": "選手",
+        "colNumber": "背番号",
+        "colPositions": "守備位置",
+        "colStatus": "状態",
+        "colActions": "操作",
+        "detail": "詳細",
+        "edit": "編集",
+        "remove": "チームから外す",
+        "statusActive": "現役",
+        "statusRetired": "引退",
+        "empty": "名簿に選手がいません",
+        "emptyDesc": "「選手を招待」で既存プロフィールをチームに追加するか、「一括インポート」で新規選手を作成してください。",
+        "removeConfirm": "{name} を「{team}」から外しますか？現在のチーム関係のみ解除され、過去データは保持されます。",
+        "removeTitle": "チームから外す",
+        "removeDone": "チームから外しました",
+        "removeFailed": "解除に失敗しました"
+      },
+      "edit": {
+        "title": "選手を編集 · {name}",
+        "name": "氏名",
+        "nameRequired": "選手名を入力してください",
+        "birthDate": "生年月日",
+        "batHand": "打席",
+        "throwHand": "利き腕",
+        "entries": "チーム経歴",
+        "save": "保存",
+        "saved": "保存しました",
+        "saveFailed": "保存に失敗しました",
+        "invalidTeam": "チーム経歴に無効なチームがあります。選び直してください",
+        "duplicateTeam": "チーム経歴に重複するチームがあります。重複行を削除してください",
+        "currentRequired": "「現在のチーム」経歴を少なくとも1件残してください"
+      },
+      "stats": {
+        "batting": "打撃",
+        "pitching": "投球",
+        "eventsPlaceholder": "すべての大会",
+        "yearsPlaceholder": "すべての年",
+        "modeAll": "すべての方式",
+        "modeBaseball": "野球",
+        "modeSoftball": "ソフトボール",
+        "fieldSettings": "データ項目の調整",
+        "hint": "全 {n} 名の選手（出場記録がない選手を含む）。行をクリックで詳細表示。",
+        "noRecordNote": "カウント 0 は出場記録なしを意味します。",
+        "empty": "選手データがありません",
+        "settingsSaved": "データ項目設定を保存しました"
+      },
+      "import": {
+        "title": "選手を一括インポート",
+        "hint": "CSV を貼り付け（列：name,number,positions,birthDate。positions は / 区切り、カンマ区切りは引用符非対応）。「{team}」にインポートします。",
+        "placeholder": "name,number,positions,birthDate\n山本太郎,10,P/C,2000-01-01",
+        "template": "テンプレートをダウンロード",
+        "parse": "解析してプレビュー",
+        "parsed": "{n} 行を解析しました",
+        "noRows": "インポートできる行がありません（name は必須）",
+        "strategy": "重複時の処理",
+        "strategyHint": "氏名＋生年月日で重複を判定します（両方とも非空の場合のみ）。",
+        "skip": "重複をスキップ",
+        "overwrite": "上書き更新",
+        "submit": "{n} 名をインポート",
+        "done": "インポート完了：新規 {created}・更新 {updated}・スキップ {skipped}",
+        "failed": "インポートに失敗しました"
+      }
+    }
+  },
   "portalFeedback": {
     "drawerTitle": "ご意見・フィードバック",
     "typeLabel": "フィードバック種別",

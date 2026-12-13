@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -203,7 +204,7 @@ class EventServiceTest {
     @Test
     @DisplayName("回归：受限身份可见域内 → 正常返回并装配规则")
     void get_restrictedScope_inVisibleLeague_okWithRules() {
-        stubRestrictedRead(List.of(LEAGUE_ID));
+        stubRestrictedRead(List.of(EVENT_ID));
         stubEvent(LEAGUE_ID, null);
         when(eventSpecialRuleService.hasRules(EVENT_ID)).thenReturn(false);
         when(leagueSpecialRuleService.isSpecialRulesEnabled(LEAGUE_ID)).thenReturn(true);
@@ -442,14 +443,16 @@ class EventServiceTest {
     private void stubWideRead() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
-        when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(null);
+        // 任务 #36：get 改以「可见赛事」判定；宽读（visibleEventIds=null）行为不变
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(null);
     }
 
-    private void stubRestrictedRead(List<Long> visibleLeagueIds) {
+    private void stubRestrictedRead(List<Long> visibleEventIds) {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(accountScopeService.resolveCurrent())
-                .thenReturn(EffectiveScope.restricted(false, Set.copyOf(visibleLeagueIds), Set.of()));
-        when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(visibleLeagueIds);
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of()));
+        // 任务 #36：get 改以「可见赛事」判定（参数语义同步改为可见赛事 ID 集）
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(visibleEventIds);
     }
 
     private void stubEvent(Long leagueId, LocalDateTime deletedAt) {

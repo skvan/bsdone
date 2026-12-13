@@ -23,6 +23,7 @@ import {
 } from '../utils/tenantRoute';
 import { resolveToken, ensureUserStoredForTenant, setActiveTenant } from '../api/tokenStorage';
 import { recordPortalVisit } from '../api/request';
+import { hasQuickRecordGate } from '../utils/quickRecordGate';
 
 // 管理端受保护路由（剔除 /admin/login；对应编译产物 Io）
 function isAdminProtectedRoute(path) {
@@ -110,6 +111,21 @@ export function installRouterGuards(router) {
             hash: to.hash,
             replace: true
           };
+        }
+      }
+      // #40：meta.feature 功能闸门（既有 needAuth 流程内，先于 canAccess）。
+      // quick_record 走拍板入口口径（与 Games.js/LiveGame.js 按钮共用 hasQuickRecordGate）：
+      // saveResult 权限 OR（features 含 quick_record 且 teamIds 非空）；超管经 hasPerm 天然放行。
+      // 其余 feature 键按 features 包含判定（超管豁免）。首次导航不豁免（直访 URL 也须受闸）。
+      const requiredFeature = to.meta?.feature;
+      if (requiredFeature && current && current.superAdmin !== true) {
+        const features = Array.isArray(current.features) ? current.features : [];
+        const featureOk = requiredFeature === 'quick_record'
+          ? hasQuickRecordGate(current, (code) => auth.hasPerm(code))
+          : features.includes(requiredFeature);
+        if (!featureOk) {
+          ElMessage.warning('无权访问该页面');
+          return false;
         }
       }
       const normalizedPath = (to.path || '/').replace(/\/+$/, '') || '/';

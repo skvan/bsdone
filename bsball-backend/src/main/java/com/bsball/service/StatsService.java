@@ -1174,6 +1174,134 @@ public class StatsService {
     }
 
     /**
+     * 任務 #37：名冊全體球員數據（GET /team/{teamId}/player-stats）。
+     *
+     * <p>名冊以 {@code bs_player_team} 當前段判定（與 PlayerService.currentTeamSubquery 口徑一致），
+     * 含完全無逐場紀錄者（數值 0）；不套排行資格線。{@code visibleTeamIds} 由控制器層
+     * 依既有 scope 機制解析後傳入：null = 不限制；非 null 且不含 {@code teamId} → 直接空頁（不查庫）。</p>
+     */
+    public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
+        if (teamId == null) {
+            return PageResult.of(List.of(), 0L);
+        }
+        if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
+            return PageResult.of(List.of(), 0L);
+        }
+        long tid = this.resolveTenantId();
+        int p = StatsService.normalizePage((int)page);
+        int ps = StatsService.normalizePageSize((int)pageSize);
+        long offset = (long)(p - 1) * (long)ps;
+        String gm = StatsService.normalizeGameMode(gameMode);
+        String orderBy = StatsService.teamPlayerStatsOrderBy(sortProp, sortOrder);
+        long total = this.statsLeadersMapper.countTeamPlayerStats(Long.valueOf(tid), teamId, eventId, eventIds, years, gm);
+        if (total == 0L) {
+            return PageResult.of(List.of(), 0L);
+        }
+        List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPlayerStatsPage(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, orderBy, ps, offset);
+        List<Map<String, Object>> out = rows == null ? List.of() : rows.stream().map(this::toTeamPlayerStatsMap).collect(Collectors.toList());
+        return PageResult.of(out, (long)total);
+    }
+
+    /** 名冊球員數據排序白名單：預設 playerId DESC（契約預設 sortOrder=desc），非法 prop 回退預設。 */
+    private static String teamPlayerStatsOrderBy(String sortProp, String sortOrder) {
+        String p = sortProp == null || sortProp.trim().isEmpty() ? "playerId" : sortProp.trim();
+        String d = StatsService.normalizeTeamSortOrder((String)sortOrder, "DESC");
+        Set<String> allow = Set.of("playerId", "playerName", "uniformNo", "position", "isCurrent", "teamId", "teamName",
+                "battingGp", "pa", "ab", "r", "rbi", "h", "singles", "doubles", "triples", "hr", "insideParkHr", "tb", "so", "sb", "gdp", "sh", "sf", "bb", "ibb", "hbp", "io", "cs", "avg", "obp", "slg", "ops", "sbPct",
+                "pitchingGp", "gs", "svo", "cg", "pg", "w", "l", "sv", "hld", "ip", "whip", "era", "pitchPa", "pitchBf", "np", "pitchH", "pitchDoubles", "pitchTriples", "pitchHr", "pitchInsideParkHr", "pitchSh", "pitchSf", "pitchBb", "pitchIbb", "pitchHbp", "pitchIo", "pitchSo", "wp", "bk", "pitchR", "er", "unearnedR", "pendingR", "go", "fo", "goFo");
+        if (!allow.contains(p)) {
+            p = "playerId";
+            d = "DESC";
+        }
+        return "q." + p + " " + d + ", q.playerid ASC";
+    }
+
+    private Map<String, Object> toTeamPlayerStatsMap(Map<String, Object> d) {
+        LinkedHashMap<String, Object> m = new LinkedHashMap<String, Object>();
+        long playerId = Optional.ofNullable(StatsService.getLong(d, "playerId")).orElse(0L);
+        long teamId = Optional.ofNullable(StatsService.getLong(d, "teamId")).orElse(0L);
+        m.put("playerId", Long.valueOf(playerId));
+        m.put("playerName", Optional.ofNullable(StatsService.strVal(d, "playerName")).orElse("#" + playerId));
+        m.put("uniformNo", StatsService.strVal(d, "uniformNo"));
+        m.put("position", StatsService.strVal(d, "position"));
+        Object isCurrent = StatsService.mapGet(d, "isCurrent");
+        m.put("isCurrent", Boolean.valueOf(isCurrent instanceof Boolean ? (Boolean)isCurrent : isCurrent instanceof Number && ((Number)isCurrent).intValue() != 0));
+        m.put("teamId", Long.valueOf(teamId));
+        m.put("teamName", Optional.ofNullable(StatsService.strVal(d, "teamName")).orElse("\u7403\u961f#" + teamId));
+        m.put("battingGp", Integer.valueOf(StatsService.getInt(d, "battingGp")));
+        m.put("pa", Integer.valueOf(StatsService.getInt(d, "pa")));
+        m.put("ab", Integer.valueOf(StatsService.getInt(d, "ab")));
+        m.put("r", Integer.valueOf(StatsService.getInt(d, "r")));
+        m.put("rbi", Integer.valueOf(StatsService.getInt(d, "rbi")));
+        m.put("h", Integer.valueOf(StatsService.getInt(d, "h")));
+        m.put("singles", Integer.valueOf(StatsService.getInt(d, "singles")));
+        m.put("doubles", Integer.valueOf(StatsService.getInt(d, "doubles")));
+        m.put("triples", Integer.valueOf(StatsService.getInt(d, "triples")));
+        m.put("hr", Integer.valueOf(StatsService.getInt(d, "hr")));
+        m.put("insideParkHr", Integer.valueOf(StatsService.getInt(d, "insideParkHr")));
+        m.put("tb", Integer.valueOf(StatsService.getInt(d, "tb")));
+        m.put("so", Integer.valueOf(StatsService.getInt(d, "so")));
+        m.put("sb", Integer.valueOf(StatsService.getInt(d, "sb")));
+        m.put("gdp", Integer.valueOf(StatsService.getInt(d, "gdp")));
+        m.put("sh", Integer.valueOf(StatsService.getInt(d, "sh")));
+        m.put("sf", Integer.valueOf(StatsService.getInt(d, "sf")));
+        m.put("bb", Integer.valueOf(StatsService.getInt(d, "bb")));
+        m.put("ibb", Integer.valueOf(StatsService.getInt(d, "ibb")));
+        m.put("hbp", Integer.valueOf(StatsService.getInt(d, "hbp")));
+        m.put("io", Integer.valueOf(StatsService.getInt(d, "io")));
+        m.put("cs", Integer.valueOf(StatsService.getInt(d, "cs")));
+        double avg = StatsService.getDouble(d, "avg");
+        double obp = StatsService.getDouble(d, "obp");
+        double slg = StatsService.getDouble(d, "slg");
+        double sbPct = StatsService.getDouble(d, "sbPct");
+        m.put("avg", avg > 0.0 ? StatsFormatUtil.fmtAvg((double)avg) : "0");
+        m.put("obp", obp > 0.0 ? StatsFormatUtil.fmtAvg((double)obp) : "0");
+        m.put("slg", slg > 0.0 ? StatsFormatUtil.fmtAvg((double)slg) : "0");
+        m.put("ops", obp > 0.0 || slg > 0.0 ? StatsFormatUtil.fmtDecimal((double)(obp + slg), (int)3) : "0");
+        m.put("sbPct", sbPct > 0.0 ? StatsFormatUtil.fmtPct((Double)sbPct) : "0");
+        m.put("pitchingGp", Integer.valueOf(StatsService.getInt(d, "pitchingGp")));
+        m.put("gs", Integer.valueOf(StatsService.getInt(d, "gs")));
+        m.put("svo", Integer.valueOf(StatsService.getInt(d, "svo")));
+        m.put("cg", Integer.valueOf(StatsService.getInt(d, "cg")));
+        m.put("pg", Integer.valueOf(StatsService.getInt(d, "pg")));
+        m.put("w", Integer.valueOf(StatsService.getInt(d, "w")));
+        m.put("l", Integer.valueOf(StatsService.getInt(d, "l")));
+        m.put("sv", Integer.valueOf(StatsService.getInt(d, "sv")));
+        m.put("hld", Integer.valueOf(StatsService.getInt(d, "hld")));
+        double ip = StatsService.getDouble(d, "ip");
+        m.put("ip", ip);
+        m.put("whip", ip > 0.0 ? StatsFormatUtil.fmtDecimal((double)StatsService.getDouble(d, "whip"), (int)2) : "-");
+        m.put("era", ip > 0.0 ? StatsFormatUtil.fmtDecimal((double)StatsService.getDouble(d, "era"), (int)2) : "-");
+        m.put("pitchPa", Integer.valueOf(StatsService.getInt(d, "pitchPa")));
+        m.put("pitchBf", Integer.valueOf(StatsService.getInt(d, "pitchBf")));
+        m.put("np", Integer.valueOf(StatsService.getInt(d, "np")));
+        m.put("pitchH", Integer.valueOf(StatsService.getInt(d, "pitchH")));
+        m.put("pitchDoubles", Integer.valueOf(StatsService.getInt(d, "pitchDoubles")));
+        m.put("pitchTriples", Integer.valueOf(StatsService.getInt(d, "pitchTriples")));
+        m.put("pitchHr", Integer.valueOf(StatsService.getInt(d, "pitchHr")));
+        m.put("pitchInsideParkHr", Integer.valueOf(StatsService.getInt(d, "pitchInsideParkHr")));
+        m.put("pitchSh", Integer.valueOf(StatsService.getInt(d, "pitchSh")));
+        m.put("pitchSf", Integer.valueOf(StatsService.getInt(d, "pitchSf")));
+        m.put("pitchBb", Integer.valueOf(StatsService.getInt(d, "pitchBb")));
+        m.put("pitchIbb", Integer.valueOf(StatsService.getInt(d, "pitchIbb")));
+        m.put("pitchHbp", Integer.valueOf(StatsService.getInt(d, "pitchHbp")));
+        m.put("pitchIo", Integer.valueOf(StatsService.getInt(d, "pitchIo")));
+        m.put("pitchSo", Integer.valueOf(StatsService.getInt(d, "pitchSo")));
+        m.put("wp", Integer.valueOf(StatsService.getInt(d, "wp")));
+        m.put("bk", Integer.valueOf(StatsService.getInt(d, "bk")));
+        m.put("pitchR", Integer.valueOf(StatsService.getInt(d, "pitchR")));
+        m.put("er", Integer.valueOf(StatsService.getInt(d, "er")));
+        m.put("unearnedR", Integer.valueOf(StatsService.getInt(d, "unearnedR")));
+        m.put("pendingR", Integer.valueOf(StatsService.getInt(d, "pendingR")));
+        int go = StatsService.getInt(d, "go");
+        int fo = StatsService.getInt(d, "fo");
+        m.put("go", Integer.valueOf(go));
+        m.put("fo", Integer.valueOf(fo));
+        m.put("goFo", fo > 0 ? StatsFormatUtil.fmtDecimal((double)StatsService.getDouble(d, "goFo"), (int)2) : "-");
+        return m;
+    }
+
+    /**
      * Issue #751 P2：按大区/省份过滤积分榜。
      *
      * <p>SQL 不接球队参数：战绩仍按全部比赛计算，产出整张积分榜后按「本区球队」行级过滤，

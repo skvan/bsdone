@@ -1,0 +1,156 @@
+/*
+ * MY TEAM（任务 #39）门户管理域作用域。
+ * 设计契约：DESIGN.md V3 almanac（warm paper + deep navy + muted gold）。
+ * 约定与 .clubhouse-page 相同：组件只消费 --bs-* 令牌；
+ * Element Plus 变量仅在本作用域内映射，Teleport 到 body 的浮层不在此列。
+ */
+.my-team-page {
+  color-scheme: light;
+  background: var(--bs-canvas);
+  color: var(--bs-text);
+  font-family: var(--bs-font-sans);
+
+  --el-font-family: var(--bs-font-sans);
+  --el-bg-color: var(--bs-surface);
+  --el-bg-color-page: var(--bs-canvas);
+  --el-bg-color-overlay: var(--bs-surface);
+  --el-text-color-primary: var(--bs-ink);
+  --el-text-color-regular: var(--bs-text);
+  --el-text-color-secondary: var(--bs-text-muted);
+  --el-text-color-placeholder: var(--bs-text-muted);
+  --el-border-color: var(--bs-hairline);
+  --el-border-color-light: var(--bs-hairline-soft);
+  --el-border-color-lighter: var(--bs-hairline-soft);
+  --el-fill-color: var(--bs-surface-soft);
+  --el-fill-color-light: var(--bs-surface-soft);
+  --el-fill-color-lighter: var(--bs-surface-soft);
+  --el-fill-color-blank: var(--bs-surface);
+  --el-color-primary: var(--bs-accent);
+  --el-color-primary-light-3: var(--bs-accent-hover);
+  --el-color-primary-light-5: #dfc48c;
+  --el-color-primary-light-7: #ead9b4;
+  --el-color-primary-light-8: #f1e5cb;
+  --el-color-primary-light-9: var(--bs-accent-soft);
+  --el-color-primary-dark-2: #a98645;
+  --el-border-radius-base: var(--bs-radius-md);
+  --el-color-success: var(--bs-success);
+  --el-color-danger: var(--bs-danger);
+  --el-color-error: var(--bs-danger);
+}
+
+.my-team-page :is(.el-input, .el-textarea, .el-date-editor, .el-autocomplete) {
+  --el-input-focus-border-color: var(--bs-accent-ink);
+}
+
+.my-team-page .el-button--primary {
+  --el-button-text-color: var(--bs-on-accent);
+  --el-button-bg-color: var(--bs-accent);
+  --el-button-border-color: var(--bs-accent);
+  --el-button-hover-text-color: var(--bs-on-accent);
+  --el-button-hover-bg-color: var(--bs-accent-hover);
+  --el-button-hover-border-color: var(--bs-accent-hover);
+  --el-button-outline-color: var(--bs-accent-ink);
+  --el-button-active-color: var(--bs-on-accent);
+  --el-button-active-text-color: var(--bs-on-accent);
+  --el-button-active-bg-color: var(--bs-accent);
+  --el-button-active-border-color: var(--bs-accent);
+  --el-button-disabled-text-color: var(--bs-text-muted);
+  --el-button-disabled-bg-color: var(--bs-accent-soft);
+  --el-button-disabled-border-color: var(--bs-accent-soft);
+}
+
+.my-team-page .el-button.is-text.el-button--primary,
+.my-team-page .el-button.is-link.el-button--primary {
+  --el-button-text-color: var(--bs-accent-ink);
+  --el-button-hover-text-color: var(--bs-accent-ink);
+  --el-button-hover-link-text-color: var(--bs-accent-ink);
+  --el-button-active-text-color: var(--bs-accent-ink);
+}
+
+.my-team-page .el-button--primary.is-link.is-disabled,
+.my-team-page .el-button--primary.is-text.is-disabled {
+  color: var(--bs-text-muted);
+}
+
+.my-team-page .el-tag--primary {
+  --el-tag-text-color: var(--bs-accent-ink);
+  --el-tag-bg-color: var(--bs-accent-soft);
+  --el-tag-border-color: var(--bs-accent-hover);
+}
+
+.my-team-page .el-link--primary {
+  --el-link-text-color: var(--bs-accent-ink);
+  --el-link-hover-text-color: var(--bs-accent-ink);
+  --el-link-disabled-text-color: var(--bs-text-muted);
+}
+
+/* 门户全局表格的蓝色 hover/选中行带 !important，本作用域内单独覆盖 */
+.my-team-page .el-table__body tr:hover > td.el-table__cell {
+  background-color: var(--bs-surface-soft) !important;
+}
+.my-team-page .el-table__body tr.current-row > td.el-table__cell {
+  background-color: var(--bs-accent-soft) !important;
+}
+
+html.dark .my-team-page,
+html[data-portal-theme="dark"] .my-team-page {
+  color-scheme: dark;
+  --el-color-primary-light-3: #dcbe83;
+  --el-color-primary-light-5: #e2c996;
+  --el-color-primary-light-7: #ead8b6;
+  --el-color-primary-light-8: #f1e5cc;
+  --el-color-primary-light-9: rgba(212, 175, 106, 0.12);
+  --el-color-primary-dark-2: #e8ce97;
+}
+html.dark .my-team-page .el-table__body tr.current-row > td.el-table__cell,
+html[data-portal-theme="dark"] .my-team-page .el-table__body tr.current-row > td.el-table__cell {
+  background-color: var(--bs-accent-soft) !important;
+}
+
+/*
+ * AdminListScaffold 适配：fillMode 依赖 closest('.admin-main') 的高度计算，
+ * 且 .is-fill-mode 自身 height:100%——门户内以本 wrapper 提供显式高度容器。
+ */
+.my-team-page .my-team-main.admin-main {
+  display: block;
+  height: max(520px, calc(100vh - var(--bs-header-height) - 300px));
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+/* MY TEAM 数据页只有打击/投球两组（端点无守备输出）：隐藏抽屉的守备 tab。
+ * ElDrawer 默认不 teleport，DOM 位于 .my-team-page 子树内，作用域可及。
+ * fieldingItems 仍传全可见集合以通过抽屉的 minVisible>=3 保存校验。 */
+.my-team-page .field-settings-drawer #tab-fielding,
+.my-team-page .field-settings-drawer #pane-fielding {
+  display: none !important;
+}
+
+/* 滚动条按本页视觉语言绘制（金色 thumb + 纸色 track），不留浏览器默认灰 */
+.my-team-page .el-scrollbar__bar .el-scrollbar__thumb {
+  background-color: color-mix(in srgb, var(--bs-accent) 55%, transparent);
+  opacity: 1;
+}
+.my-team-page .el-scrollbar__bar .el-scrollbar__thumb:hover {
+  background-color: var(--bs-accent);
+}
+.my-team-page *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.my-team-page *::-webkit-scrollbar-track {
+  background: var(--bs-surface-soft);
+  border-radius: var(--bs-radius-full);
+}
+.my-team-page *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--bs-accent) 55%, transparent);
+  border-radius: var(--bs-radius-full);
+}
+.my-team-page *::-webkit-scrollbar-thumb:hover {
+  background: var(--bs-accent);
+}
+.my-team-page * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--bs-accent) 55%, transparent) var(--bs-surface-soft);
+}

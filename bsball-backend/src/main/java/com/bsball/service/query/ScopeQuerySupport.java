@@ -23,16 +23,21 @@ package com.bsball.service.query;
 import com.bsball.core.ScopeContextHolder;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.repository.EventRepository;
+import com.bsball.repository.EventTeamRepository;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ScopeQuerySupport {
 
     private final EventRepository eventRepository;
+    private final EventTeamRepository eventTeamRepository;
 
-    public ScopeQuerySupport(EventRepository eventRepository) {
+    public ScopeQuerySupport(EventRepository eventRepository, EventTeamRepository eventTeamRepository) {
         this.eventRepository = eventRepository;
+        this.eventTeamRepository = eventTeamRepository;
     }
 
     /**
@@ -60,7 +65,9 @@ public class ScopeQuerySupport {
     }
 
     /**
-     * 可见赛事 ID 列表：完全由可见联盟派生（同租户、未删除）；无可见联盟即空集。
+     * 可见赛事 ID 列表：由可见联盟派生 ∪ 由自有球队派生（同租户、未删除）。
+     * <p>任务 #36：球队负责人无自有联盟，但可经由 bs_event_team 参赛登记看到自己球队参与的赛事；
+     * 两者皆空即空集（绝不把空集「优化」成 null）。</p>
      *
      * @return null = 不限制（宽读）；空集 = 空页；非空 = 窄域
      */
@@ -68,9 +75,13 @@ public class ScopeQuerySupport {
         if (!ScopeContextHolder.isManage() || s.isUnrestrictedInTenant()) {
             return null;
         }
-        if (s.getLeagueIds().isEmpty()) {
-            return List.of();
+        Set<Long> ids = new LinkedHashSet<>();
+        if (!s.getLeagueIds().isEmpty()) {
+            ids.addAll(this.eventRepository.findIdsByLeagueIdInAndTenantId(s.getLeagueIds(), tenantId));
         }
-        return List.copyOf(this.eventRepository.findIdsByLeagueIdInAndTenantId(s.getLeagueIds(), tenantId));
+        if (!s.getTeamIds().isEmpty() && this.eventTeamRepository != null) {
+            ids.addAll(this.eventTeamRepository.findEventIdsByTeamIdInAndTenantId(s.getTeamIds(), Long.valueOf(tenantId)));
+        }
+        return List.copyOf(ids);
     }
 }

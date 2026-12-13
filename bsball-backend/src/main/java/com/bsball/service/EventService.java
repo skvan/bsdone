@@ -76,12 +76,14 @@ public class EventService {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         Pageable p = this.buildPageable(page, pageSize, sortProp, sortOrder);
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
-        List<Long> visibleLeagueIds = this.scopeQuerySupport.visibleLeagueIds(scope);
-        if (visibleLeagueIds != null && visibleLeagueIds.isEmpty()) {
+        // 任务 #36：改以「可见赛事」判定（联盟派生 ∪ 自有球队参赛派生），使球队负责人可读自己球队参与的赛事；
+        // 非管理上下文（宽读）与不受限身份仍回 null，行为不变。
+        List<Long> visibleEventIds = this.scopeQuerySupport.visibleEventIds(scope, tid);
+        if (visibleEventIds != null && visibleEventIds.isEmpty()) {
             return PageResult.of((List)List.of(), (long)0L);
         }
-        if (visibleLeagueIds != null) {
-            result = this.eventRepository.findByTenantIdAndLeagueIdInAndDeletedAtIsNull(Long.valueOf(tid), visibleLeagueIds, p);
+        if (visibleEventIds != null) {
+            result = this.eventRepository.findByIdInAndTenantIdAndDeletedAtIsNull(visibleEventIds, Long.valueOf(tid), p);
         } else {
             result = this.eventRepository.findByTenantIdAndDeletedAtIsNull(Long.valueOf(tid), p);
         }
@@ -98,9 +100,10 @@ public class EventService {
             return null;
         }
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
-        List<Long> visibleLeagueIds = this.scopeQuerySupport.visibleLeagueIds(scope);
-        // 批次 3b（前置⑤）：管理上下文 + 受限身份下，leagueId 为 null 亦拒绝（与 list 收窄口径一致）；非管理上下文（宽读）不变。
-        if (visibleLeagueIds != null && (entity.getLeagueId() == null || !visibleLeagueIds.contains(entity.getLeagueId()))) {
+        // 任务 #36：改以「可见赛事」判定（联盟派生 ∪ 自有球队参赛派生），使球队负责人可读自己球队参与的赛事；
+        // 非管理上下文（宽读）与不受限身份仍回 null，行为不变。
+        List<Long> visibleEventIds = this.scopeQuerySupport.visibleEventIds(scope, tid);
+        if (visibleEventIds != null && !visibleEventIds.contains(entity.getId())) {
             throw new BusinessException(403, "\u65e0\u6743\u67e5\u770b\u8be5\u8d5b\u4e8b");
         }
         // 赛事级特殊规则（Issue #275，2026-10-24 口径调整）：随详情响应附带生效值与可用标识。

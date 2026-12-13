@@ -590,6 +590,112 @@
     "slideIndex": "第 {n} 屏",
     "feedback": "意见反馈"
   },
+  "portal": {
+    "entry": {
+      "title": "门户入口",
+      "lead": "选择进入方式，或登录后管理你的球队与主场",
+      "guestBrowse": "免登录进入",
+      "guestBrowseDesc": "按大区浏览赛事、球队排名与球员统计",
+      "login": "登录",
+      "loginDesc": "登录后进入 MY TEAM 或我的主场",
+      "chooseTitle": "欢迎回来，{name}",
+      "chooseLead": "选择你要去的地方",
+      "myTeamDesc": "管理你负责的球队：快速记录与球队数据",
+      "myClubhouseDesc": "查看你的个人数据驾驶舱",
+      "browsePortal": "先逛逛门户",
+      "loading": "正在确认登录状态…"
+    },
+    "myTeam": {
+      "nav": {
+        "myTeam": "MY TEAM",
+        "myClubhouse": "我的主场"
+      },
+      "title": "MY TEAM · 我的球队",
+      "lead": "管理你负责的球队：名册、数据与球员明细",
+      "checking": "正在确认资格…",
+      "switchTeam": "切换球队",
+      "loadTeamsFailed": "球队清单加载失败",
+      "emptyTeams": "暂无可管理的球队",
+      "emptyTeamsDesc": "你还没有被指派为任何球队的负责人。如有疑问请联系联盟管理员，也可以先去我的主场查看个人数据。",
+      "actions": {
+        "quickRecord": "快速记录"
+      },
+      "tabs": {
+        "roster": "球队名册",
+        "stats": "球员数据"
+      },
+      "detail": {
+        "title": "球员明细",
+        "openPortal": "查看门户主页"
+      },
+      "roster": {
+        "searchPlaceholder": "搜索球员姓名",
+        "invite": "邀请球员",
+        "import": "批量导入",
+        "colName": "球员",
+        "colNumber": "背号",
+        "colPositions": "守备位置",
+        "colStatus": "状态",
+        "colActions": "操作",
+        "detail": "明细",
+        "edit": "编辑",
+        "remove": "移出球队",
+        "statusActive": "在役",
+        "statusRetired": "退役",
+        "empty": "名册暂无球员",
+        "emptyDesc": "用「邀请球员」把已有档案加入球队，或「批量导入」新建球员。",
+        "removeConfirm": "确定将 {name} 移出「{team}」？只解除当前球队关系，历史数据保留。",
+        "removeTitle": "移出球队",
+        "removeDone": "已移出球队",
+        "removeFailed": "移出失败"
+      },
+      "edit": {
+        "title": "编辑球员 · {name}",
+        "name": "姓名",
+        "nameRequired": "请输入球员姓名",
+        "birthDate": "出生日期",
+        "batHand": "打击侧",
+        "throwHand": "投球侧",
+        "entries": "球队经历",
+        "save": "保存",
+        "saved": "已保存",
+        "saveFailed": "保存失败",
+        "invalidTeam": "球队经历存在无效球队，请重新选择",
+        "duplicateTeam": "球队经历存在重复球队，请先删除重复段",
+        "currentRequired": "请保留至少一段「当前球队」经历"
+      },
+      "stats": {
+        "batting": "打击",
+        "pitching": "投球",
+        "eventsPlaceholder": "全部赛事",
+        "yearsPlaceholder": "全部年份",
+        "modeAll": "全部赛制",
+        "modeBaseball": "棒球",
+        "modeSoftball": "垒球",
+        "fieldSettings": "数据项调整",
+        "hint": "共 {n} 名球员（含暂无出赛纪录者），点击行查看明细。",
+        "noRecordNote": "计数为 0 表示暂无出赛纪录。",
+        "empty": "暂无球员数据",
+        "settingsSaved": "数据项设置已保存"
+      },
+      "import": {
+        "title": "批量导入球员",
+        "hint": "粘贴 CSV（列：name,number,positions,birthDate；positions 用 / 分隔，逗号分列不支持引号）。导入到「{team}」。",
+        "placeholder": "name,number,positions,birthDate\n张三,10,P/C,2000-01-01",
+        "template": "下载模板",
+        "parse": "解析预览",
+        "parsed": "解析出 {n} 行",
+        "noRows": "没有可导入的行（name 为必填）",
+        "strategy": "重复策略",
+        "strategyHint": "按 姓名+出生日期 判定重复（两者皆非空才参与）。",
+        "skip": "跳过重复",
+        "overwrite": "覆盖更新",
+        "submit": "导入 {n} 名球员",
+        "done": "导入完成：新增 {created}、更新 {updated}、跳过 {skipped}",
+        "failed": "导入失败"
+      }
+    }
+  },
   "portalFeedback": {
     "drawerTitle": "意见反馈",
     "typeLabel": "反馈类型",

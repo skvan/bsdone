@@ -563,6 +563,112 @@
     "slideIndex": "{n}번째",
     "feedback": "의견 보내기"
   },
+  "portal": {
+    "entry": {
+      "title": "포털 입구",
+      "lead": "입장 방식을 선택하거나 로그인하여 팀과 마이 홈을 관리하세요",
+      "guestBrowse": "로그인 없이 둘러보기",
+      "guestBrowseDesc": "지역별 경기·팀 순위·선수 통계 보기",
+      "login": "로그인",
+      "loginDesc": "로그인 후 MY TEAM 또는 마이 홈으로 이동",
+      "chooseTitle": "다시 오신 것을 환영합니다, {name}님",
+      "chooseLead": "이동할 곳을 선택하세요",
+      "myTeamDesc": "담당 팀 관리: 빠른 기록과 팀 데이터",
+      "myClubhouseDesc": "개인 데이터 대시보드 보기",
+      "browsePortal": "먼저 포털 둘러보기",
+      "loading": "로그인 상태 확인 중…"
+    },
+    "myTeam": {
+      "nav": {
+        "myTeam": "MY TEAM",
+        "myClubhouse": "내 홈"
+      },
+      "title": "MY TEAM · 내 팀",
+      "lead": "담당 팀 관리: 명단, 데이터, 선수 상세",
+      "checking": "자격 확인 중…",
+      "switchTeam": "팀 전환",
+      "loadTeamsFailed": "팀 목록을 불러오지 못했습니다",
+      "emptyTeams": "관리할 수 있는 팀이 없습니다",
+      "emptyTeamsDesc": "아직 어떤 팀의 책임자로도 지정되지 않았습니다. 문의 사항은 리그 관리자에게 연락하세요. 내 홈에서 개인 데이터를 볼 수도 있습니다.",
+      "actions": {
+        "quickRecord": "빠른 기록"
+      },
+      "tabs": {
+        "roster": "팀 명단",
+        "stats": "선수 데이터"
+      },
+      "detail": {
+        "title": "선수 상세",
+        "openPortal": "포털 페이지 보기"
+      },
+      "roster": {
+        "searchPlaceholder": "선수 이름 검색",
+        "invite": "선수 초대",
+        "import": "일괄 가져오기",
+        "colName": "선수",
+        "colNumber": "등번호",
+        "colPositions": "수비 위치",
+        "colStatus": "상태",
+        "colActions": "작업",
+        "detail": "상세",
+        "edit": "편집",
+        "remove": "팀에서 제외",
+        "statusActive": "현역",
+        "statusRetired": "은퇴",
+        "empty": "명단에 선수가 없습니다",
+        "emptyDesc": "「선수 초대」로 기존 프로필을 팀에 추가하거나 「일괄 가져오기」로 새 선수를 생성하세요.",
+        "removeConfirm": "{name}을(를) 「{team}」에서 제외할까요? 현재 팀 관계만 해제되며 과거 데이터는 유지됩니다.",
+        "removeTitle": "팀에서 제외",
+        "removeDone": "팀에서 제외했습니다",
+        "removeFailed": "제외에 실패했습니다"
+      },
+      "edit": {
+        "title": "선수 편집 · {name}",
+        "name": "이름",
+        "nameRequired": "선수 이름을 입력하세요",
+        "birthDate": "생년월일",
+        "batHand": "타석",
+        "throwHand": "투구 손",
+        "entries": "팀 경력",
+        "save": "저장",
+        "saved": "저장했습니다",
+        "saveFailed": "저장에 실패했습니다",
+        "invalidTeam": "팀 경력에 유효하지 않은 팀이 있습니다. 다시 선택하세요",
+        "duplicateTeam": "팀 경력에 중복된 팀이 있습니다. 중복 행을 삭제하세요",
+        "currentRequired": "「현재 팀」 경력을 최소 1개 유지하세요"
+      },
+      "stats": {
+        "batting": "타격",
+        "pitching": "투구",
+        "eventsPlaceholder": "전체 대회",
+        "yearsPlaceholder": "전체 연도",
+        "modeAll": "전체 방식",
+        "modeBaseball": "야구",
+        "modeSoftball": "소프트볼",
+        "fieldSettings": "데이터 항목 조정",
+        "hint": "총 {n}명의 선수(출전 기록이 없는 선수 포함). 행을 클릭하면 상세 보기.",
+        "noRecordNote": "카운트 0은 출전 기록이 없음을 의미합니다.",
+        "empty": "선수 데이터가 없습니다",
+        "settingsSaved": "데이터 항목 설정을 저장했습니다"
+      },
+      "import": {
+        "title": "선수 일괄 가져오기",
+        "hint": "CSV 붙여넣기(열: name,number,positions,birthDate. positions는 / 구분, 쉼표 구분은 따옴표 미지원). 「{team}」으로 가져옵니다.",
+        "placeholder": "name,number,positions,birthDate\n김민준,10,P/C,2000-01-01",
+        "template": "템플릿 다운로드",
+        "parse": "파싱 미리보기",
+        "parsed": "{n}개 행을 파싱했습니다",
+        "noRows": "가져올 수 있는 행이 없습니다(name 필수)",
+        "strategy": "중복 처리",
+        "strategyHint": "이름＋생년월일로 중복을 판정합니다(둘 다 비어 있지 않을 때만).",
+        "skip": "중복 건너뛰기",
+        "overwrite": "덮어쓰기",
+        "submit": "{n}명 가져오기",
+        "done": "가져오기 완료: 신규 {created}·업데이트 {updated}·건너뜀 {skipped}",
+        "failed": "가져오기에 실패했습니다"
+      }
+    }
+  },
   "portalFeedback": {
     "drawerTitle": "의견 보내기",
     "typeLabel": "유형",

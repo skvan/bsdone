@@ -184,8 +184,8 @@ class InitDataRunnerPortalRoleBindingTest {
     void teamManagerKeyBindings() throws Exception {
         invokeBindings();
 
-        assertEquals(Set.of(1L, 2L, 3L, 4L, 5L, 8L, 9L, 10L, 11L), menuIdsOf(TEAM_MANAGER_ROLE_ID),
-                "team_manager 精确菜单/id 集：/business、/admin/teams、/admin/players、/admin/player-claims、/admin/lineup-templates 及对应按钮");
+        assertEquals(Set.of(1L, 2L, 3L, 4L, 5L, 7L, 8L, 9L, 10L, 11L), menuIdsOf(TEAM_MANAGER_ROLE_ID),
+                "team_manager 精确菜单/id 集：/business、/admin/teams、/admin/players、/admin/player-claims、/admin/lineup-templates、/admin/events（任务 #36 快速纪录入口）及对应按钮");
 
         assertEquals(Set.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 10L, 17L, 19L, 20L), apiIdsOf(TEAM_MANAGER_ROLE_ID),
                 "team_manager 精确 API/id 集：member 自助集 + /player/list + /player/team-options + /team/*（非删除）+ 阵容模板 + 认领审核面；不含 /team/delete、/league/list、/player/create");
@@ -286,6 +286,47 @@ class InitDataRunnerPortalRoleBindingTest {
         assertTrue((Boolean) m.invoke(runner, guestApi("/region/china/children", "GET")));
         assertTrue((Boolean) m.invoke(runner, guestApi("/region/china/groups", "GET")));
         assertFalse((Boolean) m.invoke(runner, guestApi("/region/china/children", "POST")));
+    }
+
+    @Test
+    @DisplayName("任务 #36：team_manager 录制链路谓词——明确列举 5 端点放行，整包 /game 写不放行")
+    void teamManagerRecordApiPredicate() throws Exception {
+        Method m = InitDataRunner.class.getDeclaredMethod("isApiAllowedForTeamManager", SysApi.class);
+        m.setAccessible(true);
+        // 五个已登录端点（path + method 逐字匹配）
+        assertTrue((Boolean) m.invoke(null, guestApi("/game/:id", "GET")));
+        assertTrue((Boolean) m.invoke(null, guestApi("/game/:gameId/stats", "GET")));
+        assertTrue((Boolean) m.invoke(null, guestApi("/game/:id/save-live", "POST")));
+        assertTrue((Boolean) m.invoke(null, guestApi("/game/:id/lineup-snapshot", "POST")));
+        assertTrue((Boolean) m.invoke(null, guestApi("/event/:eventId/teams/:teamId/roster-players", "GET")));
+        // 不得整包放行 /game：创建/删除/改结果/责失分重建均不授
+        assertFalse((Boolean) m.invoke(null, guestApi("/game/create", "POST")));
+        assertFalse((Boolean) m.invoke(null, guestApi("/game/delete/:id", "DELETE")));
+        assertFalse((Boolean) m.invoke(null, guestApi("/game/:id/save-result", "POST")));
+        assertFalse((Boolean) m.invoke(null, guestApi("/game/:id/reconstruct-earned-runs", "POST")));
+        // method 不符亦不授
+        assertFalse((Boolean) m.invoke(null, guestApi("/game/:id/save-live", "GET")));
+        assertFalse((Boolean) m.invoke(null, guestApi("/game/:id", "POST")));
+    }
+
+    @Test
+    @DisplayName("任务 #36：账号功能授权端点——租管显式放行，且幂等补录")
+    void userFeatureGrantApisAllowedForTenantAdminAndIdempotent() throws Exception {
+        Method pred = InitDataRunner.class.getDeclaredMethod("isApiAllowedForTenantAdmin", SysApi.class);
+        pred.setAccessible(true);
+        assertTrue((Boolean) pred.invoke(null, guestApi("/sys/user-feature/list", "GET")));
+        assertTrue((Boolean) pred.invoke(null, guestApi("/sys/user-feature/replace", "PUT")));
+        assertFalse((Boolean) pred.invoke(null, guestApi("/sys/user-feature/replace", "GET")));
+        assertFalse((Boolean) pred.invoke(null, guestApi("/sys/user-feature/other", "GET")));
+
+        Method seed = InitDataRunner.class.getDeclaredMethod("ensureUserFeatureGrantApisIfNeeded");
+        seed.setAccessible(true);
+        seed.invoke(runner);
+        int afterFirst = apiStore.size();
+        assertTrue(apiStore.stream().anyMatch(a -> "/sys/user-feature/list".equals(a.getPath()) && "GET".equals(a.getMethod())));
+        assertTrue(apiStore.stream().anyMatch(a -> "/sys/user-feature/replace".equals(a.getPath()) && "PUT".equals(a.getMethod())));
+        seed.invoke(runner);
+        assertEquals(afterFirst, apiStore.size(), "第二次调用不得新增 sys_api（幂等判存）");
     }
 
     // ---- helpers ----

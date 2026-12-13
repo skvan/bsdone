@@ -144,7 +144,7 @@ class EventOrderBookSeedTest {
     }
 
     @Test
-    @DisplayName("按钮种子：参赛球队/赛事报名各落库一次并绑定新 API")
+    @DisplayName("按钮种子：参赛球队/赛事报名/快速纪录各落库一次并绑定新 API")
     void buttonsInsertedOnceWithApiLinks() throws Exception {
         menuStore.add(menu(1L, 0L, "/business", null, 1));
         menuStore.add(menu(2L, 1L, "/admin/events", null, 2));
@@ -158,7 +158,9 @@ class EventOrderBookSeedTest {
         assertEquals(1L, counts.getOrDefault("business:team:eventRegistration", 0L).longValue());
         assertEquals(1L, counts.getOrDefault("business:team:invitePlayer", 0L).longValue());
         assertEquals(1L, counts.getOrDefault("business:team:inviteRevoke", 0L).longValue());
-        assertEquals(17, menuApiStore.size(), "四按钮合计绑定 17 个 API（7+6+2+2）");
+        // 任务 #36：快速纪录按钮（business:game:record）亦仅落库一次
+        assertEquals(1L, counts.getOrDefault("business:game:record", 0L).longValue());
+        assertEquals(19, menuApiStore.size(), "五按钮合计绑定 19 个 API（7+6+2+2+2）；快速纪录 5 端点中仅 lineup-snapshot / roster-players 已收录");
         Map<Long, String> pathById = apiStore.stream()
                 .collect(Collectors.toMap(SysApi::getId, a -> a.getMethod() + "|" + a.getPath()));
         Set<String> bound = menuApiStore.stream().map(l -> pathById.get(l.getApiId())).collect(Collectors.toSet());
@@ -171,7 +173,8 @@ class EventOrderBookSeedTest {
                 "POST|/event/:eventId/teams/:teamId/decline", "POST|/event/:eventId/teams/:teamId/withdraw",
                 "PUT|/event/:eventId/teams/:teamId/roster",
                 "GET|/team/:teamId/player-invite-candidates", "POST|/team/:teamId/player-claim-invite",
-                "GET|/team/:teamId/player-claim-invites", "POST|/team/:teamId/player-claim-invites/:id/revoke"),
+                "GET|/team/:teamId/player-claim-invites", "POST|/team/:teamId/player-claim-invites/:id/revoke",
+                "POST|/game/:id/lineup-snapshot", "GET|/event/:eventId/teams/:teamId/roster-players"),
                 bound, "按钮-API 绑定集合须与设计一致");
     }
 

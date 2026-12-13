@@ -590,6 +590,112 @@
     "feedback": "Feedback",
     "accountProfile": "Account"
   },
+  "portal": {
+    "entry": {
+      "title": "Portal Entry",
+      "lead": "Choose how to enter, or sign in to manage your teams and clubhouse",
+      "guestBrowse": "Browse without signing in",
+      "guestBrowseDesc": "Explore games, team rankings and player stats by region",
+      "login": "Sign in",
+      "loginDesc": "Access MY TEAM or My Clubhouse after signing in",
+      "chooseTitle": "Welcome back, {name}",
+      "chooseLead": "Where would you like to go?",
+      "myTeamDesc": "Manage your teams: quick recording and team data",
+      "myClubhouseDesc": "View your personal stats dashboard",
+      "browsePortal": "Explore the portal first",
+      "loading": "Checking your session…"
+    },
+    "myTeam": {
+      "nav": {
+        "myTeam": "MY TEAM",
+        "myClubhouse": "My Clubhouse"
+      },
+      "title": "MY TEAM · My Teams",
+      "lead": "Manage the teams you run: roster, stats and player details",
+      "checking": "Checking eligibility…",
+      "switchTeam": "Switch team",
+      "loadTeamsFailed": "Failed to load your teams",
+      "emptyTeams": "No teams to manage yet",
+      "emptyTeamsDesc": "You have not been assigned as a manager of any team. Contact your league admin if this looks wrong, or visit My Clubhouse for your personal data.",
+      "actions": {
+        "quickRecord": "Quick Record"
+      },
+      "tabs": {
+        "roster": "Roster",
+        "stats": "Player Stats"
+      },
+      "detail": {
+        "title": "Player Detail",
+        "openPortal": "Open portal page"
+      },
+      "roster": {
+        "searchPlaceholder": "Search player name",
+        "invite": "Invite Player",
+        "import": "Bulk Import",
+        "colName": "Player",
+        "colNumber": "No.",
+        "colPositions": "Positions",
+        "colStatus": "Status",
+        "colActions": "Actions",
+        "detail": "Detail",
+        "edit": "Edit",
+        "remove": "Remove from team",
+        "statusActive": "Active",
+        "statusRetired": "Retired",
+        "empty": "No players on the roster",
+        "emptyDesc": "Use Invite Player to add existing profiles, or Bulk Import to create new players.",
+        "removeConfirm": "Remove {name} from {team}? This only ends the current team membership; historical data is kept.",
+        "removeTitle": "Remove from team",
+        "removeDone": "Removed from team",
+        "removeFailed": "Failed to remove"
+      },
+      "edit": {
+        "title": "Edit Player · {name}",
+        "name": "Name",
+        "nameRequired": "Please enter the player name",
+        "birthDate": "Birth date",
+        "batHand": "Bats",
+        "throwHand": "Throws",
+        "entries": "Team history",
+        "save": "Save",
+        "saved": "Saved",
+        "saveFailed": "Failed to save",
+        "invalidTeam": "Team history contains an invalid team; please reselect",
+        "duplicateTeam": "Team history contains duplicate teams; remove the duplicate segment first",
+        "currentRequired": "Keep at least one segment marked as current team"
+      },
+      "stats": {
+        "batting": "Batting",
+        "pitching": "Pitching",
+        "eventsPlaceholder": "All events",
+        "yearsPlaceholder": "All years",
+        "modeAll": "All modes",
+        "modeBaseball": "Baseball",
+        "modeSoftball": "Softball",
+        "fieldSettings": "Field Settings",
+        "hint": "{n} players in total (including those without game records). Click a row for details.",
+        "noRecordNote": "A count of 0 means no game records yet.",
+        "empty": "No player stats",
+        "settingsSaved": "Field settings saved"
+      },
+      "import": {
+        "title": "Bulk Import Players",
+        "hint": "Paste CSV (columns: name,number,positions,birthDate; positions separated by /; quoted commas are not supported). Imports into {team}.",
+        "placeholder": "name,number,positions,birthDate\nZhang San,10,P/C,2000-01-01",
+        "template": "Download template",
+        "parse": "Parse preview",
+        "parsed": "Parsed {n} rows",
+        "noRows": "No importable rows (name is required)",
+        "strategy": "Duplicate strategy",
+        "strategyHint": "Duplicates are matched by name + birth date (both must be non-empty).",
+        "skip": "Skip duplicates",
+        "overwrite": "Overwrite",
+        "submit": "Import {n} players",
+        "done": "Import finished: {created} created, {updated} updated, {skipped} skipped",
+        "failed": "Import failed"
+      }
+    }
+  },
   "portalFeedback": {
     "drawerTitle": "Feedback",
     "typeLabel": "Type",
