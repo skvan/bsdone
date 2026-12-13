@@ -12,8 +12,10 @@
 package com.bsball.config;
 
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.CacheControl;
@@ -25,7 +27,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig
 implements WebMvcConfigurer {
+    private static final String DEFAULT_ALLOWED_ORIGIN_PATTERNS =
+            "https://bsdone.com,https://www.bsdone.com,https://*.bsdone.com,http://localhost:[*],http://127.0.0.1:[*]";
+
     private final Path uploadRootPath;
+
+    @Value(value="${app.cors.allowed-origin-patterns:}")
+    private String allowedOriginPatternsConfig;
 
     /**
      * 报错/回显文案用的请求语言（#713 那一轮）：优先 X-UI-Locale，退回 Accept-Language，
@@ -52,7 +60,16 @@ implements WebMvcConfigurer {
     }
 
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/**").allowedOriginPatterns(new String[]{"*"}).allowedMethods(new String[]{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}).allowedHeaders(new String[]{"*"}).allowCredentials(true);
+        registry.addMapping("/**").allowedOriginPatterns(this.resolveAllowedOriginPatterns()).allowedMethods(new String[]{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}).allowedHeaders(new String[]{"*"}).allowCredentials(true);
+    }
+
+    String[] resolveAllowedOriginPatterns() {
+        String source = this.allowedOriginPatternsConfig == null ? "" : this.allowedOriginPatternsConfig.trim();
+        String[] patterns = Arrays.stream((source.isEmpty() ? DEFAULT_ALLOWED_ORIGIN_PATTERNS : source).split(","))
+                .map(String::trim)
+                .filter(pattern -> !pattern.isEmpty())
+                .toArray(String[]::new);
+        return patterns.length == 0 ? DEFAULT_ALLOWED_ORIGIN_PATTERNS.split(",") : patterns;
     }
 }
 

@@ -110,6 +110,9 @@ app:
   # 游客 API 鉴权缓存：isGuestAllowed 合并查询 sys_api + guest 的 sys_role_api，过期后自动刷新
   api-permission:
     guest-cache-ttl-sec: ${APP_API_GUEST_CACHE_TTL_SEC:60}
+  # 跨域（带凭据）允许来源：逗号分隔；默认仅本站域名与本地开发
+  cors:
+    allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:https://bsdone.com,https://www.bsdone.com,https://*.bsdone.com,http://localhost:[*],http://127.0.0.1:[*]}
   # 微信服务号（JSSDK 签名；凭证真实值仅服务器 EnvironmentFile 注入）
   wechat:
     app-id: ${WECHAT_APP_ID:}
@@ -142,7 +145,12 @@ app:
     druid-login-limit: ${APP_RATE_LIMIT_DRUID_LOGIN_LIMIT:5}
     public-limit: 300
     admin-limit: 300
-    window-sec: 60
+    window-sec: ${APP_RATE_LIMIT_WINDOW:60}
+    # 是否信任 nginx 写入的 X-Real-IP / X-Forwarded-For（直连暴露时置 false）
+    trust-forwarded-headers: ${APP_RATE_LIMIT_TRUST_FORWARDED:true}
+    # GET /stats/leaders/*：统计排行榜重查询单独限额
+    stats-limit: ${APP_RATE_LIMIT_STATS:120}
+    stats-window-sec: ${APP_RATE_LIMIT_STATS_WINDOW:60}
     # POST /portal/visit/record：单 IP 每窗口最多次数（防刷 PV 接口）
     visit-post-limit: ${APP_RATE_LIMIT_VISIT_POST:120}
     visit-post-window-sec: ${APP_RATE_LIMIT_VISIT_POST_WINDOW:60}

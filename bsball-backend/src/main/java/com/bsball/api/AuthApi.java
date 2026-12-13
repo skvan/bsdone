@@ -44,6 +44,7 @@ import com.bsball.service.JwtService;
 import com.bsball.service.SysConfigService;
 import com.bsball.service.SysLoginLogService;
 import com.bsball.service.TenantResolutionService;
+import com.bsball.utils.HttpClientIpUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import lombok.Generated;
@@ -75,7 +76,7 @@ public class AuthApi {
     public Result<Map<String, Object>> login(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         String username = body != null && body.get("username") != null ? body.get("username").toString() : null;
         String password = body != null && body.get("password") != null ? body.get("password").toString() : null;
-        String ip = AuthApi.getClientIp((HttpServletRequest)request);
+        String ip = HttpClientIpUtil.getClientIp((HttpServletRequest)request);
         String deviceInfo = AuthApi.getDeviceInfo((HttpServletRequest)request);
         Long requestedTenant = null;
         try {
@@ -141,17 +142,6 @@ public class AuthApi {
             return this.tenantResolutionService.findTenantByCodeCached(code).filter(SysTenant::isActive).map(BaseEntity::getId).orElse(null);
         }
         return CurrentUserHolder.getTenantId();
-    }
-
-    private static String getClientIp(HttpServletRequest request) {
-        if (request == null) {
-            return "";
-        }
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     private static String getDeviceInfo(HttpServletRequest request) {

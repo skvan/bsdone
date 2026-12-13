@@ -26,6 +26,7 @@ import com.bsball.exception.UnauthorizedException;
 import com.bsball.service.AccountProfileService;
 import com.bsball.service.EmailService;
 import com.bsball.service.JwtService;
+import com.bsball.utils.HttpClientIpUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import lombok.Generated;
@@ -59,7 +60,7 @@ public class AccountProfileApi {
     @PostMapping(value={"/account/email/send-code"})
     public Result<Map<String, Object>> sendEmailCode(@RequestHeader(value="Authorization", required=false) String auth, @RequestBody Map<String, Object> body, HttpServletRequest request) {
         this.requireUserId(auth);
-        this.emailService.sendCode(AccountProfileApi.str(body, "email"), "bind_email", this.tenantProperties.getDefaultId(), AccountProfileApi.clientIp((HttpServletRequest)request));
+        this.emailService.sendCode(AccountProfileApi.str(body, "email"), "bind_email", this.tenantProperties.getDefaultId(), HttpClientIpUtil.getClientIp((HttpServletRequest)request));
         return Result.ok(Map.of("sent",true));
     }
 
@@ -75,7 +76,7 @@ public class AccountProfileApi {
 
     @PostMapping(value={"/auth/password/forgot"})
     public Result<Map<String, Object>> forgotSendCode(@RequestBody Map<String, Object> body, HttpServletRequest request) {
-        this.accountProfileService.forgotSendCode(AccountProfileApi.str(body, "channel"), AccountProfileApi.str(body, "account"), this.tenantProperties.getDefaultId(), AccountProfileApi.clientIp((HttpServletRequest)request));
+        this.accountProfileService.forgotSendCode(AccountProfileApi.str(body, "channel"), AccountProfileApi.str(body, "account"), this.tenantProperties.getDefaultId(), HttpClientIpUtil.getClientIp((HttpServletRequest)request));
         return Result.ok(Map.of("sent",true));
     }
 
@@ -99,17 +100,6 @@ public class AccountProfileApi {
             return null;
         }
         return body.get(key).toString().trim();
-    }
-
-    private static String clientIp(HttpServletRequest request) {
-        if (request == null) {
-            return "";
-        }
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     @Generated
