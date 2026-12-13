@@ -218,6 +218,8 @@ const routes = [
             { path: 'events/:eventId/games/new', name: 'AdminGameNew', component: Games },
             { path: 'events/:eventId/games/:gameId/edit', name: 'AdminGameEdit', component: Games },
             { path: 'events/:eventId/games/:gameId/live', name: 'AdminGameLiveResume', component: LiveGame },
+            // #770 快速記錄：行動優先輕量錄製頁（骨架）；與 live 錄入頁互為入口，懶加載避免併入主包
+            { path: 'events/:eventId/games/:gameId/quick', name: 'AdminLiveGameQuickRecord', component: () => import('../views/admin/LiveGameQuickRecord.vue') },
             { path: 'events/:eventId/games/:gameId/lineup', name: 'AdminGameLiveLineupGame', component: LiveGameLineupBoard },
             { path: 'events/:eventId/games/:gameId/watch', name: 'AdminGameLiveWatch', component: LiveGameWatch },
             { path: 'events/:eventId/games/:gameId', name: 'AdminGameDetail', component: GameDetail },

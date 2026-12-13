@@ -528,7 +528,8 @@ var Rl={
         )
       }
       catch(err){
-        X.error(err?.message??"保存失败")
+        // #770 W1②：离线收编时数据已入队不丢——中性提示而非错误文案
+        if(err?.isOfflineQueued)X.warning("网络不可用，已本地暂存");else X.error(err?.message??"保存失败")
       }
       finally{
         te.value=!1
@@ -582,7 +583,8 @@ var Rl={
             await Al.saveLiveSnapshot(l,JSON.stringify(e))
           }
           catch(error){
-            console.warn('[LiveGameLineup] initial snapshot save failed',error),X.warning("初始阵容未同步到服务器，切换页面后可能需要重排阵容")
+            // #770 W1②：离线收编时初始快照已入队不丢；其余失败保持原提示
+            if(error?.isOfflineQueued)X.warning("网络不可用，已本地暂存");else console.warn('[LiveGameLineup] initial snapshot save failed',error),X.warning("初始阵容未同步到服务器，切换页面后可能需要重排阵容")
           }
           X.success("阵容与对战信息已保存，正在进入录入…"),Xe.replace({
             name:"AdminGameLiveResume",params:{
@@ -593,7 +595,8 @@ var Rl={
           )
         }
         catch(l){
-          X.error(l?.message??"保存阵容失败")
+          // #770 W1②：离线收编时数据已入队不丢——中性提示而非错误文案
+          if(l?.isOfflineQueued)X.warning("网络不可用，已本地暂存");else X.error(l?.message??"保存阵容失败")
         }
         finally{
           te.value=!1

@@ -48,6 +48,8 @@ export const ROUTE_TITLES = {
   AdminGameNew: "录入比赛结果",
   AdminGameEdit: "编辑比赛结果",
   AdminGameLiveResume: "实时比赛录入",
+  // #770：快速记录页（手动补登；本文件为提取产物，新增页需在此登记）
+  AdminLiveGameQuickRecord: "快速记录",
   AdminGameLiveLineupGame: "确认先发阵容",
   AdminGameLiveWatch: "实时观赛",
   AdminGameDetail: "比赛详情",
