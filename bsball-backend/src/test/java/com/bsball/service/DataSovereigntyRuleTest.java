@@ -130,8 +130,10 @@ class DataSovereigntyRuleTest {
     @BeforeEach
     void setUp() {
         CurrentUserHolder.clear();
+        // 任务 #36 新增两依赖（eventTeamRepository / userFeatureGrantService）在本用例无关，
+        // 传 null 保持原有判定口径（ResourceGuard 对两者均做 null-safe 短路）。
         guard = new ResourceGuard(accountScopeService, eventRepository, gameRepository, playerRepository,
-                playerTeamService, apiPermissionService);
+                playerTeamService, apiPermissionService, null, null);
         leagueService = new LeagueService(leagueRepository, accountScopeService, scopeQuerySupport, guard,
                 personnelHistoryRecorder, tenantQueryPolicyService, leagueProvisionService, apiPermissionService,
                 eventRepository, gameRepository, teamRepository);

@@ -16,6 +16,7 @@ import { getExplicitTenantCode, resolveToken, clearAllTenantAuth } from './token
 import { useAuthStore } from '../stores/auth';
 import { extractShareSource } from '../utils/shareSource';
 import { currentLocale } from '../i18n';
+import { offlineQueue, setOfflineRequestSender } from '../utils/quickRecord/offlineQueue';
 
 export const API_BASE = (import.meta.env && import.meta.env.VITE_API_BASE) || '';
 export const BASE_URL = (import.meta.env && import.meta.env.BASE_URL) || '/bs-ball/';
@@ -47,6 +48,25 @@ export class ApiBizError extends Error {
 }
 
 export const isApiBizError = (e) => e instanceof ApiBizError;
+
+// #770 task5：快速记录写路径（save-live / live-snapshot / earned-runs-reconstruct）在网络失败时
+// 已被暂存进离线队列而非丢失。抛这个带标记的特定错误类型：
+// - persistence.saveGame 据此不再按「保存失败」处理（不重试、双写另一支照发以保证齐套入队）；
+// - 页面徽章据此显示「已离线暂存」而不是「保存失败」。绝不吞错装成功——避免页面误判已保存。
+export class OfflineQueuedError extends Error {
+  isOfflineQueued = true;
+  endpointKey;
+  pendingCount;
+  messageKey = 'admin.quickRecord.queuedOffline';
+  constructor(message, meta = {}) {
+    super(message);
+    this.name = 'OfflineQueuedError';
+    this.endpointKey = meta.endpointKey ?? null;
+    this.pendingCount = meta.pendingCount ?? null;
+  }
+}
+
+export const isOfflineQueuedError = (e) => !!e?.isOfflineQueued;
 
 // ---------- URL 工具 ----------
 export function rewriteUrl(url) {
@@ -357,6 +377,15 @@ export async function request(url, options = {}, retried = false) {
   } catch (e) {
     const message = e?.message;
     if (message === 'Failed to fetch' || message?.includes('NetworkError') || message?.includes('Load failed')) {
+      // #770 task5：快速记录写路径离线暂存（最小侵入点）。白名单在 offlineQueue 内
+      // 按「方法+路径尾段」精确匹配（仅 POST 的 /save-live、/live-snapshot、/earned-runs/reconstruct；
+      // GET live-snapshot 读取不在此列，仍按网络异常抛错）。命中即入队并抛 OfflineQueuedError——
+      // 不返回伪造成功体：persistence 的事件计数/页面徽章都依赖「真实结果」，吞错装成功会误报已保存。
+      // 重放期间（isReplaying）maybeEnqueue 自身不动作，保持原网络错误让 replayAll 记失败并保留队列。
+      const queued = await offlineQueue.maybeEnqueue(fullUrl, options?.method, options?.body);
+      if (queued) {
+        throw new OfflineQueuedError(`已离线暂存：${queued.endpointKey}`, queued);
+      }
       throw new Error('网络异常或没有权限，请检查连接与登录状态');
     }
     throw e;
@@ -444,6 +473,11 @@ export async function request(url, options = {}, retried = false) {
 
   return body;
 }
+
+// #770 task5：离线队列重放发送器 = 本请求封装。重放复用同一条链路：URL 重写、
+// Authorization / X-Tenant-Code / X-UI-Locale / X-Scope-Context 头全部一致（token 在 localStorage 离线可读）。
+// request 为提升的函数声明，此处在模块求值时引用安全；发请求发生在恢复联网之后。
+setOfflineRequestSender((url, options) => request(url, options));
 
 // ---------- 方法封装 ----------
 export const get = (url) => request(url, { method: 'GET' });

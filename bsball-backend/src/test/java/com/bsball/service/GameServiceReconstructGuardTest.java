@@ -139,8 +139,9 @@ class GameServiceReconstructGuardTest {
     @Test
     @DisplayName("play-keys：无权查看的比赛 403；可查看时按租户+比赛委派，空集原样返回")
     void listEarnedRunPlayKeys_checksVisibilityAndDelegates() {
-        // 球队可见范围默认放开（null = 不按联盟收窄），本用例只验存在性与委派
-        lenient().when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(null);
+        // 球队可见范围默认放开（null = 不按赛事收窄），本用例只验存在性与委派
+        // 任务 #36：get 改以「可见赛事」判定，故桩由 visibleLeagueIds 改为 visibleEventIds
+        lenient().when(scopeQuerySupport.visibleEventIds(any(), anyLong())).thenReturn(null);
         when(gameRepository.findById(Long.valueOf(GAME_ID))).thenReturn(Optional.empty());
         BusinessException forbidden = assertThrows(BusinessException.class,
                 () -> gameService.listEarnedRunPlayKeys(Long.valueOf(GAME_ID)));

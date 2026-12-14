@@ -1,0 +1,272 @@
+// 快速记录·赛前设置流（#770 task4）。
+// 职责：把「无快照」的赛前准备从占位卡升级为三步设置流（主队名单 → 客队名单 → 确认开赛）的
+// 全部纯逻辑：背号解析/去重、客队仅号码建档驱动（可注入 I/O，node 可直接冒烟）、
+// 秩序册名单合并提交（受限赛事门①前置）、lineup-snapshot 门① payload 组装。
+// 组件（QrSetupFlow.vue 及子组件）只做编排与展示，规则全部落在本文件。
+//
+// ═══ 后端契约（已按代码核对，2026-12）═══
+// 1) POST /api/player/create 传 {teamId, number}（姓名可空 → PlayerService.create 置 null；
+//    展示回落「#号码」）→ Result.ok(Map.of("id", …))，前端 post() 解包后 id 在 res.data.id。
+//    受限身份由 ResourceGuard.assertCanCreateUnclaimedPlayer 守卫：业务码 403。
+// 2) PUT /api/event/{eventId}/teams/{teamId}/roster（eventRegistrationApi.submitRoster）：
+//    EventRegistrationService.submitRoster 全量替换名单 → 必须先并上既有名单再提交，
+//    否则会清掉球队已报球员；守卫 assertCanManageTeam（403）＋登记需已确认（400）。
+// 3) POST /api/game/{id}/lineup-snapshot（门①，EventRegistrationService.assertLineupSnapshotInRoster）：
+//    受限赛事校验 {side}Lineup/{side}Bench 行 id 与 {side}FieldingPitcherId/{side}LastDhAddedFromPoolId
+//    均 ∈ 该队已提交报名名单；违规 400（「不在本赛事秩序册名单中」）。
+// 4) payload 形状对齐 LiveGameLineupBoard.startEntry()（v:1 + gameStarted:true + gameState/teamsData），
+//    行 {id, name, number, teamId, position, stats, startingPosition}，守位码沿用 lineupBoardRules。
+
+import { emptyStats } from '../lineupBoardRules.js';
+
+// 「預填 1-9」一鍵模板（客隊快速建檔默认打序 = 背号输入顺序）
+export const PREFILL_NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+
+// 打序行数上限：对齐 useLineupBoard 的 absMax（读保真口径；超出由解析阶段拒绝）
+export function maxLineupRows(gameMode) {
+  return gameMode === 'SOFTBALL' ? 11 : 12;
+}
+
+// 棒球 9 棒 / 垒球 10 棒（baseCount，仅用于提示文案与校验下限）
+export function baseLineupCount(gameMode) {
+  return gameMode === 'SOFTBALL' ? 10 : 9;
+}
+
+// 先发守位归一（对齐 gamePlayerStat.normalizeFieldingPosition：DH/PH/EP 非守位 → 空）
+const NON_FIELD_CODES = new Set(['DH', 'PH', 'EP']);
+
+function normalizeFieldingPosition(code) {
+  const c = String(code ?? '').trim().toUpperCase();
+  return c && !NON_FIELD_CODES.has(c) ? c : '';
+}
+
+// 球员展示名：有姓名用姓名；无姓名回落「#号码」（PlayerService.create 空白姓名置 null 的系统口径）；
+// 号码也无 → 「#id」兜底（门① 错误文案同口径 playerDisplayName）。展示名兜底属纯字符串规则（无
+// i18n 依赖），组件层直接复用。
+export function playerDisplayText(row) {
+  const name = String(row?.name ?? '').trim();
+  if (name) return name;
+  if (row?.number != null && String(row.number) !== '') return `#${row.number}`;
+  return `#${row?.id ?? ''}`;
+}
+
+// ── 背号解析 ────────────────────────────────
+// 全角数字归一（手机贴 上常见）；每行一个；0-3 位纯数字视为有效（后端 normalizeNumber 仅 trim，
+// 保留「07」原样）。dedup 以归一后的字符串为准。
+function normalizeDigitInput(line) {
+  return line.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).trim();
+}
+
+/**
+ * textarea 一行一号解析。
+ * @returns {{numbers: string[], duplicates: string[], invalid: string[]}}
+ *   numbers 去重后按输入顺序；duplicates/invalid 保留原样供行级提示。
+ */
+export function parseNumberLines(text, { max = 12 } = {}) {
+  const numbers = [];
+  const seen = new Set();
+  const duplicates = [];
+  const invalid = [];
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    const line = normalizeDigitInput(rawLine);
+    if (!line) continue;
+    if (!/^\d{1,3}$/.test(line)) {
+      invalid.push(line);
+      continue;
+    }
+    if (seen.has(line)) {
+      if (!duplicates.includes(line)) duplicates.push(line);
+      continue;
+    }
+    seen.add(line);
+    numbers.push(line);
+  }
+  if (numbers.length > max) numbers.length = max;
+  return { numbers, duplicates, invalid };
+}
+
+// 错误分类：代建守卫 403 / 门① 名单校验 400（含「秩序册」文案的兜底识别）
+export function isForbiddenError(e) {
+  return Number(e?.apiCode) === 403;
+}
+
+export function isRosterGateError(e) {
+  const msg = String(e?.message ?? '');
+  return Number(e?.apiCode) === 400 && (msg.includes('秩序册') || msg.includes('名单'));
+}
+
+// ── 客队仅号码建档 ──────────────────────────────
+/**
+ * 逐个 POST player/create（注入 createPlayer 便于 node 冒烟/组件重试）。
+ * 首个 403 即停（后续只会再撞守卫）；单条失败不阻塞其余，失败清单交组件做重试。
+ * @param {{teamId:number, numbers:string[], createPlayer:(data)=>Promise}} input
+ * @returns {Promise<{created:{number:string,playerId:number}[], failures:{number:string,message:string,forbidden:boolean}[], forbidden:boolean}>}
+ */
+export async function createPlayersByNumbers({ teamId, numbers, createPlayer }) {
+  const created = [];
+  const failures = [];
+  let forbidden = false;
+  for (const number of numbers) {
+    if (forbidden) {
+      failures.push({ number, message: '', forbidden: true });
+      continue;
+    }
+    try {
+      const res = await createPlayer({ teamId, number });
+      const playerId = Number(res?.data?.id);
+      if (!Number.isFinite(playerId) || playerId <= 0) throw new Error('create returned no id');
+      created.push({ number, playerId });
+    } catch (e) {
+      const isForbidden = isForbiddenError(e);
+      if (isForbidden) forbidden = true;
+      failures.push({ number, message: e?.message ?? String(e), forbidden: isForbidden });
+    }
+  }
+  return { created, failures, forbidden };
+}
+
+// 建档结果 → 打序行（客队打序 = 背号输入顺序；姓名空 → 组件层展示「#号码」）
+export function buildAwayRowsFromCreated(created, teamId) {
+  return (created ?? []).map((c) => ({
+    id: Number(c.playerId),
+    name: '',
+    number: c.number ?? '',
+    teamId,
+    position: ''
+  }));
+}
+
+// ── 受限赛事：名单合并提交（submitRoster 全量替换 → 先并上既有名单） ────
+/**
+ * @param {{eventId:number|string, teamId:number, createdIds:number[], restricted:boolean|null,
+ *          fetchRosterRows:()=>Promise<Array|null>, submitRoster:(eventId, teamId, playerIds)=>Promise}} input
+ *   restricted null/未知 → 跳过（交给门① 400 回退引导）；fetchRosterRows 行含 playerId。
+ * @returns {Promise<{ok:boolean, skipped:boolean, forbidden:boolean, reason:string}>}
+ */
+export async function ensureRosterSubmitted({
+  eventId, teamId, createdIds, restricted, fetchRosterRows, submitRoster
+}) {
+  if (restricted !== true) return { ok: true, skipped: true, forbidden: false, reason: '' };
+  const ids = (createdIds ?? []).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+  let existingIds = [];
+  try {
+    const rows = await fetchRosterRows();
+    existingIds = (rows ?? [])
+      .map((r) => Number(r?.playerId ?? r?.id))
+      .filter((n) => Number.isFinite(n) && n > 0);
+  } catch (e) {
+    return { ok: false, skipped: false, forbidden: false, reason: e?.message ?? String(e) };
+  }
+  const union = [...new Set([...existingIds, ...ids])];
+  if (!union.length) {
+    return { ok: false, skipped: false, forbidden: false, reason: 'empty roster' };
+  }
+  try {
+    await submitRoster(eventId, teamId, union);
+    return { ok: true, skipped: false, forbidden: false, reason: '' };
+  } catch (e) {
+    return {
+      ok: false,
+      skipped: false,
+      forbidden: isForbiddenError(e),
+      reason: e?.message ?? String(e)
+    };
+  }
+}
+
+// ── 门① payload 组装（对齐 LiveGameLineupBoard.startEntry） ─────────
+// lineup 行 {id, name, number, teamId, position, stats, startingPosition}；
+// bench 恒空数组（快速记录无替补概念，门① 允许空）。
+function setupLineupRows(rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((r) => Number(r?.id) > 0)
+    .map((r) => ({
+      id: Number(r.id),
+      name: r.name ?? '',
+      number: r.number ?? null,
+      teamId: r.teamId ?? null,
+      position: r.position ?? '',
+      stats: emptyStats(),
+      startingPosition: normalizeFieldingPosition(r.position)
+    }));
+}
+
+// 先发投手行（LiveGameLineupBoard buildStartingPitcherRow 口径）：
+// 从打序/名册取人，固定 position=P、startingPosition=P；找不到人返回 null。
+function setupPitcherRow(rows, roster, pitcherId, teamId) {
+  const pid = Number(pitcherId);
+  if (!Number.isFinite(pid) || pid <= 0) return null;
+  const player = [...(rows ?? []), ...(roster ?? [])].find((r) => Number(r?.id) === pid);
+  if (!player) return null;
+  return {
+    id: Number(player.id),
+    name: player.name ?? '',
+    number: player.number ?? null,
+    teamId: teamId ?? player.teamId ?? null,
+    position: 'P',
+    stats: emptyStats(),
+    startingPosition: 'P'
+  };
+}
+
+/**
+ * 组装 lineup-snapshot（门①）payload。gameStarted:true——保存即视同已开赛，
+ * 成功后页面重新 bootstrap 会从快照还原进录制；开赛翻牌（scheduled→live）
+ * 由首次 saveGame(status live) 带出（GameSaveLiveDTO.game.status）。
+ */
+export function buildSetupLineupPayload({
+  gameId,
+  gameMode,
+  teamIds,
+  venue = '',
+  homeRows,
+  awayRows,
+  homePitcherId,
+  awayPitcherId,
+  homeRoster = [],
+  awayRoster = []
+}) {
+  const mode = gameMode === 'SOFTBALL' ? 'SOFTBALL' : 'BASEBALL';
+  const homeLineup = setupLineupRows(homeRows);
+  const awayLineup = setupLineupRows(awayRows);
+  const homePid = Number(homePitcherId) || null;
+  const awayPid = Number(awayPitcherId) || null;
+  return {
+    v: 1,
+    savedAt: Date.now(),
+    gameId: Number(gameId) || null,
+    gameMode: mode,
+    gameStarted: true,
+    setupForm: {
+      homeTeamId: Number(teamIds?.home) || null,
+      awayTeamId: Number(teamIds?.away) || null,
+      venue: venue ?? ''
+    },
+    homeLineup,
+    awayLineup,
+    homeBench: [],
+    awayBench: [],
+    homeFieldingPitcherRow: setupPitcherRow(homeRows, homeRoster, homePid, teamIds?.home),
+    awayFieldingPitcherRow: setupPitcherRow(awayRows, awayRoster, awayPid, teamIds?.away),
+    homeFieldingPitcherId: homePid,
+    awayFieldingPitcherId: awayPid,
+    homeLastDhAddedFromPoolId: null,
+    awayLastDhAddedFromPoolId: null,
+    homeUnavailablePlayerIds: [],
+    awayUnavailablePlayerIds: [],
+    gameState: {
+      inning: 1,
+      isTop: true,
+      outs: 0,
+      balls: mode === 'SOFTBALL' ? 1 : 0,
+      strikes: mode === 'SOFTBALL' ? 1 : 0,
+      runsAway: 0,
+      runsHome: 0,
+      runners: [null, null, null, null]
+    },
+    teamsData: {
+      home: { score: 0, innings: Array(7).fill(0) },
+      away: { score: 0, innings: Array(7).fill(0) }
+    }
+  };
+}

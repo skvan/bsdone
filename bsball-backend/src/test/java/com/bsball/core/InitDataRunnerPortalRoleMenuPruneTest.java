@@ -73,8 +73,9 @@ class InitDataRunnerPortalRoleMenuPruneTest {
     private static final long MEMBER_ROLE_ID = 102L;
     private static final long OTHER_TENANT_ROLE_ID = 200L;
 
-    /* 设计集（与补绑产出集同源；见 InitDataRunnerPortalRoleBindingTest 精确断言）。 */
-    private static final Set<Long> DESIGN_TEAM_MANAGER = Set.of(1L, 2L, 3L, 4L, 5L, 8L, 9L, 10L, 11L);
+    /* 设计集（与补绑产出集同源；见 InitDataRunnerPortalRoleBindingTest 精确断言）。
+     * 任务 #36：/admin/events(7) 已纳入球队负责人预设（快速纪录入口）。 */
+    private static final Set<Long> DESIGN_TEAM_MANAGER = Set.of(1L, 2L, 3L, 4L, 5L, 7L, 8L, 9L, 10L, 11L);
     private static final Set<Long> DESIGN_LEAGUE_ORGANIZER =
             Set.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L);
 
@@ -166,9 +167,9 @@ class InitDataRunnerPortalRoleMenuPruneTest {
     }
 
     @Test
-    @DisplayName("① 超集输入 → 仅保留设计集（示例：/admin/leagues、/admin/events、事件按钮、幻影 id 被删）")
+    @DisplayName("① 超集输入 → 仅保留设计集（示例：/admin/leagues、事件按钮、幻影 id 被删）")
     void supersetIsPrunedToDesignSet() throws Exception {
-        // 两角色均预置「设计集 + 历史超集」：team_manager 混入 6/7/12/999；league_organizer 混入 999。
+        // 两角色均预置「设计集 + 历史超集」：team_manager 混入 6/12/999；league_organizer 混入 999。
         preBind(TEAM_MANAGER_ROLE_ID, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 999L);
         preBind(LEAGUE_ORGANIZER_ROLE_ID, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 999L);
 
@@ -177,7 +178,7 @@ class InitDataRunnerPortalRoleMenuPruneTest {
         Set<Long> tm = menuIdsOf(TEAM_MANAGER_ROLE_ID);
         assertEquals(DESIGN_TEAM_MANAGER, tm, "team_manager 收敛后应恰为设计集");
         assertFalse(tm.contains(6L), "示例：/admin/leagues(6) 超出球队负责人预设，应被移除");
-        assertFalse(tm.contains(7L), "示例：/admin/events(7) 超出球队负责人预设，应被移除");
+        assertTrue(tm.contains(7L), "任务 #36：/admin/events(7) 已纳入球队负责人预设（快速纪录入口），应保留");
         assertFalse(tm.contains(12L), "示例：事件按钮(12) 超出球队负责人预设，应被移除");
         assertFalse(tm.contains(999L), "示例：幻影 id(999) 应被移除");
 

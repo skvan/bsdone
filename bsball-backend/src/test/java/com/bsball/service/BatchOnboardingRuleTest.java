@@ -131,8 +131,10 @@ class BatchOnboardingRuleTest {
     @BeforeEach
     void setUp() {
         CurrentUserHolder.clear();
+        // 任务 #36 新增两依赖（eventTeamRepository / userFeatureGrantService）在本用例无关，
+        // 传 null 保持原有判定口径（ResourceGuard 对两者均做 null-safe 短路）。
         guard = new ResourceGuard(accountScopeService, eventRepository, gameRepository, playerRepository,
-                playerTeamService, apiPermissionService);
+                playerTeamService, apiPermissionService, null, null);
         teamService = new TeamService(teamRepository, accountScopeService, scopeQuerySupport,
                 guard, personnelHistoryRecorder, tenantQueryPolicyService, teamManagerRepository,
                 apiPermissionService, gameRepository, playerTeamRepository, playerRepository, playerTeamService);
@@ -474,11 +476,12 @@ class BatchOnboardingRuleTest {
     // ------------------------------------------------------------------ 前置⑤：get null league 收口
 
     @Test
-    @DisplayName("前置⑤：赛事 get —— 管理上下文且 leagueId 为空 → 403")
+    @DisplayName("前置⑤：赛事 get —— 管理上下文无联盟无参赛登记 → 可见赛事空集 → 403")
     void eventGet_manageContext_nullLeague_forbidden() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.restricted(false, Set.of(10L), Set.of()));
-        when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(List.of(10L));
+        // 任务 #36：get 改以「可见赛事」判定；赛事无联盟且无自有球队参赛 → 可见赛事空集 → 403
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(List.of());
         Event e = event(5L, TENANT_ID, null);
         when(eventRepository.findById(5L)).thenReturn(Optional.of(e));
 
@@ -488,11 +491,11 @@ class BatchOnboardingRuleTest {
     }
 
     @Test
-    @DisplayName("前置⑤：赛事 get —— 宽读（visibleLeagueIds=null）leagueId 为空不受影响")
+    @DisplayName("前置⑤：赛事 get —— 宽读（visibleEventIds=null）leagueId 为空不受影响")
     void eventGet_wideRead_nullLeague_ok() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
-        when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(null);
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(null);
         Event e = event(5L, TENANT_ID, null);
         when(eventRepository.findById(5L)).thenReturn(Optional.of(e));
 
@@ -504,7 +507,8 @@ class BatchOnboardingRuleTest {
     void gameGet_manageContext_nullLeague_forbidden() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.restricted(false, Set.of(10L), Set.of()));
-        when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(List.of(10L));
+        // 任务 #36：get 改以「可见赛事」判定；赛事无联盟且无自有球队参赛 → 可见赛事空集 → 403
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(List.of());
         Game g = game(1L, TENANT_ID, 5L);
         when(gameRepository.findById(1L)).thenReturn(Optional.of(g));
         when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, TENANT_ID, null)));
@@ -512,6 +516,19 @@ class BatchOnboardingRuleTest {
         BusinessException ex = assertThrows(BusinessException.class, () -> gameService.get(1L));
 
         assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("任务 #36：比赛 get —— 球队负责人经自有球队参赛派生可见赛事 → 放行")
+    void gameGet_manageContext_ownTeamEvent_allowed() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(List.of(5L));
+        Game g = game(1L, TENANT_ID, 5L);
+        when(gameRepository.findById(1L)).thenReturn(Optional.of(g));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, TENANT_ID, null)));
+
+        assertEquals(g, gameService.get(1L));
     }
 
     // ------------------------------------------------------------------ 越权矩阵补充

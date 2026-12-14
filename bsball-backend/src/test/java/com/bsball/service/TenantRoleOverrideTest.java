@@ -50,6 +50,7 @@ import com.bsball.repository.SysTenantRepository;
 import com.bsball.repository.SysUserRepository;
 import com.bsball.repository.SysUserRoleRepository;
 import com.bsball.repository.SysUserTenantRepository;
+import com.bsball.repository.TeamManagerRepository;
 import com.bsball.repository.TenantRoleMenuConfigRepository;
 import com.bsball.repository.TenantRoleMenuRepository;
 import java.util.ArrayList;
@@ -123,6 +124,11 @@ class TenantRoleOverrideTest {
     private SysUserTenantRepository sysUserTenantRepository;
     @Mock
     private TenantAccessGuard tenantAccessGuard;
+    // 任务 #36：AuthService.toAuthUser 新增 roleCodes/teamIds/features 所需依赖
+    @Mock
+    private TeamManagerRepository teamManagerRepository;
+    @Mock
+    private UserFeatureGrantService userFeatureGrantService;
 
     private TenantRoleConfigService tenantRoleConfigService;
     private ApiPermissionService apiDerivationService;
@@ -301,7 +307,8 @@ class TenantRoleOverrideTest {
         // 这里能真正经「覆盖两表读取 → 生效合并」驱动 toAuthUser，故为 I4 首选。
         AuthService authService = new AuthService(apiPermissionService, jwtService, tenantProperties,
                 sysUserRepository, sysUserRoleRepository, tenantRoleConfigService, sysMenuRepository,
-                sysUserTenantRepository, sysTenantRepository, tenantAccessGuard);
+                sysUserTenantRepository, sysTenantRepository, tenantAccessGuard,
+                sysRoleRepository, teamManagerRepository, userFeatureGrantService);
 
         when(sysUserRepository.findById(USER_ID)).thenReturn(Optional.of(user(USER_ID)));
         when(sysUserRoleRepository.findByUserId(USER_ID)).thenReturn(List.of(ur(USER_ID, TM_ROLE_ID)));
@@ -339,6 +346,10 @@ class TenantRoleOverrideTest {
         assertEquals(List.of("biz:b"), withOverride.get("perms"), "perms 应反映覆盖菜单 B");
         assertFalse(((List<?>) withOverride.get("menuPaths")).contains("/admin/a"), "被替换掉的全局菜单 A 不应出现");
         assertFalse(((List<?>) withOverride.get("perms")).contains("biz:a"), "被替换掉的全局权限不应出现");
+        // 任务 #36：roleCodes 与菜单覆盖正交（来自 sys_role），teamIds/features 无授予时为空集
+        assertEquals(List.of("team_manager"), withOverride.get("roleCodes"), "roleCodes 应反映生效角色代码");
+        assertEquals(List.of(), withOverride.get("teamIds"), "无 bs_team_manager 行 → teamIds 空集");
+        assertEquals(List.of(), withOverride.get("features"), "无功能授权 → features 空集");
 
         Map<String, Object> fallback = authUser(authService.me("tok-T2"));
         assertEquals(List.of(MENU_A), fallback.get("menuIds"), "无覆盖 → 回落全局 menuIds");

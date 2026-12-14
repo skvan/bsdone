@@ -24,6 +24,7 @@ package com.bsball.api;
 
 import com.bsball.common.PageResult;
 import com.bsball.common.Result;
+import com.bsball.model.dto.ManagedTeamDto;
 import com.bsball.model.dto.TeamOptionDto;
 import com.bsball.model.entity.Team;
 import com.bsball.service.TeamService;
@@ -49,6 +50,17 @@ public class TeamApi {
     @GetMapping(value={"/select-options"})
     public Result<List<TeamOptionDto>> selectOptions() {
         return Result.ok(this.teamService.listForSelect());
+    }
+
+    /**
+     * 任务 #36：我管理的球队（需登录）。
+     * <p>刻意不登录 sys_api：本路径为 GET 且含 /team，一旦登录会被 isGuestRolePublicGetApi
+     * 自动授予 guest → 匿名可读。未登录时 canUserAccessApi 无匹配回 true（登入者可呼），
+     * 归属与登入守衛由 TeamService.listMyManaged 自带（未登入 401）。</p>
+     */
+    @GetMapping(value={"/my-managed"})
+    public Result<List<ManagedTeamDto>> myManaged() {
+        return Result.ok(this.teamService.listMyManaged());
     }
 
     @GetMapping(value={"/list"})
