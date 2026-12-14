@@ -117,7 +117,10 @@ A-->>C : Result{code,msg,data}
 - URL：/auth/me
 - 请求头：Authorization: Bearer <jwt>
 - 响应data
-  - user：当前用户信息（同登录返回的用户信息）
+  - user：当前用户信息（同登录返回的用户信息），另含以下三字段（当前租户口径，任务 #38 门户入口与 MY TEAM 闸门的唯一权威来源）：
+    - roleCodes：当前租户生效的角色代码列表（平台级角色＋本租户角色，已去重排序）
+    - teamIds：当前租户下 `bs_team_manager` 活跃记录对应的球队 ID 列表（已去重排序）
+    - features：当前租户下账号级功能授权键列表（如 `quick_record`，见《系统管理API》账号功能授权）
 
 #### 3) 验证码选项
 - 方法：GET

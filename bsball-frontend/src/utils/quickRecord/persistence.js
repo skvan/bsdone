@@ -47,6 +47,19 @@ function num(v, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+/**
+ * 从云端快照恢复引擎后，把快照里的 playEvents 条数播种为本地上送基线。
+ * 刷新/隔日重开后 lastPushedPlayEventCounts 原本为空，撤销会被误判为「无意图缩短」，
+ * 导致 save-live 已落库而 live-snapshot 被 409 拒收（服务端两份数据不一致）。
+ */
+export function seedPushedPlayEventCount(gameId, count) {
+  const gid = num(gameId);
+  const n = Number(count);
+  if (Number.isFinite(gid) && gid > 0 && Number.isFinite(n) && n >= 0) {
+    lastPushedPlayEventCounts.set(gid, Math.trunc(n));
+  }
+}
+
 // 终局时间戳口径对齐 hsRun：yyyy-MM-dd HH:mm:ss（UTC）
 function nowGameEndTime() {
   return new Date().toISOString().slice(0, 19).replace('T', ' ');

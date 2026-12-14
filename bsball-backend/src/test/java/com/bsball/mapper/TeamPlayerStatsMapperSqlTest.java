@@ -62,6 +62,8 @@ class TeamPlayerStatsMapperSqlTest {
         assertTrue(sql.contains("pt.is_current = true"), "缺少 is_current = true 谓词");
         assertTrue(sql.contains("pt.team_id = ?"), "缺少 pt.team_id 谓词");
         assertTrue(sql.contains("p.tenant_id = ?"), "缺少租户过滤");
+        assertTrue(sql.contains("t.tenant_id = ?"), "缺少球队租户过滤（同租户校验）");
+        assertTrue(sql.contains("t.deleted_at IS NULL"), "缺少球队未软删过滤");
         assertFalse(sql.contains("p.team_id"), "不得使用旧镜像 p.team_id 判定名册");
     }
 
@@ -121,6 +123,8 @@ class TeamPlayerStatsMapperSqlTest {
         assertTrue(count.contains("pt.is_current = true"));
         assertTrue(count.contains("pt.team_id = ?"));
         assertTrue(count.contains("p.tenant_id = ?"));
+        assertTrue(count.contains("t.tenant_id = ?"), "count 缺少球队租户过滤");
+        assertTrue(count.contains("t.deleted_at IS NULL"), "count 缺少球队未软删过滤");
         assertFalse(count.contains("bs_game_player_stat"), "名册总数不应依赖逐场统计表");
         assertFalse(count.toUpperCase().contains("HAVING"));
 

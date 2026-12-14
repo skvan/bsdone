@@ -329,6 +329,31 @@ class InitDataRunnerPortalRoleBindingTest {
         assertEquals(afterFirst, apiStore.size(), "第二次调用不得新增 sys_api（幂等判存）");
     }
 
+    @Test
+    @DisplayName("任务 #37：MY TEAM 名册球员数据端点——member/team_manager/租管谓词放行，且幂等补录")
+    void teamPlayerStatsApiAllowedAndIdempotent() throws Exception {
+        SysApi statsGet = guestApi("/team/:teamId/player-stats", "GET");
+        SysApi statsPost = guestApi("/team/:teamId/player-stats", "POST");
+        Method member = InitDataRunner.class.getDeclaredMethod("isApiAllowedForMember", SysApi.class);
+        member.setAccessible(true);
+        assertTrue((Boolean) member.invoke(null, statsGet), "member 须可读 MY TEAM 名册球员数据");
+        assertFalse((Boolean) member.invoke(null, statsPost), "只读端点不得放行其他 method");
+        Method tm = InitDataRunner.class.getDeclaredMethod("isApiAllowedForTeamManager", SysApi.class);
+        tm.setAccessible(true);
+        assertTrue((Boolean) tm.invoke(null, statsGet));
+        Method ta = InitDataRunner.class.getDeclaredMethod("isApiAllowedForTenantAdmin", SysApi.class);
+        ta.setAccessible(true);
+        assertTrue((Boolean) ta.invoke(null, statsGet));
+
+        Method seed = InitDataRunner.class.getDeclaredMethod("ensureTeamPlayerStatsApiIfNeeded");
+        seed.setAccessible(true);
+        seed.invoke(runner);
+        int afterFirst = apiStore.size();
+        assertTrue(apiStore.stream().anyMatch(a -> "/team/:teamId/player-stats".equals(a.getPath()) && "GET".equals(a.getMethod())));
+        seed.invoke(runner);
+        assertEquals(afterFirst, apiStore.size(), "第二次调用不得新增 sys_api（幂等判存）");
+    }
+
     // ---- helpers ----
 
     private void invokeBindings() throws Exception {

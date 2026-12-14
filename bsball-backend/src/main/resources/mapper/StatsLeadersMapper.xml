@@ -1030,7 +1030,7 @@
             COALESCE(pi.goFo, 0) AS goFo
         FROM bs_player_team pt
         JOIN bs_player p ON p.id = pt.player_id AND p.deleted_at IS NULL
-        LEFT JOIN bs_team t ON t.id = pt.team_id
+        JOIN bs_team t ON t.id = pt.team_id AND t.tenant_id = #{tenantId} AND t.deleted_at IS NULL
         LEFT JOIN (
             <include refid="teamRosterBattingAgg"/>
         ) b ON b.player_id = pt.player_id
@@ -1047,6 +1047,7 @@
         SELECT COUNT(*)
         FROM bs_player_team pt
         JOIN bs_player p ON p.id = pt.player_id AND p.deleted_at IS NULL
+        JOIN bs_team t ON t.id = pt.team_id AND t.tenant_id = #{tenantId} AND t.deleted_at IS NULL
         WHERE pt.deleted_at IS NULL
           AND pt.is_current = true
           AND pt.team_id = #{teamId}

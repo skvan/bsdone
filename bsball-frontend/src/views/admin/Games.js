@@ -33,6 +33,7 @@ import { fetchResult } from '../../api/request';
 import { lineupTemplateApi as lo } from '../../api/business';
 import { useTenantRouter as ki } from '../../composables/useTenantRouter';
 import { useListTableAttrs as go } from '../../composables/useListTable';
+import { useFixedOperationColumn as Vi } from '../../composables/useListTable';
 import { DEFAULT_SORT_GAME_TIME as _i } from '../../composables/useListTable';
 import { DEFAULT_SORT as wi } from '../../composables/useListTable';
 import { useModalClose as Ii } from '../../composables/useModalClose';
@@ -634,7 +635,7 @@ var Li={
     =ko(),qrAuth=useAuthStore(),qrGate=M(()=>hasQuickRecordGate(qrAuth.user,ie)),we=P(null),Ee=P([]),Ie=go({
       defaultSort:_i
     }
-    );
+    ),ve=Vi();
     const _rr=pi();
     function ze($,q){
       const he=$==null||$==="",ce=q==null||q==="";
@@ -783,7 +784,7 @@ var Li={
             ,1032,["type"])]),_:1
           }
           ),s(re,{
-            label:"操作","min-width":"240",fixed:"right","class-name":"col-operation"
+            label:"操作","min-width":"240",fixed:Y(ve),"class-name":"col-operation"
           }
           ,{
             default:o(({

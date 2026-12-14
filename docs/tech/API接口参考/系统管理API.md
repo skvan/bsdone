@@ -36,6 +36,7 @@ TenantFilter["TenantResolveFilter<br/>租户上下文解析"] --> Filter
 ## 核心组件
 - 用户管理：提供分页查询、新增、更新、删除，支持按当前租户限制与超级管理员跨租户模式。
 - 角色权限：基于RBAC的角色-菜单-API授权，支持系统级与租户级角色隔离，内置保留角色保护。
+- 账号功能授权：按（租户，账号）授予附加功能键（首波 `quick_record`），供 `/auth/me` 的 `features` 与快速记录入口/写通道守卫消费。
 - 菜单配置：树形菜单构建，菜单与API绑定，支持排序与层级组织。
 - 系统配置：键值对配置读取与更新，支持超级管理员租户覆盖。
 - 租户管理：租户CRUD、数据范围选项（联赛/球队）获取、当前用户可访问租户列表。
@@ -90,6 +91,17 @@ Allow --> Save
 Save --> Fill["填充角色ID与租户信息"]
 Fill --> End(["返回结果"])
 ```
+
+### 账号功能授权（SysUserFeatureApi + UserFeatureGrantService）
+- 接口
+  - `GET /sys/user-feature/list?userId={userId}`：查询目标账号在当前租户的有效功能键；`data` 为 `string[]`（如 `["quick_record"]`）。
+  - `PUT /sys/user-feature/replace`：整体替换授权；body `{userId, featureKeys: string[], tenantId?}`（`tenantId` 仅超级管理员可指定），`data` 为 `boolean`。不在清单内者软删撤销；再次授予走「复活」（唯一键含软删行）。
+- 权限与规则
+  - 仅系统超级管理员与租户管理员可调用；租户管理员限当前租户上下文且目标用户须属本租户（否则 403），用户不存在 404。
+  - 支持的功能键白名单：`quick_record`（快速记录）；未知键返回 400。
+  - 有效授权按租户生效，读取使用 Caffeine 缓存（`app.feature-grant.cache-ttl-sec`，默认 30s、下限 5s），写入事务提交后失效。
+  - 消费方：`/auth/me` 的 `features`；快速记录写通道（`ResourceGuard.assertCanRecordGame`）对 `quick_record` 做「与既有管理权为或」的放行——仅放宽本租户内赛事资料的写入范围，不放宽租户隔离、比赛存在性与软删校验。
+  - 表结构见《系统管理实体》`bs_user_feature_grant`。
 
 ### 角色权限（SysRoleApi + SysRoleService）
 - RBAC模型

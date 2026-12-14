@@ -283,6 +283,7 @@ EventService --> EventRepository
   - 参考：`GameApi.java:101-105`
 - POST /game/{id}/save-live
   - 作用：更新比赛实时比分与部分统计
+  - 授权（任务 #36）：`team_manager` / `league_organizer` 角色已补绑本端点及 `GET /game/{id}`、`GET /game/{gameId}/stats`、`POST /game/{id}/lineup-snapshot`、`GET /event/{eventId}/teams/{teamId}/roster-players`；账号在当前租户获 `quick_record` 功能授权时，`ResourceGuard.assertCanRecordGame` 以「或」关系放行本租户内已关联赛事的比赛写入（不放宽租户隔离与存在性/软删校验；逐棒快照缩小意图守门不变）
   - ER 单一写方：若该场已有 `bs_earned_run_play`，请求里的 `er` 被忽略；`pitchR/ER/UER/PENDING` 只由 ER 引擎写。无引擎数据的 legacy 场次仍接受 `er`
   - 纸质表单字段（Issue #347）：打者新增 `io`；投手新增 `pitchDoubles/pitchTriples/pitchSh/pitchSf/pitchIo`，并接收 `pitchBb/pitchIbb/pitchHbp` 分项。`bb`/`pitchBb` 含 IBB；`bbHp=bb+hbp`，`pitchBbHp=pitchBb+pitchHbp`
   - 牵制企图（Issue #668，V20261112100000）：投手统计新增 `pickoffAttempts`，记录投手在两次投球之间向垒上牵制投球的次数；同垒牵制的未果/出局/暴传均计 1，捕手牵制不计。非 WBSC 官方基础统计；缺栏时保留库中原值，显式 0 清零

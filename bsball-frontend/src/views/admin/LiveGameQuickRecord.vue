@@ -268,7 +268,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import { createQuickRecordEngine } from '../../utils/quickRecord/engine.js';
-import { saveGame, reconstructHalfInning } from '../../utils/quickRecord/persistence.js';
+import { saveGame, reconstructHalfInning, seedPushedPlayEventCount } from '../../utils/quickRecord/persistence.js';
 import { offlineQueue } from '../../utils/quickRecord/offlineQueue.js';
 import { fetchRosterPlayers, gameApi, teamApi } from '../../api/business.js';
 import QrStatusBar from '../../components/admin/quick/QrStatusBar.vue';
@@ -368,6 +368,10 @@ async function bootstrap() {
     engine.value = createQuickRecordEngine(config);
     const restored = engine.value.restoreFromSnapshot(snapshot);
     restoredFromSnapshot.value = restored?.ok === true;
+    if (restored?.ok === true) {
+      // 刷新/隔日重开续录：云端快照的 playEvents 条数即服务器现值，播种为撤销缩短判定基线
+      seedPushedPlayEventCount(gid, Array.isArray(snapshot.playEvents) ? snapshot.playEvents.length : 0);
+    }
     // M1：完赛快照重载恢复 finalSaved——记分表与「返回赛程」入口都依赖它，
     // 不恢复则 final 保存成功后刷新页面 → 完赛态无入口死锁
     finalSaved.value = restored?.ok === true && snapshot?.gameState?.isGameEnd === true;

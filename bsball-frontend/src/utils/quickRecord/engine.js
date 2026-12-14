@@ -1262,9 +1262,39 @@ export function createQuickRecordEngine(config = {}) {
       stats = statsFromPlayerStatsById(snapshot.playerStatsById, teamIds);
     }
 
+    // LiveGame 快照无 quickRecordInnings：由 teamsData.{side}.innings（每局得分，含当前半局已得分）
+    // 反推当前半局之前已完成半局的逐局记录；否则续录换局时逐局数组丢失/错位（覆盖数据库正确值）。
+    const toCount = (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    const inningsFromTeamsData = () => {
+      const cur = Math.max(1, Number(gameState.inning) || 1);
+      const curIsTop = gameState.isTop !== false;
+      const awayInn = Array.isArray(snapshot.teamsData?.away?.innings) ? snapshot.teamsData.away.innings : [];
+      const homeInn = Array.isArray(snapshot.teamsData?.home?.innings) ? snapshot.teamsData.home.innings : [];
+      // 当前半局之前已完成的半局数（第 1 局上半=1、下半=2，依次交替）
+      const doneHalves = curIsTop ? (cur - 1) * 2 : (cur - 1) * 2 + 1;
+      const out = [];
+      let cumAway = 0;
+      let cumHome = 0;
+      for (let i = 1; i <= cur; i += 1) {
+        if ((i - 1) * 2 + 1 <= doneHalves) {
+          const runs = toCount(awayInn[i - 1]);
+          cumAway += runs;
+          out.push({ inning: i, half: 'top', runs, away: cumAway, home: cumHome });
+        }
+        if ((i - 1) * 2 + 2 <= doneHalves) {
+          const runs = toCount(homeInn[i - 1]);
+          cumHome += runs;
+          out.push({ inning: i, half: 'bottom', runs, away: cumAway, home: cumHome });
+        }
+      }
+      return out;
+    };
     const innings = Array.isArray(snapshot.quickRecordInnings)
       ? JSON.parse(JSON.stringify(snapshot.quickRecordInnings))
-      : [];
+      : inningsFromTeamsData();
     const startIsTop = gameState.isTop !== false;
     const offenseSideNow = startIsTop ? 'away' : 'home';
     const scores = {
