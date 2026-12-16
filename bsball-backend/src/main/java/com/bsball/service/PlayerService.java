@@ -55,6 +55,7 @@ import com.bsball.repository.GamePlayerStatRepository;
 import com.bsball.repository.PlayerClaimRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
+import com.bsball.repository.SysUserTenantRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
 import com.bsball.service.query.TeamRegionPredicate;
@@ -107,6 +108,7 @@ public class PlayerService {
     private final SysConfigService sysConfigService;
     private final PlayerClaimRepository playerClaimRepository;
     private final GamePlayerStatRepository gamePlayerStatRepository;
+    private final SysUserTenantRepository sysUserTenantRepository;
     private static final int PLAYER_BG_IMAGES_MAX = 5;
 
     /** 本人档案（SELF 通道）可编辑字段白名单；白名单外的键一律忽略。 */
@@ -466,21 +468,17 @@ public class PlayerService {
         }
         if (uid == null) {
             // 短路二：匿名无任何豁免口径，跳过范围/球队映射查询，直接脱敏 flag==0 的字段
-            for (Player p : players) {
-                if (p == null || p.getId() == null) {
-                    continue;
-                }
-                if (Integer.valueOf(0).equals(p.getContactPhonePublic())) {
-                    p.setContactPhone(null);
-                }
-                if (Integer.valueOf(0).equals(p.getContactEmailPublic())) {
-                    p.setContactEmail(null);
-                }
-            }
+            PlayerService.maskHiddenContactFields(players);
             return;
         }
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
         if (scope.isUnrestrictedInTenant()) {
+            // 租管豁免须确认查看者确属当前租户成员：/player/* 为 guest 白名单，防跨租户管理员
+            // 借 X-Tenant-Id 沿用 unrestricted 范围读取隐藏联系方式（超管已在上方提前豁免）。
+            if (this.isCurrentUserTenantMember(uid)) {
+                return;
+            }
+            PlayerService.maskHiddenContactFields(players);
             return;
         }
         Map<Long, Set<Long>> currentTeams = this.playerTeamService.currentTeamIdsByPlayerIds(
@@ -508,13 +506,32 @@ public class PlayerService {
                 }
             }
             // flag 为 null 或非 0 一律视为公开（隐藏面只收窄不扩大）
-            if (Integer.valueOf(0).equals(p.getContactPhonePublic())) {
-                p.setContactPhone(null);
-            }
-            if (Integer.valueOf(0).equals(p.getContactEmailPublic())) {
-                p.setContactEmail(null);
-            }
+            PlayerService.maskPlayerHiddenContact(p);
         }
+    }
+
+    private static void maskHiddenContactFields(List<Player> players) {
+        for (Player p : players) {
+            if (p == null || p.getId() == null) {
+                continue;
+            }
+            PlayerService.maskPlayerHiddenContact(p);
+        }
+    }
+
+    private static void maskPlayerHiddenContact(Player p) {
+        if (Integer.valueOf(0).equals(p.getContactPhonePublic())) {
+            p.setContactPhone(null);
+        }
+        if (Integer.valueOf(0).equals(p.getContactEmailPublic())) {
+            p.setContactEmail(null);
+        }
+    }
+
+    private boolean isCurrentUserTenantMember(Long uid) {
+        Long tid = CurrentUserHolder.getTenantId();
+        return this.sysUserTenantRepository != null && uid != null && tid != null
+                && this.sysUserTenantRepository.existsByUserIdAndTenantIdAndDeletedAtIsNull(uid, tid);
     }
 
     public Map<String, Object> getStats(Long id, String gameMode) {
@@ -1380,6 +1397,9 @@ public class PlayerService {
                     p.setCreatedAt(existing.getCreatedAt());
                     // 个人展示守位由本人维护，导入覆盖不得清空
                     p.setProfilePositions(existing.getProfilePositions());
+                    // 联系方式对外展示开关由本人维护，导入覆盖不得把隐藏开关重置为默认公开
+                    p.setContactPhonePublic(existing.getContactPhonePublic());
+                    p.setContactEmailPublic(existing.getContactEmailPublic());
                     Player savedOverwrite = (Player)this.playerRepository.save(p);
                     this.playerTeamService.syncLegacyEntry(savedOverwrite);
                     ++updated;
@@ -1428,7 +1448,7 @@ public class PlayerService {
     }
 
     @Generated
-    public PlayerService(PlayerRepository playerRepository, TeamRepository teamRepository, PlayerTeamRepository playerTeamRepository, StatsService statsService, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, PersonnelHistoryRecorder personnelHistoryRecorder, PlayerTeamService playerTeamService, TenantQueryPolicyService tenantQueryPolicyService, SysConfigService sysConfigService, PlayerClaimRepository playerClaimRepository, GamePlayerStatRepository gamePlayerStatRepository) {
+    public PlayerService(PlayerRepository playerRepository, TeamRepository teamRepository, PlayerTeamRepository playerTeamRepository, StatsService statsService, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, PersonnelHistoryRecorder personnelHistoryRecorder, PlayerTeamService playerTeamService, TenantQueryPolicyService tenantQueryPolicyService, SysConfigService sysConfigService, PlayerClaimRepository playerClaimRepository, GamePlayerStatRepository gamePlayerStatRepository, SysUserTenantRepository sysUserTenantRepository) {
         this.playerRepository = playerRepository;
         this.teamRepository = teamRepository;
         this.playerTeamRepository = playerTeamRepository;
@@ -1442,6 +1462,7 @@ public class PlayerService {
         this.sysConfigService = sysConfigService;
         this.playerClaimRepository = playerClaimRepository;
         this.gamePlayerStatRepository = gamePlayerStatRepository;
+        this.sysUserTenantRepository = sysUserTenantRepository;
     }
 }
 

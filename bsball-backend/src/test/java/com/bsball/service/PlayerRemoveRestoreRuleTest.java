@@ -70,7 +70,7 @@ class PlayerRemoveRestoreRuleTest {
         playerTeamService = new PlayerTeamService(playerTeamRepository, teamRepository);
         playerService = new PlayerService(playerRepository, teamRepository, playerTeamRepository, statsService,
                 accountScopeService, scopeQuerySupport, guard, personnelHistoryRecorder, playerTeamService,
-                tenantQueryPolicyService, sysConfigService, playerClaimRepository, gamePlayerStatRepository);
+                tenantQueryPolicyService, sysConfigService, playerClaimRepository, gamePlayerStatRepository, null);
     }
 
     @AfterEach

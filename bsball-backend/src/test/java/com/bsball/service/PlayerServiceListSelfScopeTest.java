@@ -90,7 +90,7 @@ class PlayerServiceListSelfScopeTest {
         service = new PlayerService(playerRepository, teamRepository, playerTeamRepository, statsService,
                 accountScopeService, scopeQuerySupport, resourceGuard, personnelHistoryRecorder,
                 playerTeamService, tenantQueryPolicyService, sysConfigService, playerClaimRepository,
-                gamePlayerStatRepository);
+                gamePlayerStatRepository, null);
     }
 
     @AfterEach

@@ -1,6 +1,7 @@
 package com.bsball.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -15,6 +16,7 @@ import com.bsball.repository.GamePlayerStatRepository;
 import com.bsball.repository.PlayerClaimRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
+import com.bsball.repository.SysUserTenantRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
 import java.util.List;
@@ -88,6 +90,9 @@ class PlayerServiceContactPrivacyMaskTest {
     @Mock
     private GamePlayerStatRepository gamePlayerStatRepository;
 
+    @Mock
+    private SysUserTenantRepository sysUserTenantRepository;
+
     private PlayerService service;
 
     @BeforeEach
@@ -96,7 +101,7 @@ class PlayerServiceContactPrivacyMaskTest {
         service = new PlayerService(playerRepository, teamRepository, playerTeamRepository, statsService,
                 accountScopeService, scopeQuerySupport, resourceGuard, personnelHistoryRecorder,
                 playerTeamService, tenantQueryPolicyService, sysConfigService, playerClaimRepository,
-                gamePlayerStatRepository);
+                gamePlayerStatRepository, sysUserTenantRepository);
     }
 
     @AfterEach
@@ -224,18 +229,62 @@ class PlayerServiceContactPrivacyMaskTest {
     }
 
     @Test
-    @DisplayName("mask：flag=0 + 租户管理员（租户内不受限）→ 全部豁免（不触经历查询）")
+    @DisplayName("mask：flag=0 + 租户管理员（租户内不受限且确属本租户成员）→ 全部豁免（不触经历查询）")
     void mask_flagZero_tenantAdmin_kept() {
         CurrentUserHolder.set(VIEWER, TENANT);
         Player p = player(0, 0);
         when(resourceGuard.isCurrentUserSuperAdmin()).thenReturn(false);
         when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+        when(sysUserTenantRepository.existsByUserIdAndTenantIdAndDeletedAtIsNull(VIEWER, TENANT)).thenReturn(true);
 
         service.maskContactForPublicView(List.of(p));
 
         assertEquals(PHONE, p.getContactPhone());
         assertEquals(EMAIL, p.getContactEmail());
         verify(playerTeamService, never()).currentTeamIdsByPlayerIds(any());
+    }
+
+    @Test
+    @DisplayName("mask：flag=0 + 跨租户管理员（unrestricted 但非本租户成员）→ 不豁免，仍脱敏")
+    void mask_flagZero_crossTenantAdmin_masked() {
+        CurrentUserHolder.set(VIEWER, TENANT);
+        Player p = player(0, 0);
+        when(resourceGuard.isCurrentUserSuperAdmin()).thenReturn(false);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+        when(sysUserTenantRepository.existsByUserIdAndTenantIdAndDeletedAtIsNull(VIEWER, TENANT)).thenReturn(false);
+
+        service.maskContactForPublicView(List.of(p));
+
+        assertNull(p.getContactPhone());
+        assertNull(p.getContactEmail());
+        verify(playerTeamService, never()).currentTeamIdsByPlayerIds(any());
+    }
+
+    @Test
+    @DisplayName("batchImport overwrite：继承既有联系方式开关，不因导入实体默认 1 把隐藏重置为公开")
+    void batchImport_overwrite_inheritsPrivacyFlags() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        Player existing = player(0, 0);
+        existing.setName("张三");
+        existing.setBirthDate("2000-01-01");
+        when(playerRepository.findByDeletedAtIsNullAndTenantId(TENANT)).thenReturn(List.of(existing));
+        Player incoming = new Player();
+        incoming.setName("张三");
+        incoming.setBirthDate("2000-01-01");
+        assertEquals(Integer.valueOf(1), incoming.getContactPhonePublic());
+        Player[] saved = new Player[1];
+        when(playerRepository.save(any(Player.class))).thenAnswer(inv -> {
+            Player arg = inv.getArgument(0);
+            saved[0] = arg;
+            return arg;
+        });
+
+        Map<String, Object> result = service.batchImport(List.of(incoming), "overwrite");
+
+        assertEquals(1, result.get("updated"));
+        assertNotNull(saved[0]);
+        assertEquals(Integer.valueOf(0), saved[0].getContactPhonePublic());
+        assertEquals(Integer.valueOf(0), saved[0].getContactEmailPublic());
     }
 
     @Test

@@ -108,7 +108,7 @@ API-->>Client : "Result<Map>"
   - 当前加入记录 currentJoinRecordId：指向最近一次 join/transfer 演进记录（由球队经历流转统一回写）
 - 其他
   - 认证用户 userId、租户 tenantId、联系方式 contactPhone/contactEmail
-  - 联系方式展示开关 contactPhonePublic/contactEmailPublic（Issue #463）：联系电话/邮箱是否对外展示，integer 0/1（1=公开默认，0=隐藏），落库 bs_player.contact_phone_public/contact_email_public（smallint default 1）；本人经 SELF 通道 PUT /account/player-profile 维护（integer 0/1，可选，缺省保留原值），管理台整体保存继承原值；guest 公开的 /player/{id}、/player/list 出口在 flag=0 且查看者非本人/所属球队管理者/租管/超管时脱敏对应联系字段（null/非 0 视为公开，隐藏面只收窄不扩大）
+  - 联系方式展示开关 contactPhonePublic/contactEmailPublic（Issue #463）：联系电话/邮箱是否对外展示，integer 0/1（1=公开默认，0=隐藏），落库 bs_player.contact_phone_public/contact_email_public（smallint default 1）；本人经 SELF 通道 PUT /account/player-profile/{playerId} 维护（integer 0/1，可选，缺省保留原值），管理台整体保存与批量导入 overwrite 均继承原值；guest 公开的 /player/{id}、/player/list（含 `?deleted=true` 回收站）出口在 flag=0 且查看者非本人/所属球队管理者/本租户成员租管/超管时脱敏对应联系字段（跨租户管理员不豁免；null/非 0 视为公开，隐藏面只收窄不扩大）
 
 ```mermaid
 classDiagram

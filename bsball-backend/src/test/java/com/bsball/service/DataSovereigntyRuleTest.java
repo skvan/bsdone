@@ -142,7 +142,7 @@ class DataSovereigntyRuleTest {
                 apiPermissionService, gameRepository, playerTeamRepository, playerRepository, playerTeamService);
         playerService = new PlayerService(playerRepository, teamRepository, playerTeamRepository, statsService,
                 accountScopeService, scopeQuerySupport, guard, personnelHistoryRecorder, playerTeamService,
-                tenantQueryPolicyService, sysConfigService, playerClaimRepository, gamePlayerStatRepository);
+                tenantQueryPolicyService, sysConfigService, playerClaimRepository, gamePlayerStatRepository, null);
         eventService = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 guard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
                 org.mockito.Mockito.mock(EventSpecialRuleService.class));
