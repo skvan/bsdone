@@ -59,9 +59,9 @@ var G={
       
     }
     )),u=y(!0),p=y(!1),e=y(null),Dk=y(!1);
-    // 建档草稿（无档案者提交）：name 必填，birthDate/positions 选填（与后端 Player 口径一致）。
+    // 建档草稿（无档案者提交）：name 必填，birthDate/positions/gender 选填（与后端 Player 口径一致；gender 0=未知/1=男/2=女）。
     const dr=re({
-      name:"",birthDate:"",positions:[]
+      name:"",birthDate:"",positions:[],gender:0
     }
     ),Zi=y(),Rl={
       name:[{
@@ -111,6 +111,7 @@ var G={
         ;
         dr.birthDate&&(d.birthDate=dr.birthDate);
         Array.isArray(dr.positions)&&dr.positions.length&&(d.positions=[...dr.positions]);
+        d.gender=dr.gender||0;
         Od={
           draft:d
         }
@@ -174,6 +175,27 @@ var G={
             modelValue:dr.birthDate,"onUpdate:modelValue":te[1]||(te[1]=k=>dr.birthDate=k),type:"date","value-format":"YYYY-MM-DD",placeholder:t(l)("playerClaimInvite.birthDatePlaceholder"),size:"large"
           }
           ,null,8,["modelValue","placeholder"])]),_:1
+        }
+        ,8,["label"]),m(Efi,{
+          label:t(l)("accountProfile.gender"),prop:"gender"
+        }
+        ,{
+          default:s(()=>[m(Es,{
+            modelValue:dr.gender,"onUpdate:modelValue":k=>dr.gender=k,size:"large"
+          }
+          ,{
+            default:s(()=>[m(Eo,{
+              value:1,label:t(l)("accountProfile.genderMale")
+            }
+            ),m(Eo,{
+              value:2,label:t(l)("accountProfile.genderFemale")
+            }
+            ),m(Eo,{
+              value:0,label:t(l)("accountProfile.genderSecret")
+            }
+            )]),_:1
+          }
+          ,8,["modelValue"])]),_:1
         }
         ,8,["label"]),m(Efi,{
           label:t(l)("playerClaimInvite.positions"),prop:"positions"
