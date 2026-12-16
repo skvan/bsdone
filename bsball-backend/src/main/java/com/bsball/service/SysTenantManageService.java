@@ -261,7 +261,8 @@ public class SysTenantManageService {
 
     /**
      * 与 OperationLogAspect 同源补齐 username/ip/ipRegion：SysUserRepository 取用户名、
-     * HttpClientIpUtil 取客户端 IP（XFF 首段 / RemoteAddr）、IpLocationCacheService 由 IP 反查归属地。
+     * HttpClientIpUtil 取客户端 IP（X-Real-IP / XFF 末跳 / RemoteAddr，仅内网代理对端信任转发头）、
+     * IpLocationCacheService 由 IP 反查归属地。
      * 尽力而为：HttpContext 缺失或取不到时保持 null，不抛异常。
      */
     private void fillTraceContext(SysOperationLog entry, long operatorUserId) {

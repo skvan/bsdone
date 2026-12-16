@@ -1,4 +1,5 @@
-// Users —— 行为保真移植自编译产物 Users-BcZMYgNh（recon-gen-b3.mjs 生成，勿手改）
+// Users —— 行为保真移植自编译产物 Users-BcZMYgNh（recon-gen-b3.mjs 生成）
+// 任务 #38（2026-12-11）：操作列新增「功能授权」（仅超管/租管可见），接入 UserFeatureGrantDialog
 // 别名身份经 recon-probe2.mjs 运行时探针实证；body 为编译产物正文原样
 import { ElRadioGroup as Fe, ElDialog as $e, ElDatePicker as Ge, ElRadio as He, ElTableColumn as Je, ElInput as Qe, ElFormItem as Ze, ElMessage as _, ElUpload as We, ElTable as Xe, ElAvatar as ea, ElOption as aa, ElButton as la, ElCard as sa, ElSelect as ra, ElMessageBox as ee, ElTag as ia, vLoading as da, ElForm as ma } from 'element-plus';
 import { withModifiers as Oe, createElementBlock as A, defineComponent as Ye, createTextVNode as m, computed as I, toDisplayString as w, createElementVNode as U, unref as i, normalizeClass as X, mergeProps as je, createBlock as g, ref as v, createVNode as l, withDirectives as Ke, openBlock as u, withCtx as s, Fragment as N, withKeys as ta, watch as na, onMounted as oa, renderList as D, reactive as O, createCommentVNode as x } from 'vue';
@@ -16,6 +17,7 @@ import { onAvatarError as le } from '../../utils/placeholderAssets';
 import { DEFAULT_AVATAR_SVG_PATH as ne } from '../../utils/placeholderAssets';
 import ba from '../../components/admin/AdminListScaffold.js';
 import ya from '../../components/admin/AdminPagination.js';
+import UserFeatureGrantDialog from '../../components/admin/UserFeatureGrantDialog.vue';
 import { useFixedOperationColumn as wa } from '../../composables/useListTable';
 import { useListTableAttrs as ka } from '../../composables/useListTable';
 import { useModalClose as ha } from '../../composables/useModalClose';
@@ -98,6 +100,8 @@ var re={
       page:1,pageSize:10,total:0
     }
     ),G=v("id"),H=v("asc");
+    const fgVisible=v(!1),fgUser=v(null);
+    function fgOpen(a){fgUser.value=a,fgVisible.value=!0}
     function ye({
       prop:a,order:e
     }
@@ -436,7 +440,13 @@ var re={
               ,{
                 default:s(()=>[...e[23]||(e[23]=[m("删除",-1)])]),_:1
               }
-              ,8,["disabled","onClick"])):x("",!0)]),_:1
+              ,8,["disabled","onClick"])):x("",!0),(L.user?.superAdmin===!0||L.user?.tenantAdmin===!0)?(u(),g(r,{
+                key:2,link:"",type:"primary",onClick:Pe=>fgOpen(o)
+              }
+              ,{
+                default:s(()=>[m("功能授权",-1)]),_:1
+              }
+              ,8,["onClick"])):x("",!0)]),_:1
             }
             ,8,["fixed"])]),_:1
           }
@@ -639,7 +649,10 @@ var re={
         }
         ,8,["model","rules"])]),_:1
       }
-      ,8,["modelValue","title","close-on-click-modal"])])
+      ,8,["modelValue","title","close-on-click-modal"]),l(UserFeatureGrantDialog,{
+        modelValue:fgVisible.value,"onUpdate:modelValue":e[27]||(e[27]=n=>fgVisible.value=n),user:fgUser.value
+      }
+      ,null,8,["modelValue","user"])])
     }
     
   }

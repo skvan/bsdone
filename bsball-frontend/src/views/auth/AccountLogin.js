@@ -1,11 +1,13 @@
-// AccountLogin —— 行为保真移植自编译产物 AccountLogin-BqYJbWWE（recon-gen-b2.mjs 生成，勿手改）
+// AccountLogin —— 行为保真移植自编译产物 AccountLogin-BqYJbWWE（recon-gen-b2.mjs 生成）
+// 任务 #38（2026-12-11）：redirect 白名单由只认 /claim/ 放宽为 isSafeRedirect（仍排除 /admin）；
+// goAfterLogin 语义不变：显式 redirect 优先（入口页登入会带 redirect 回本页），默认仍跳门户首页
 // 别名身份经 recon-probe2.mjs 运行时探针实证；body 为编译产物正文原样
 import { withModifiers as de, createElementBlock as E, defineComponent as ze, createTextVNode as _, computed as W, toDisplayString as u, createElementVNode as C, unref as r, createBlock as S, ref as m, createVNode as l, openBlock as g, withCtx as i, onUnmounted as Be, Fragment as G, withKeys as pe, resolveComponent as Ue, watch as Ne, onMounted as Ye, reactive as he, createCommentVNode as Z } from 'vue';
 import { HomeFilled as Ae, RefreshRight as X } from '@element-plus/icons-vue';
 import { ElIcon as He, ElInput as $e, ElFormItem as We, ElMessage as O, ElTabs as Ge, ElButton as qe, ElTabPane as De, ElForm as Ke } from 'element-plus';
 import { useI18n as Oe } from 'vue-i18n';
 import { useRouter as Xe, useRoute as je } from 'vue-router';
-import { resolveTenantCodeFromRoute as Je } from '../../utils/tenantRoute';
+import { resolveTenantCodeFromRoute as Je, isSafeRedirect } from '../../utils/tenantRoute';
 import { useAuthStore as Qe } from '../../stores/auth';
 import { setActiveTenant as ee } from '../../api/tokenStorage';
 import { isAuthSessionError as Ze } from '../../api/request';
@@ -63,7 +65,7 @@ var la={
     }
     =ta(),v=W(()=>Je(j)),ke=W(()=>`/${v.value}/account/register`),ye=W(()=>`/${v.value}/account/forgot-password`),ne=W(()=>{
       const r=typeof j.query.redirect=="string"?j.query.redirect:"";
-      return /\/claim\//.test(r)?r:""
+      return isSafeRedirect(r)?r:""
     }
     ),J=m("password"),L=m(""),z=m(!1),U=m(!1),A=m(0);
     let T=null;

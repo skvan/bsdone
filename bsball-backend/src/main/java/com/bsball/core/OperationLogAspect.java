@@ -32,6 +32,7 @@ import com.bsball.model.entity.SysUser;
 import com.bsball.repository.SysUserRepository;
 import com.bsball.service.JwtService;
 import com.bsball.service.OperationLogAsyncService;
+import com.bsball.utils.HttpClientIpUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
 import lombok.Generated;
@@ -88,7 +89,7 @@ public class OperationLogAspect {
             String username = userId != null ? (String)this.sysUserRepository.findById(userId).map(SysUser::getUsername).orElse(null) : null;
             String module = this.inferModule(path);
             String action = this.inferAction(method, path);
-            String ip = this.getClientIp(request);
+            String ip = HttpClientIpUtil.getClientIp(request);
             SysOperationLog logEntity = new SysOperationLog();
             Long tid = CurrentUserHolder.getTenantId();
             logEntity.setTenantId(Long.valueOf(tid != null ? tid.longValue() : this.tenantProperties.getDefaultId()));
@@ -203,14 +204,6 @@ public class OperationLogAspect {
             return false;
         }
         return path.contains("/game/") && (path.contains("/save-result") || path.contains("/save-live") || path.contains("/live-snapshot"));
-    }
-
-    private String getClientIp(HttpServletRequest request) {
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            return xff.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     @Generated

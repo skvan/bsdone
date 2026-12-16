@@ -25,10 +25,12 @@ import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.entity.Event;
+import com.bsball.model.entity.EventTeam;
 import com.bsball.model.entity.Game;
 import com.bsball.model.entity.Player;
 import com.bsball.model.entity.PlayerClaim;
 import com.bsball.repository.EventRepository;
+import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.service.ResourceGuard.PlayerEditChannel;
@@ -64,6 +66,13 @@ class ResourceGuardTest {
     @Mock
     private ApiPermissionService apiPermissionService;
 
+    // 任务 #36：team 维度比赛守卫 + quick_record 功能授权「或」通道所需依赖
+    @Mock
+    private EventTeamRepository eventTeamRepository;
+
+    @Mock
+    private UserFeatureGrantService userFeatureGrantService;
+
     private ResourceGuard guard;
 
     @BeforeEach
@@ -71,7 +80,7 @@ class ResourceGuardTest {
         // CurrentUserHolder 为 ThreadLocal，用例起点必须清空（与 AccountScopeServiceTest 基线对齐）
         CurrentUserHolder.clear();
         guard = new ResourceGuard(accountScopeService, eventRepository, gameRepository, playerRepository,
-                playerTeamService, apiPermissionService);
+                playerTeamService, apiPermissionService, eventTeamRepository, userFeatureGrantService);
     }
 
     @AfterEach
@@ -288,6 +297,117 @@ class ResourceGuardTest {
         assertEquals(403, ex.getCode());
         assertEquals("无权管理该比赛", ex.getMessage());
         verifyNoInteractions(gameRepository, eventRepository);
+    }
+
+    // ------------------------------------------------------------------ assertCanManageGame：team 维度（任务 #36）
+
+    @Test
+    @DisplayName("比赛守卫（team 维度）：主队 ∈ 自有球队且已登记参赛 → 放行")
+    void game_ownTeamRegistered_passes() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(game(7L, 5L, 100L, 200L)));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 11L)));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 100L))
+                .thenReturn(Optional.of(eventTeam(5L, 100L)));
+
+        assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
+    }
+
+    @Test
+    @DisplayName("比赛守卫（team 维度）：客队 ∈ 自有球队且已登记参赛 → 放行")
+    void game_awayTeamRegistered_passes() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(200L)));
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(game(7L, 5L, 100L, 200L)));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 11L)));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 200L))
+                .thenReturn(Optional.of(eventTeam(5L, 200L)));
+
+        assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
+    }
+
+    @Test
+    @DisplayName("比赛守卫（team 维度）：命中自有球队但未登记该赛事 → 403（防跨赛事越权）")
+    void game_ownTeamNotRegistered_forbidden() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(game(7L, 5L, 100L, 200L)));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 11L)));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 100L))
+                .thenReturn(Optional.empty());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> guard.assertCanManageGame(7L));
+        assertEquals(403, ex.getCode());
+        assertEquals("无权管理该比赛", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("比赛守卫（team 维度）：两队均非自有 → 403（不查参赛登记）")
+    void game_otherTeams_forbidden() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(300L)));
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(game(7L, 5L, 100L, 200L)));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 11L)));
+
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> guard.assertCanManageGame(7L)).getCode());
+        verifyNoInteractions(eventTeamRepository);
+    }
+
+    // ------------------------------------------------------------------ assertCanRecordGame：quick_record「或」通道（任务 #36）
+
+    @Test
+    @DisplayName("录制守卫：无管理权但已授予 quick_record（同租户）→ 放行")
+    void record_quickRecordGrant_passes() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.empty());
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(recordableGame(7L, 5L, 2L)));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 11L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertDoesNotThrow(() -> guard.assertCanRecordGame(7L));
+    }
+
+    @Test
+    @DisplayName("录制守卫：已授予 quick_record 但比赛属他租户 → 403（功能授权不放宽租户隔离）")
+    void record_quickRecordGrant_crossTenant_forbidden() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.empty());
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(recordableGame(7L, 5L, 3L)));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 11L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> guard.assertCanRecordGame(7L));
+        assertEquals(403, ex.getCode());
+        assertEquals("无权管理该比赛", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("录制守卫：未授予 quick_record 且无管理权 → 403")
+    void record_noGrant_forbidden() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.empty());
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(recordableGame(7L, 5L, 2L)));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 11L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(false);
+
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> guard.assertCanRecordGame(7L)).getCode());
+    }
+
+    @Test
+    @DisplayName("录制守卫：已有管理权时直通，不查功能授权")
+    void record_manageableWithoutGrant_passes() {
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+
+        assertDoesNotThrow(() -> guard.assertCanRecordGame(7L));
+        verifyNoInteractions(userFeatureGrantService, gameRepository, eventRepository);
     }
 
     // ------------------------------------------------------------------ assertCanCreateUnclaimedPlayer（Issue #318 起口径）
@@ -739,6 +859,26 @@ class ResourceGuardTest {
         g.setId(id);
         g.setEventId(eventId);
         return g;
+    }
+
+    private static Game game(Long id, Long eventId, Long homeTeamId, Long awayTeamId) {
+        Game g = game(id, eventId);
+        g.setHomeTeamId(homeTeamId);
+        g.setAwayTeamId(awayTeamId);
+        return g;
+    }
+
+    private static Game recordableGame(Long id, Long eventId, Long tenantId) {
+        Game g = game(id, eventId);
+        g.setTenantId(tenantId);
+        return g;
+    }
+
+    private static EventTeam eventTeam(Long eventId, Long teamId) {
+        EventTeam et = new EventTeam();
+        et.setEventId(eventId);
+        et.setTeamId(teamId);
+        return et;
     }
 
     private static Player player(Long id, Long userId) {

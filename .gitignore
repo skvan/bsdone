@@ -63,3 +63,6 @@ compile_*.txt
 
 # Test artifacts (Playwright writes bsball-frontend/test-results/ on every run)
 test-results/
+
+# E2E screenshots (capture scripts write bsball-frontend/e2e/__screenshots__/)
+bsball-frontend/e2e/__screenshots__/

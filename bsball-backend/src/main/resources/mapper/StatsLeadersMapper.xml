@@ -829,4 +829,236 @@
         ORDER BY ${orderBySql}
         LIMIT #{limit} OFFSET #{offset}
     </select>
+
+    <!-- 任務 #37：名冊全體球員數據（GET /team/{teamId}/player-stats）。
+         名冊以 bs_player_team 當前段判定（deleted_at IS NULL AND is_current = true AND team_id = ?，
+         與 PlayerService.currentTeamSubquery 口徑一致），不用舊鏡像 p.team_id；
+         聚合子查詢不套 battingLeaderHaving / pitchingLeaderHaving 資格線，
+         LEFT JOIN + COALESCE 保證完全無逐場紀錄者仍回傳（數值 0）。 -->
+    <sql id="teamRosterBattingAgg">
+        SELECT
+            s.player_id AS player_id,
+            COUNT(DISTINCT s.game_id) AS gp,
+            COALESCE(SUM(s.pa), SUM(s.ab), 0) AS pa,
+            COALESCE(SUM(s.ab), 0) AS ab,
+            COALESCE(SUM(s.r), 0) AS r,
+            COALESCE(SUM(s.rbi), 0) AS rbi,
+            COALESCE(SUM(s.h), 0) AS h,
+            GREATEST(0, COALESCE(SUM(s.h), 0) - COALESCE(SUM(s.doubles), 0) - COALESCE(SUM(s.triples), 0) - COALESCE(SUM(s.hr), 0) - COALESCE(SUM(s.inside_park_hr), 0)) AS singles,
+            COALESCE(SUM(s.doubles), 0) AS doubles,
+            COALESCE(SUM(s.triples), 0) AS triples,
+            COALESCE(SUM(s.hr), 0) AS hr,
+            COALESCE(SUM(s.inside_park_hr), 0) AS insideParkHr,
+            GREATEST(0, COALESCE(SUM(s.h), 0) - COALESCE(SUM(s.doubles), 0) - COALESCE(SUM(s.triples), 0) - COALESCE(SUM(s.hr), 0) - COALESCE(SUM(s.inside_park_hr), 0))
+                + COALESCE(SUM(s.doubles), 0)*2 + COALESCE(SUM(s.triples), 0)*3 + COALESCE(SUM(s.hr), 0)*4 + COALESCE(SUM(s.inside_park_hr), 0)*4 AS tb,
+            COALESCE(SUM(s.so), 0) AS so,
+            COALESCE(SUM(s.sb), 0) AS sb,
+            COALESCE(SUM(s.gdp), 0) AS gdp,
+            COALESCE(SUM(s.sh), 0) AS sh,
+            COALESCE(SUM(s.sf), 0) AS sf,
+            CASE
+                WHEN COALESCE(SUM(s.bb), 0) + COALESCE(SUM(s.hbp), 0) > 0
+                    THEN COALESCE(SUM(s.bb), 0)
+                ELSE GREATEST(COALESCE(SUM(s.bb_hp), 0) - COALESCE(SUM(s.hbp), 0), 0)
+            END AS bb,
+            COALESCE(SUM(s.ibb), 0) AS ibb,
+            COALESCE(SUM(s.hbp), 0) AS hbp,
+            COALESCE(SUM(s.io), 0) AS io,
+            COALESCE(SUM(s.cs), 0) AS cs,
+            CASE WHEN COALESCE(SUM(s.ab), 0) > 0
+                THEN ROUND(CAST(1.0 * SUM(s.h) / SUM(s.ab) AS numeric), 3)
+                ELSE NULL
+            END AS avg,
+            CASE WHEN COALESCE(SUM(s.ab), 0) + <include refid="battingWalksExpr"/> + COALESCE(SUM(s.sf), 0) > 0
+                THEN ROUND(CAST(1.0 * (COALESCE(SUM(s.h), 0) + <include refid="battingWalksExpr"/>)
+                    / (COALESCE(SUM(s.ab), 0) + <include refid="battingWalksExpr"/> + COALESCE(SUM(s.sf), 0)) AS numeric), 3)
+                ELSE NULL
+            END AS obp,
+            CASE WHEN COALESCE(SUM(s.ab), 0) > 0
+                THEN ROUND(CAST(1.0 * (GREATEST(0, COALESCE(SUM(s.h), 0) - COALESCE(SUM(s.doubles), 0) - COALESCE(SUM(s.triples), 0) - COALESCE(SUM(s.hr), 0) - COALESCE(SUM(s.inside_park_hr), 0))
+                    + COALESCE(SUM(s.doubles), 0)*2 + COALESCE(SUM(s.triples), 0)*3 + COALESCE(SUM(s.hr), 0)*4 + COALESCE(SUM(s.inside_park_hr), 0)*4) / SUM(s.ab) AS numeric), 3)
+                ELSE NULL
+            END AS slg,
+            CASE WHEN (COALESCE(SUM(s.sb), 0) + COALESCE(SUM(s.cs), 0)) > 0
+                THEN ROUND(CAST(100.0 * SUM(s.sb) / (SUM(s.sb) + SUM(s.cs)) AS numeric), 1)
+                ELSE NULL
+            END AS sbPct
+        FROM bs_game_player_stat s
+        JOIN bs_game g ON s.game_id = g.id
+        JOIN bs_event e ON g.event_id = e.id
+        WHERE COALESCE(s.is_pitcher, 0) = 0
+          AND ((s.ab IS NOT NULL AND s.ab &gt;= 0) OR (s.pa IS NOT NULL AND s.pa &gt;= 0))
+          AND s.team_id = #{teamId}
+        <include refid="gameFilter"/>
+        GROUP BY s.player_id
+    </sql>
+
+    <sql id="teamRosterPitchingAgg">
+        SELECT
+            s.player_id AS player_id,
+            COUNT(DISTINCT s.game_id) AS gp,
+            COALESCE(SUM(s.gs), 0) AS gs,
+            COALESCE(SUM(s.svo), 0) AS svo,
+            COALESCE(SUM(s.cg), 0) AS cg,
+            COALESCE(SUM(s.pg), 0) AS pg,
+            COALESCE(SUM(s.w), 0) AS w,
+            COALESCE(SUM(s.l), 0) AS l,
+            COALESCE(SUM(s.sv), 0) AS sv,
+            COALESCE(SUM(s.hld), 0) AS hld,
+            (CASE WHEN COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) &lt;= 0 THEN 0
+                ELSE FLOOR(COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) / 3.0) + (COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) - 3 * FLOOR(COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) / 3.0)) / 10.0
+            END) AS ip,
+            CASE WHEN COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) &gt; 0
+                THEN ROUND(CAST(
+                    (COALESCE(SUM(<include refid="pitchHCol"/>), 0) + <include refid="pitchingWalksExpr"/>) * 3.0
+                    / NULLIF(COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0), 0) AS numeric), 2)
+                ELSE NULL
+            END AS whip,
+            CASE WHEN COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) &gt; 0
+                THEN ROUND(CAST(27.0 * COALESCE(SUM(s.er), 0) / NULLIF(COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0), 0) AS numeric), 2)
+                ELSE NULL
+            END AS era,
+            COALESCE(SUM(s.pitch_pa), 0) AS pitchPa,
+            COALESCE(SUM(s.pitch_bf), 0) AS pitchBf,
+            COALESCE(SUM(s.np), 0) AS np,
+            COALESCE(SUM(<include refid="pitchHCol"/>), 0) AS pitchH,
+            COALESCE(SUM(s.pitch_doubles), 0) AS pitchDoubles,
+            COALESCE(SUM(s.pitch_triples), 0) AS pitchTriples,
+            COALESCE(SUM(s.pitch_hr), 0) AS pitchHr,
+            COALESCE(SUM(s.pitch_inside_park_hr), 0) AS pitchInsideParkHr,
+            COALESCE(SUM(s.pitch_sh), 0) AS pitchSh,
+            COALESCE(SUM(s.pitch_sf), 0) AS pitchSf,
+            <include refid="pitchingWalksExpr"/> AS pitchBb,
+            COALESCE(SUM(s.pitch_ibb), 0) AS pitchIbb,
+            COALESCE(SUM(s.pitch_hbp), 0) AS pitchHbp,
+            COALESCE(SUM(s.pitch_io), 0) AS pitchIo,
+            COALESCE(SUM(s.pitch_so), 0) AS pitchSo,
+            COALESCE(SUM(s.wp), 0) AS wp,
+            COALESCE(SUM(s.bk), 0) AS bk,
+            COALESCE(SUM(<include refid="pitchRCol"/>), 0) AS pitchR,
+            COALESCE(SUM(s.er), 0) AS er,
+            COALESCE(SUM(<include refid="unearnedRCol"/>), 0) AS unearnedR,
+            COALESCE(SUM(<include refid="pendingRCol"/>), 0) AS pendingR,
+            COALESCE(SUM(s.go), 0) AS go,
+            COALESCE(SUM(s.fo), 0) AS fo,
+            CASE WHEN COALESCE(SUM(s.fo), 0) > 0
+                THEN ROUND(CAST(1.0 * SUM(s.go) / SUM(s.fo) AS numeric), 2)
+                ELSE NULL
+            END AS goFo
+        FROM bs_game_player_stat s
+        JOIN bs_game g ON s.game_id = g.id
+        JOIN bs_event e ON g.event_id = e.id
+        WHERE s.is_pitcher = 1 AND s.ip IS NOT NULL AND s.ip &gt; 0
+          AND s.team_id = #{teamId}
+        <include refid="gameFilter"/>
+        GROUP BY s.player_id
+    </sql>
+
+    <sql id="teamPlayerStatsSelect">
+        SELECT
+            pt.player_id AS playerId,
+            COALESCE(NULLIF(TRIM(p.name), ''), p.short_name) AS playerName,
+            pt.number AS uniformNo,
+            (CASE WHEN pt.positions IS NOT NULL AND pt.positions != '' AND pt.positions != '[]'
+                THEN TRIM(REPLACE(REPLACE(REPLACE(SUBSTR(pt.positions, 2, LENGTH(pt.positions)-2), '"', ''), '[', ''), ']', ''))
+                ELSE NULL END) AS position,
+            pt.is_current AS isCurrent,
+            pt.team_id AS teamId,
+            t.name AS teamName,
+            COALESCE(b.gp, 0) AS battingGp,
+            COALESCE(b.pa, 0) AS pa,
+            COALESCE(b.ab, 0) AS ab,
+            COALESCE(b.r, 0) AS r,
+            COALESCE(b.rbi, 0) AS rbi,
+            COALESCE(b.h, 0) AS h,
+            COALESCE(b.singles, 0) AS singles,
+            COALESCE(b.doubles, 0) AS doubles,
+            COALESCE(b.triples, 0) AS triples,
+            COALESCE(b.hr, 0) AS hr,
+            COALESCE(b.insideParkHr, 0) AS insideParkHr,
+            COALESCE(b.tb, 0) AS tb,
+            COALESCE(b.so, 0) AS so,
+            COALESCE(b.sb, 0) AS sb,
+            COALESCE(b.gdp, 0) AS gdp,
+            COALESCE(b.sh, 0) AS sh,
+            COALESCE(b.sf, 0) AS sf,
+            COALESCE(b.bb, 0) AS bb,
+            COALESCE(b.ibb, 0) AS ibb,
+            COALESCE(b.hbp, 0) AS hbp,
+            COALESCE(b.io, 0) AS io,
+            COALESCE(b.cs, 0) AS cs,
+            COALESCE(b.avg, 0) AS avg,
+            COALESCE(b.obp, 0) AS obp,
+            COALESCE(b.slg, 0) AS slg,
+            COALESCE(b.obp, 0) + COALESCE(b.slg, 0) AS ops,
+            COALESCE(b.sbPct, 0) AS sbPct,
+            COALESCE(pi.gp, 0) AS pitchingGp,
+            COALESCE(pi.gs, 0) AS gs,
+            COALESCE(pi.svo, 0) AS svo,
+            COALESCE(pi.cg, 0) AS cg,
+            COALESCE(pi.pg, 0) AS pg,
+            COALESCE(pi.w, 0) AS w,
+            COALESCE(pi.l, 0) AS l,
+            COALESCE(pi.sv, 0) AS sv,
+            COALESCE(pi.hld, 0) AS hld,
+            COALESCE(pi.ip, 0) AS ip,
+            COALESCE(pi.whip, 0) AS whip,
+            COALESCE(pi.era, 0) AS era,
+            COALESCE(pi.pitchPa, 0) AS pitchPa,
+            COALESCE(pi.pitchBf, 0) AS pitchBf,
+            COALESCE(pi.np, 0) AS np,
+            COALESCE(pi.pitchH, 0) AS pitchH,
+            COALESCE(pi.pitchDoubles, 0) AS pitchDoubles,
+            COALESCE(pi.pitchTriples, 0) AS pitchTriples,
+            COALESCE(pi.pitchHr, 0) AS pitchHr,
+            COALESCE(pi.pitchInsideParkHr, 0) AS pitchInsideParkHr,
+            COALESCE(pi.pitchSh, 0) AS pitchSh,
+            COALESCE(pi.pitchSf, 0) AS pitchSf,
+            COALESCE(pi.pitchBb, 0) AS pitchBb,
+            COALESCE(pi.pitchIbb, 0) AS pitchIbb,
+            COALESCE(pi.pitchHbp, 0) AS pitchHbp,
+            COALESCE(pi.pitchIo, 0) AS pitchIo,
+            COALESCE(pi.pitchSo, 0) AS pitchSo,
+            COALESCE(pi.wp, 0) AS wp,
+            COALESCE(pi.bk, 0) AS bk,
+            COALESCE(pi.pitchR, 0) AS pitchR,
+            COALESCE(pi.er, 0) AS er,
+            COALESCE(pi.unearnedR, 0) AS unearnedR,
+            COALESCE(pi.pendingR, 0) AS pendingR,
+            COALESCE(pi.go, 0) AS go,
+            COALESCE(pi.fo, 0) AS fo,
+            COALESCE(pi.goFo, 0) AS goFo
+        FROM bs_player_team pt
+        JOIN bs_player p ON p.id = pt.player_id AND p.deleted_at IS NULL
+        JOIN bs_team t ON t.id = pt.team_id AND t.tenant_id = #{tenantId} AND t.deleted_at IS NULL
+        LEFT JOIN (
+            <include refid="teamRosterBattingAgg"/>
+        ) b ON b.player_id = pt.player_id
+        LEFT JOIN (
+            <include refid="teamRosterPitchingAgg"/>
+        ) pi ON pi.player_id = pt.player_id
+        WHERE pt.deleted_at IS NULL
+          AND pt.is_current = true
+          AND pt.team_id = #{teamId}
+          AND p.tenant_id = #{tenantId}
+    </sql>
+
+    <select id="countTeamPlayerStats" resultType="long">
+        SELECT COUNT(*)
+        FROM bs_player_team pt
+        JOIN bs_player p ON p.id = pt.player_id AND p.deleted_at IS NULL
+        JOIN bs_team t ON t.id = pt.team_id AND t.tenant_id = #{tenantId} AND t.deleted_at IS NULL
+        WHERE pt.deleted_at IS NULL
+          AND pt.is_current = true
+          AND pt.team_id = #{teamId}
+          AND p.tenant_id = #{tenantId}
+    </select>
+
+    <select id="selectTeamPlayerStatsPage" resultType="map">
+        SELECT * FROM (
+            <include refid="teamPlayerStatsSelect"/>
+        ) q
+        ORDER BY ${orderBySql}
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
 </mapper>

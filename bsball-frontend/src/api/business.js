@@ -1,5 +1,6 @@
 // 业务域 API —— 行为与端点移植自编译产物 business chunk（B0 契约）
-import { get, getData, post, put, del, fetchList, fetchListResult, fetchResult, fetchAllPages } from './request';
+import { get, getData, post, put, del, fetchList, fetchListResult, fetchResult, fetchAllPages, request, isAuthSessionError } from './request';
+import { ElMessage } from 'element-plus';
 
 export const leagueApi = {
   list: (params) => fetchList('/api/league/list', params),
@@ -64,6 +65,64 @@ export const teamApi = {
   delete: (id) => del(`/api/team/delete/${id}`)
 };
 
+// ---- MY TEAM（Issue #39）：门户管理域读取封装 ----
+// 门户路径 /{tenant}/my-team 不在 request.js 的 isManageContext()（只认 /{tenant}/admin）内，
+// 故此处显式带 X-Scope-Context: manage（buildHeaders 的 ...custom 允许覆盖），
+// 让后端走窄域过滤：只回本人可见球队/球员。失败口径与 fetchListResult 一致（无 toast，error 显性化）。
+const MY_TEAM_MANAGE_HEADERS = { 'X-Scope-Context': 'manage' };
+
+function myTeamQueryUrl(url, params) {
+  if (!params || !Object.keys(params).length) return url;
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+  }
+  const qs = query.toString();
+  if (!qs) return url;
+  return url + (url.includes('?') ? '&' : '?') + qs;
+}
+
+async function fetchManageListResult(url, params) {
+  try {
+    const data = (await request(myTeamQueryUrl(url, params), { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS })).data;
+    return { list: data?.list ?? [], total: data?.total ?? 0, error: null };
+  } catch (e) {
+    if (isAuthSessionError(e)) return { list: [], total: 0, error: null };
+    return { list: [], total: 0, error: e?.message ?? '加载失败' };
+  }
+}
+
+/** 本人可管理球队清单（MY TEAM 球队切换器唯一权威来源）。失败 toast 并回 null，与空数组区分。 */
+export async function myManagedTeams() {
+  try {
+    const data = (await request('/api/team/my-managed', { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS })).data;
+    return Array.isArray(data) ? data : [];
+  } catch (e) {
+    if (isAuthSessionError(e)) return null;
+    ElMessage.error(e?.message ?? '加载失败');
+    return null;
+  }
+}
+
+/** 球队球员数据页（LEFT JOIN 名册：total 恒为当前名册数，含无纪录者；率值为字符串）。 */
+export function teamPlayerStats(teamId, params = {}) {
+  const query = { ...params };
+  if (Array.isArray(query.eventIds)) query.eventIds = query.eventIds.length ? query.eventIds.join(',') : undefined;
+  if (Array.isArray(query.years)) query.years = query.years.length ? query.years.join(',') : undefined;
+  return fetchManageListResult(`/api/team/${teamId}/player-stats`, query);
+}
+
+/** 本队赛事报名清单（manage 域），供数据页赛事筛选选项。失败回 null。 */
+export async function myTeamRegistrations(teamId) {
+  try {
+    const data = (await request(`/api/team/${teamId}/event-registrations`, { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS })).data;
+    return Array.isArray(data) ? data : [];
+  } catch (e) {
+    if (isAuthSessionError(e)) return null;
+    return null;
+  }
+}
+
 export const lineupTemplateApi = {
   listPage: (params) => fetchList('/api/lineup-template/list', params),
   list: (teamId) => getData(`/api/team/${teamId}/lineup-template/list`),
@@ -119,11 +178,19 @@ export const coachApi = {
 export const playerApi = {
   selectOptions: () => get('/api/player/select-options').then((r) => r?.data ?? []),
   teamOptions: (teamId) => get(`/api/player/team-options?teamId=${encodeURIComponent(String(teamId))}`).then((r) => r?.data ?? []),
-  list: (params) => {
+  // options.scope === 'manage'（MY TEAM 门户）：显式带 X-Scope-Context: manage 走窄域过滤；
+  // 默认路径行为与既有契约完全一致（fetchList + toast）。
+  list: (params, options) => {
     const query = { ...params };
     if (query.teamId === undefined || query.teamId === null || query.teamId === '') delete query.teamId;
     if (Array.isArray(query.ids) && query.ids.length) query.ids = query.ids.join(',');
     else delete query.ids;
+    if (options?.scope === 'manage') {
+      return fetchManageListResult('/api/player/list', query).then((r) => {
+        if (r.error) ElMessage.error(r.error);
+        return { list: r.list, total: r.total };
+      });
+    }
     return fetchList('/api/player/list', query);
   },
   listByIds: (ids) =>

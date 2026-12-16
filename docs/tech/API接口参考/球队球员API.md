@@ -311,6 +311,17 @@ class TeamManager {
 }
 ```
 
+### MY TEAM 球队归属与球员数据（任务 #36/#37）
+- 接口概览
+  - `GET /team/my-managed`：当前账号管理的球队列表（需登录，未登录 401）；`data` 元素为 `{id, name, shortName, logo, leagueId}`。
+  - `GET /team/{teamId}/player-stats`：球队名册全体球员数据（`bs_player_team.is_current = true` 当前段，含无逐场记录者、数值为 0；不套排行资格线；球队须与请求同租户且未软删）。
+    - 查询参数：`eventId`、`eventIds`（逗号分隔或重复参数）、`years`、`gameMode`、`page`（默认 1）、`pageSize`（默认 20）、`sortProp`、`sortOrder`（白名单排序，默认 `playerId DESC`）；非法数字 400。
+    - 返回行：`playerId/playerName/uniformNo/position/isCurrent/teamId/teamName` + 打击列（`battingGp/pa/ab/r/rbi/h/singles/doubles/triples/hr/insideParkHr/tb/so/sb/gdp/sh/sf/bb/ibb/hbp/io/cs/avg/obp/slg/ops/sbPct`）+ 投球列（`pitchingGp/gs/svo/cg/pg/w/l/sv/hld/ip/whip/era/pitchPa/pitchBf/np/pitchH/pitchDoubles/pitchTriples/pitchHr/pitchInsideParkHr/pitchSh/pitchSf/pitchBb/pitchIbb/pitchHbp/pitchIo/pitchSo/wp/bk/pitchR/er/unearnedR/pendingR/go/fo/goFo`）。
+    - 范围口径：`X-Scope-Context: manage` 管理上下文窄读（目标球队不在可见域返回空页）；门户上下文宽读（球队统计属公开数据）；总数 0 时返回 `code=1000, msg=no_data` 与空分页。
+- 关键行为
+  - `/team/my-managed` 的唯一权威是 `bs_team_manager`（`tenant_id + user_id + status='active'` 且未软删）；排除已解散与跨租户球队，按关系行顺序去重返回，绝不以球队列表/下拉可见范围推断归属。
+  - `/team/:teamId/player-stats` 已登记 `sys_api`（member/team_manager/league_organizer/tenant_admin 基线绑定），不再依赖「未登记端点默认放行」。
+
 ### 实体关系图（ER）
 ```mermaid
 erDiagram

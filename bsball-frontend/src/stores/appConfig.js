@@ -40,8 +40,6 @@ export const DEFAULT_APP_CONFIG = {
   portalPromoAdSlides: [],
   portalPromoTicketSlides: [],
   portalDevtoolsGuard: true,
-  portalDevtoolsGuardOverlay: true,
-  portalDevtoolsGuardDebuggerTrap: true,
   portalDevtoolsGuardCopyrightNotice: true
 };
 
@@ -183,7 +181,7 @@ export const useAppConfigStore = defineStore('appConfig', () => {
   const PASS_THROUGH_KEYS = [
     'adminLogoUrl', 'adminTitle', 'authCaptchaEnabled', 'authCaptchaType', 'authCaptchaRandomTypes', 'faviconIco',
     'footerTextAdmin', 'footerTextPortal', 'logoUrl', 'portalContentMaxWidth',
-    'portalDevtoolsGuard', 'portalDevtoolsGuardCopyrightNotice', 'portalDevtoolsGuardDebuggerTrap', 'portalDevtoolsGuardOverlay',
+    'portalDevtoolsGuard', 'portalDevtoolsGuardCopyrightNotice',
     'portalFooterBg', 'portalFooterText', 'portalHeaderBg', 'portalHeaderMode', 'portalHeaderText', 'portalLayoutWidthMode',
     'portalPromoAdSlides', 'portalPromoTicketSlides', 'publicViewCount', 'showFooterAdmin', 'showFooterPortal', 'siteTitle'
   ];

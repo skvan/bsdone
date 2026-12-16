@@ -365,7 +365,7 @@ CSS 絕對定位覆蓋（規則 9）：
 
 ---
 
-## 9. Demo 帳號功能
+## 9. Demo 帳號與存取防護
 
 ### 9.1 登入
 
@@ -392,13 +392,23 @@ CSS 絕對定位覆蓋（規則 9）：
 
 > **注意**：演示數據隨服務重啟而消失。
 
-### 9.4 DevTools 反調試守衛
+### 9.4 DevTools 偵測上報（無感化）
 
 配置鍵 `portalDevtoolsGuard`（存 `sys_config` 表）：
 
-- 偵測 DevTools 開啟時顯示全屏遮罩鎖死
-- demo / 非 admin 用戶易誤報
-- 解法：設 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清快取）
+- 僅做「偵測 + 上報 + 控制台版權聲明」，不遮擋頁面、不注入中斷點、不攔截快速鍵
+- 偵測方式：控制台 getter 探針（瀏覽器側邊欄/頁面縮放不會誤報）；命中後按 8 分鐘節流上報到管理台「DevTools 上報」
+- 子項 `portalDevtoolsGuardCopyrightNotice` 控制控制台版權聲明
+- 管理端路徑不偵測；已登入 superAdmin/admin 豁免（不產生上報）
+- 整體關閉：設定 `portalDevtoolsGuard=false`（需 `systemctl restart java-server` 清快取）
+- 說明：前端偵測不是安全邊界，真正的防抓取需依賴介面速率限制、授權與監控
+
+### 9.5 介面速率限制與 CORS
+
+- 用戶端 IP：`HttpClientIpUtil` 優先取 nginx 覆寫寫入的 `X-Real-IP`，否則取 `X-Forwarded-For` 最後一跳；僅當直連對端為回環/內網位址時才信任轉送標頭（公網直連不會採用偽造標頭）。部署端請確認 nginx 設定 `proxy_set_header X-Real-IP $remote_addr;`；若前置 SLB/CDN，還需設定 `set_real_ip_from` / `real_ip_header`，否則全站會共用代理 IP 的登入額度。
+- 速率限制：公開路徑 300 次/分/IP、登入 5 次/分、排行榜 `/stats/leaders` 120 次/分（`APP_RATE_LIMIT_STATS` 可調，視窗 `APP_RATE_LIMIT_STATS_WINDOW`）；登入/公開/管理端視窗由 `app.rate-limit.window-sec`（`APP_RATE_LIMIT_WINDOW`）控制，其餘 POST 介面有各自視窗。
+- CORS：帶憑證的跨來源請求由 `APP_CORS_ALLOWED_ORIGIN_PATTERNS` 控制（逗號分隔），預設本站網域與本機開發位址，不再允許任意來源；錯誤回應不再手動回顯任意 Origin。
+- 直連暴露（不經 nginx）時，將 `APP_RATE_LIMIT_TRUST_FORWARDED` 設為 `false`，並確保後端連接埠僅對 nginx 開放。
 
 ---
 
@@ -471,9 +481,9 @@ gzip -9 -c file.js > file.js.gz
 
 ### 11.4 Demo 前台按鈕點不了
 
-**原因**：`portalDevtoolsGuard` 反調試守衛誤報，全屏 `not-allowed` 遮罩鎖死。
+**原因**：舊版前端守衛用「視窗外寬差 >110px」單次判定，瀏覽器側邊欄/頁面縮放會被誤判為開啟 DevTools，並鋪全屏遮罩。
 
-**解法**：
+**解法**：新版前端已移除遮擋、中斷點與快速鍵攔截（#778），只保留偵測上報與控制台聲明；升級後不再出現頁面點不動。仍使用舊版前端時，可臨時按租戶關閉守衛：
 
 ```sql
 -- sys_config 表（demo=租戶 2）
