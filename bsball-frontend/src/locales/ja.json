@@ -1493,6 +1493,10 @@
   },
   "player": {
     "profile": "プロフィール",
+    "phonePublicLabel": "電話番号を公開",
+    "emailPublicLabel": "メールアドレスを公開",
+    "phonePublicHint": "オフにすると電話番号は公開されません",
+    "emailPublicHint": "オフにするとメールアドレスは公開されません",
     "intro": "紹介",
     "team": "所属チーム",
     "verified": {

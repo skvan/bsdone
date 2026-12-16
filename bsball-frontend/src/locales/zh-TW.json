@@ -1622,6 +1622,10 @@
   },
   "player": {
     "profile": "球員資料",
+    "phonePublicLabel": "對外展示聯絡電話",
+    "emailPublicLabel": "對外展示聯絡郵箱",
+    "phonePublicHint": "關閉後，聯絡電話將不對外展示",
+    "emailPublicHint": "關閉後，聯絡郵箱將不對外展示",
     "intro": "簡介",
     "team": "所屬球隊",
     "verified": {

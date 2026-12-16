@@ -101,6 +101,10 @@ extends BaseEntity {
     private String contactPhone;
     @Comment(value="\u8054\u7cfb\u90ae\u7bb1")
     private String contactEmail;
+    @Comment(value="联系电话是否对外展示：1=公开（默认），0=隐藏")
+    private Integer contactPhonePublic = 1;
+    @Comment(value="联系邮箱是否对外展示：1=公开（默认），0=隐藏")
+    private Integer contactEmailPublic = 1;
     @Column(length=2000)
     @Size(max=2000, message="\u7b80\u4ecb\u4e0d\u80fd\u8d85\u8fc72000\u5b57")
     @Comment(value="\u7b80\u4ecb")
@@ -289,6 +293,16 @@ extends BaseEntity {
     }
 
     @Generated
+    public Integer getContactPhonePublic() {
+        return this.contactPhonePublic;
+    }
+
+    @Generated
+    public Integer getContactEmailPublic() {
+        return this.contactEmailPublic;
+    }
+
+    @Generated
     public String getIntro() {
         return this.intro;
     }
@@ -431,6 +445,16 @@ extends BaseEntity {
     @Generated
     public void setContactEmail(String contactEmail) {
         this.contactEmail = contactEmail;
+    }
+
+    @Generated
+    public void setContactPhonePublic(Integer contactPhonePublic) {
+        this.contactPhonePublic = contactPhonePublic;
+    }
+
+    @Generated
+    public void setContactEmailPublic(Integer contactEmailPublic) {
+        this.contactEmailPublic = contactEmailPublic;
     }
 
     @Generated

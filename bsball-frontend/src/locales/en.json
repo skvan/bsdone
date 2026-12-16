@@ -1616,6 +1616,10 @@
   },
   "player": {
     "profile": "Profile",
+    "phonePublicLabel": "Show phone publicly",
+    "emailPublicLabel": "Show email publicly",
+    "phonePublicHint": "When off, your phone number won't be shown publicly",
+    "emailPublicHint": "When off, your email won't be shown publicly",
     "intro": "Intro",
     "team": "Team",
     "verified": {
