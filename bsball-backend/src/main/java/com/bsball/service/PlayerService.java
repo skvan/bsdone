@@ -605,11 +605,13 @@ public class PlayerService {
         draft.setStatus("active");
         // 对齐 admin create() 做法：裁剪客户端可注入字段——
         // 置空 id 以防注入走 update 语义；显式置空 ROSTER 语义字段（自助建档未入队，
-        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。
+        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）；性别由管理员管理（Issue #532）：
+        // 自助通道不收性别，统一归 0（未知/未填）。
         draft.setId(null);
         draft.setTeamId(null);
         draft.setNumber(null);
         draft.setPositions(null);
+        draft.setGender(0);
         draft.setCurrentJoinRecordId(null);
         draft.setSort(null);
         draft.setDeletedAt(null);
@@ -991,6 +993,10 @@ public class PlayerService {
         }
         if (p.getIntro() != null && p.getIntro().isBlank()) {
             p.setIntro(null);
+        }
+        // gender 钳制（对齐 AccountProfileService 口径）：null 保持不动（DB 可空，运行态视同未知），越界一律归 0
+        if (p.getGender() != null && (p.getGender() < 0 || p.getGender() > 2)) {
+            p.setGender(0);
         }
     }
 

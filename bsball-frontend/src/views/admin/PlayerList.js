@@ -445,7 +445,7 @@ var $n={
       
     }
     const l=oa({
-      name:"",shortName:"",nickname:"",teamId:void 0,number:void 0,positions:[],profilePositions:[],teamEntries:[],throwHand:"",batHand:"",birthDate:"",birthPlace:"",height:"",weight:"",avatar:"",bgImages:[],bgFocusBundle:{
+      name:"",shortName:"",nickname:"",teamId:void 0,number:void 0,positions:[],profilePositions:[],teamEntries:[],throwHand:"",batHand:"",gender:0,birthDate:"",birthPlace:"",height:"",weight:"",avatar:"",bgImages:[],bgFocusBundle:{
         devices:{
           
         }
@@ -537,7 +537,7 @@ var $n={
     function We(a){
       ba(),l.name=a?.name??"",l.shortName=a?.shortName??"",l.nickname=a?.nickname??"",l.teamId=a?.teamId??(r.teamId?r.teamId:null),l.number=a?.number!=null?String(a.number):void 0;
       const e=a;
-      l.positions=e?.positions?.length?[...e.positions]:e?.position?[e.position]:[],l.profilePositions=a?.profilePositions?.length?[...a.profilePositions]:[],l.throwHand=a?.throwHand??a?.hand??"",l.batHand=a?.batHand??a?.hand??"",l.birthDate=a?.birthDate??"",l.birthPlace=a?.birthPlace??"",l.height=a?.height??"",l.weight=a?.weight??"",l.avatar=a?.avatar??"",l.bgImages=An(a).slice(0,ee);
+      l.positions=e?.positions?.length?[...e.positions]:e?.position?[e.position]:[],l.profilePositions=a?.profilePositions?.length?[...a.profilePositions]:[],l.throwHand=a?.throwHand??a?.hand??"",l.batHand=a?.batHand??a?.hand??"",l.gender=a?.gender??0,l.birthDate=a?.birthDate??"",l.birthPlace=a?.birthPlace??"",l.height=a?.height??"",l.weight=a?.weight??"",l.avatar=a?.avatar??"",l.bgImages=An(a).slice(0,ee);
       const u=Ln(a?.bgFocusConfig);
       l.bgFocusBundle.devices=u.devices,l.bgFocusBundle.perImage=u.perImage,l.contactPhone=a?.contactPhone??"",l.contactEmail=a?.contactEmail??"",l.draft=a?.draft??"",l.debut=a?.debut??"",l.education=a?.education??a?.college??"",l.status=a?.status??"active",l.intro=a?.intro??"";
       const eu=Array.isArray(a?.teamEntries)?a.teamEntries:[];
@@ -1016,7 +1016,7 @@ var $n={
       
     }
     function hl(){
-      ba(),l.name="",l.shortName="",l.nickname="",l.number=void 0,l.throwHand="",l.batHand="",l.birthDate="",l.birthPlace="",l.height="",l.weight="",l.avatar="",l.bgImages=[],l.bgFocusBundle.devices={
+      ba(),l.name="",l.shortName="",l.nickname="",l.number=void 0,l.throwHand="",l.batHand="",l.gender=0,l.birthDate="",l.birthPlace="",l.height="",l.weight="",l.avatar="",l.bgImages=[],l.bgFocusBundle.devices={
         
       }
       ,l.bgFocusBundle.perImage={
@@ -1047,7 +1047,7 @@ var $n={
       );
       const hCur=tg.find(z=>z.current)?.teamId??tg[0]?.teamId??null;
       return delete u.bgFocusBundle,delete u.profilePositions,{
-        ...u,teamId:l.teamId==null?(ce.value?null:hCur):l.teamId,positions:l.positions,shortName:l.shortName||void 0,nickname:l.nickname||void 0,throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,birthPlace:l.birthPlace||void 0,avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:e,contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,teamEntries:tg
+        ...u,teamId:l.teamId==null?(ce.value?null:hCur):l.teamId,positions:l.positions,shortName:l.shortName||void 0,nickname:l.nickname||void 0,throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,gender:l.gender??0,birthPlace:l.birthPlace||void 0,avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:e,contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,teamEntries:tg
       }
       
     }
@@ -2109,6 +2109,42 @@ var $n={
                   modelValue:l.birthPlace,"onUpdate:modelValue":e[25]||(e[25]=o=>l.birthPlace=o),placeholder:""
                 }
                 ,null,8,["modelValue"])]),_:1
+              }
+              )]),_:1
+            }
+            )]),_:1
+          }
+          ),t(me,{
+            gutter:16
+          }
+          ,{
+            default:n(()=>[t(U,{
+              xs:24,md:8
+            }
+            ,{
+              default:n(()=>[t(c,{
+                label:"性别"
+              }
+              ,{
+                default:n(()=>[t(C,{
+                  modelValue:l.gender,"onUpdate:modelValue":o=>l.gender=o,disabled:hSelfMode.value,style:{
+                    width:"100%"
+                  }
+                  
+                }
+                ,{
+                  default:n(()=>[t(d,{
+                    label:"未知",value:0
+                  }
+                  ),t(d,{
+                    label:"男",value:1
+                  }
+                  ),t(d,{
+                    label:"女",value:2
+                  }
+                  )]),_:1
+                }
+                ,8,["modelValue","disabled"])]),_:1
               }
               )]),_:1
             }

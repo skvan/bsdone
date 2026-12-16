@@ -1,0 +1,226 @@
+package com.bsball.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.when;
+
+import com.bsball.model.entity.Player;
+import com.bsball.repository.GamePlayerStatRepository;
+import com.bsball.repository.PlayerClaimRepository;
+import com.bsball.repository.PlayerRepository;
+import com.bsball.repository.PlayerTeamRepository;
+import com.bsball.repository.TeamRepository;
+import com.bsball.service.query.ScopeQuerySupport;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+/**
+ * Issue #532：gender（性别）归一化纯单元测试。
+ * <p>仅验证 normalize 链对 create / update 两条路径的性别钳制行为：
+ * null 保持不动（DB 可空，运行态视同未知），0~2 合法值原样保留，越界一律钳为 0。
+ * 纯 Mockito 风格，不启容器、不连库。
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("PlayerService：gender 性别归一化（0=未知/未填，1=男，2=女，越界钳 0，null 透传）")
+class PlayerServiceGenderNormalizeTest {
+
+    private static final long TENANT = 9L;
+    private static final long USER = 42L;
+    private static final long PLAYER_ID = 3L;
+
+    @Mock
+    private PlayerRepository playerRepository;
+
+    @Mock
+    private TeamRepository teamRepository;
+
+    @Mock
+    private PlayerTeamRepository playerTeamRepository;
+
+    @Mock
+    private StatsService statsService;
+
+    @Mock
+    private AccountScopeService accountScopeService;
+
+    @Mock
+    private ScopeQuerySupport scopeQuerySupport;
+
+    @Mock
+    private ResourceGuard resourceGuard;
+
+    @Mock
+    private PersonnelHistoryRecorder personnelHistoryRecorder;
+
+    @Mock
+    private PlayerTeamService playerTeamService;
+
+    @Mock
+    private TenantQueryPolicyService tenantQueryPolicyService;
+
+    @Mock
+    private SysConfigService sysConfigService;
+
+    @Mock
+    private PlayerClaimRepository playerClaimRepository;
+
+    @Mock
+    private GamePlayerStatRepository gamePlayerStatRepository;
+
+    private PlayerService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new PlayerService(playerRepository, teamRepository, playerTeamRepository, statsService,
+                accountScopeService, scopeQuerySupport, resourceGuard, personnelHistoryRecorder,
+                playerTeamService, tenantQueryPolicyService, sysConfigService, playerClaimRepository,
+                gamePlayerStatRepository);
+    }
+
+    @Test
+    @DisplayName("create：gender=3 越界 → 钳为 0")
+    void create_genderAboveRange_clampedToZero() {
+        Player entity = draftWithGender(3);
+        stubCreatePipeline(entity);
+
+        Player saved = service.create(entity);
+
+        assertEquals(Integer.valueOf(0), saved.getGender());
+    }
+
+    @Test
+    @DisplayName("create：gender=-1 越界 → 钳为 0")
+    void create_genderBelowRange_clampedToZero() {
+        Player entity = draftWithGender(-1);
+        stubCreatePipeline(entity);
+
+        Player saved = service.create(entity);
+
+        assertEquals(Integer.valueOf(0), saved.getGender());
+    }
+
+    @Test
+    @DisplayName("create：gender=1 合法值 → 保持 1")
+    void create_genderValidKept() {
+        Player entity = draftWithGender(1);
+        stubCreatePipeline(entity);
+
+        Player saved = service.create(entity);
+
+        assertEquals(Integer.valueOf(1), saved.getGender());
+    }
+
+    @Test
+    @DisplayName("create：gender=null → 保持 null（非必填，允许未填）")
+    void create_genderNullKept() {
+        Player entity = draftWithGender(null);
+        stubCreatePipeline(entity);
+
+        Player saved = service.create(entity);
+
+        assertNull(saved.getGender());
+    }
+
+    @Test
+    @DisplayName("create：gender=0 边界值 → 保持 0")
+    void create_genderZeroBoundary_kept() {
+        Player entity = draftWithGender(0);
+        stubCreatePipeline(entity);
+
+        Player saved = service.create(entity);
+
+        assertEquals(Integer.valueOf(0), saved.getGender());
+    }
+
+    @Test
+    @DisplayName("自助建档：gender=3 注入 → 裁剪归 0（性别由管理员管理，自助通道不做）")
+    void createSelfProfile_genderInjected_normalizedToZero() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        when(sysConfigService.getBoolean(TENANT, "portalPlayerSelfCreateEnabled", true)).thenReturn(true);
+        when(playerRepository.findFirstByUserIdAndDeletedAtIsNull(USER)).thenReturn(Optional.empty());
+        when(playerClaimRepository.existsByUserIdAndStatusAndDeletedAtIsNull(USER, "approved")).thenReturn(false);
+        // 不设 birthDate → 跳过同名同生日去重查询；只验性别注入裁剪
+        Player draft = draftWithGender(3);
+        draft.setName("张三");
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Player saved = service.createSelfProfile(USER, draft);
+
+        assertEquals(Integer.valueOf(0), saved.getGender());
+        assertEquals(Long.valueOf(USER), saved.getUserId());
+    }
+
+    @Test
+    @DisplayName("update：gender=3 越界 → 钳为 0")
+    void update_genderAboveRange_clampedToZero() {
+        stubUpdatePipeline();
+        Player entity = draftWithGender(3);
+
+        Player saved = service.update(PLAYER_ID, entity);
+
+        assertEquals(Integer.valueOf(0), saved.getGender());
+    }
+
+    @Test
+    @DisplayName("update：gender=null → 保持 null（允许清空为未填）")
+    void update_genderNullKept() {
+        stubUpdatePipeline();
+        Player entity = draftWithGender(null);
+
+        Player saved = service.update(PLAYER_ID, entity);
+
+        assertNull(saved.getGender());
+    }
+
+    @Test
+    @DisplayName("update：gender=2 合法值 → 保持 2")
+    void update_genderValidKept() {
+        stubUpdatePipeline();
+        Player entity = draftWithGender(2);
+
+        Player saved = service.update(PLAYER_ID, entity);
+
+        assertEquals(Integer.valueOf(2), saved.getGender());
+    }
+
+    /** create 路径通用桩：租户解析 + 经历计划（空计划）+ 落库透传。 */
+    private void stubCreatePipeline(Player entity) {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        when(playerTeamService.plan(any(Player.class), any(), anyBoolean())).thenReturn(emptyPlan());
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    /** update 路径通用桩：既有档案 + 租户解析 + 经历计划（空计划）+ 落库透传。 */
+    private void stubUpdatePipeline() {
+        Player existing = draftWithGender(0);
+        existing.setId(PLAYER_ID);
+        existing.setTenantId(TENANT);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(existing));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        when(playerTeamService.plan(any(Player.class), any(), anyBoolean())).thenReturn(emptyPlan());
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    /** 无球队经历的性别样本（teamId 为 null → 租户直接取当前上下文，不触 teamRepository）。 */
+    private static Player draftWithGender(Integer gender) {
+        Player p = new Player();
+        p.setName("张三");
+        p.setGender(gender);
+        return p;
+    }
+
+    /** 空"当前经历"同步计划：镜像清空、无增删改。 */
+    private static PlayerTeamService.PlayerTeamSyncPlan emptyPlan() {
+        return new PlayerTeamService.PlayerTeamSyncPlan(List.of(), List.of(), List.of(), null,
+                Set.of(), Set.of(), List.of());
+    }
+}
