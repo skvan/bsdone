@@ -74,6 +74,7 @@
             <span v-for="position in player.positions || []" :key="position" class="tag">{{ position }}</span>
             <span class="tag">{{ throwBatLabel }}</span>
             <span v-if="player.height || player.weight" class="tag">{{ player.height || '-' }}cm / {{ player.weight || '-' }}kg</span>
+            <span v-if="player.gender === 1 || player.gender === 2" class="tag">{{ translate(player.gender === 1 ? 'accountProfile.genderMale' : 'accountProfile.genderFemale') }}</span>
           </div>
           <div class="hero-team">
             <span class="crest">{{ heroTeamCrest }}</span>

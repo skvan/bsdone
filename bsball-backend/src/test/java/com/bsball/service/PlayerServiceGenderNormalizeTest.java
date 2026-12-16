@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bsball.model.entity.Player;
@@ -13,7 +14,9 @@ import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -142,21 +145,29 @@ class PlayerServiceGenderNormalizeTest {
     }
 
     @Test
-    @DisplayName("自助建档：gender=3 注入 → 裁剪归 0（性别由管理员管理，自助通道不做）")
+    @DisplayName("自助建档：gender 越界钳 0（自助通道已开放，仅钳制）")
     void createSelfProfile_genderInjected_normalizedToZero() {
-        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
-        when(sysConfigService.getBoolean(TENANT, "portalPlayerSelfCreateEnabled", true)).thenReturn(true);
-        when(playerRepository.findFirstByUserIdAndDeletedAtIsNull(USER)).thenReturn(Optional.empty());
-        when(playerClaimRepository.existsByUserIdAndStatusAndDeletedAtIsNull(USER, "approved")).thenReturn(false);
-        // 不设 birthDate → 跳过同名同生日去重查询；只验性别注入裁剪
+        stubSelfCreatePipeline();
+        // 不设 birthDate → 跳过同名同生日去重查询；gender 越界由 normalize 链钳 0
         Player draft = draftWithGender(3);
         draft.setName("张三");
-        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         Player saved = service.createSelfProfile(USER, draft);
 
         assertEquals(Integer.valueOf(0), saved.getGender());
         assertEquals(Long.valueOf(USER), saved.getUserId());
+    }
+
+    @Test
+    @DisplayName("自助建档：gender=1 合法值保留 1")
+    void createSelfProfile_genderValid_kept() {
+        stubSelfCreatePipeline();
+        Player draft = draftWithGender(1);
+        draft.setName("张三");
+
+        Player saved = service.createSelfProfile(USER, draft);
+
+        assertEquals(Integer.valueOf(1), saved.getGender());
     }
 
     @Test
@@ -192,6 +203,101 @@ class PlayerServiceGenderNormalizeTest {
         assertEquals(Integer.valueOf(2), saved.getGender());
     }
 
+    @Test
+    @DisplayName("SELF 编辑：gender 白名单值 1/2/0/字符串\"2\" 逐一生效，非法字符串\"abc\" 静默归 0")
+    void updateSelfProfile_genderValidForms_applied() {
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(
+                Optional.of(selfPlayer()), Optional.of(selfPlayer()),
+                Optional.of(selfPlayer()), Optional.of(selfPlayer()),
+                Optional.of(selfPlayer()));
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertEquals(Integer.valueOf(1),
+                service.updateSelfProfile(PLAYER_ID, Map.of("gender", 1)).getGender());
+        assertEquals(Integer.valueOf(2),
+                service.updateSelfProfile(PLAYER_ID, Map.of("gender", 2)).getGender());
+        assertEquals(Integer.valueOf(0),
+                service.updateSelfProfile(PLAYER_ID, Map.of("gender", 0)).getGender());
+        assertEquals(Integer.valueOf(2),
+                service.updateSelfProfile(PLAYER_ID, Map.of("gender", "2")).getGender());
+        assertEquals(Integer.valueOf(0),
+                service.updateSelfProfile(PLAYER_ID, Map.of("gender", "abc")).getGender());
+    }
+
+    @Test
+    @DisplayName("SELF 编辑：gender=3 越界 → normalize 钳 0")
+    void updateSelfProfile_genderAboveRange_clampedToZero() {
+        stubSelfEditPipeline();
+
+        Player saved = service.updateSelfProfile(PLAYER_ID, Map.of("gender", 3));
+
+        assertEquals(Integer.valueOf(0), saved.getGender());
+    }
+
+    @Test
+    @DisplayName("SELF 编辑：gender=null → 清空为 null（非必填，允许未填）")
+    void updateSelfProfile_genderNull_clearsField() {
+        stubSelfEditPipeline();
+        Map<String, Object> body = new HashMap<>();
+        body.put("gender", null);
+
+        Player saved = service.updateSelfProfile(PLAYER_ID, body);
+
+        assertNull(saved.getGender());
+    }
+
+    @Test
+    @DisplayName("SELF 编辑：gender 非标量（Map）→ 跳过保持原值")
+    void updateSelfProfile_genderNonScalar_kept() {
+        Player p = selfPlayer();
+        p.setGender(2);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        Map<String, Object> body = new HashMap<>();
+        body.put("gender", Map.of());
+
+        Player saved = service.updateSelfProfile(PLAYER_ID, body);
+
+        assertEquals(Integer.valueOf(2), saved.getGender());
+        verify(playerRepository).save(p);
+    }
+
+    @Test
+    @DisplayName("SELF 编辑：白名单外键 teamId 仍被忽略")
+    void updateSelfProfile_nonWhitelistedKey_teamIdIgnored() {
+        Player p = selfPlayer();
+        p.setTeamId(5L);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Player saved = service.updateSelfProfile(PLAYER_ID, Map.of("teamId", 8L));
+
+        assertEquals(Long.valueOf(5L), saved.getTeamId());
+    }
+
+    @Test
+    @DisplayName("批量导入 overwrite：导入行未带 gender → 保留既有 1")
+    void batchImport_overwrite_keepsExistingGender() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        Player existing = new Player();
+        existing.setId(7L);
+        existing.setTenantId(TENANT);
+        existing.setName("张三");
+        existing.setBirthDate("2000-01-01");
+        existing.setGender(1);
+        Player row = new Player();
+        row.setName("张三");
+        row.setBirthDate("2000-01-01");
+        when(playerRepository.findByDeletedAtIsNullAndTenantId(TENANT)).thenReturn(List.of(existing));
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Map<String, Object> result = service.batchImport(List.of(row), "overwrite");
+
+        assertEquals(Integer.valueOf(1), result.get("updated"));
+        assertEquals(Integer.valueOf(1), row.getGender());
+        verify(playerRepository).save(row);
+    }
+
     /** create 路径通用桩：租户解析 + 经历计划（空计划）+ 落库透传。 */
     private void stubCreatePipeline(Player entity) {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
@@ -208,6 +314,28 @@ class PlayerServiceGenderNormalizeTest {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
         when(playerTeamService.plan(any(Player.class), any(), anyBoolean())).thenReturn(emptyPlan());
         when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    /** 自助建档（认领建档同链复用）通用桩：租户/开关/未关联/未认领 + 落库透传。 */
+    private void stubSelfCreatePipeline() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        when(sysConfigService.getBoolean(TENANT, "portalPlayerSelfCreateEnabled", true)).thenReturn(true);
+        when(playerRepository.findFirstByUserIdAndDeletedAtIsNull(USER)).thenReturn(Optional.empty());
+        when(playerClaimRepository.existsByUserIdAndStatusAndDeletedAtIsNull(USER, "approved")).thenReturn(false);
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    /** SELF 编辑（updateSelfProfile）通用桩：既有档案 + 落库透传（guard 为 void mock 默认放行）。 */
+    private void stubSelfEditPipeline() {
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(selfPlayer()));
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    /** SELF 编辑既有档案样本。 */
+    private static Player selfPlayer() {
+        Player p = new Player();
+        p.setId(PLAYER_ID);
+        return p;
     }
 
     /** 无球队经历的性别样本（teamId 为 null → 租户直接取当前上下文，不触 teamRepository）。 */

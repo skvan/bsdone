@@ -113,7 +113,7 @@ public class PlayerService {
     private static final Set<String> SELF_EDITABLE = Set.of(
             "height", "weight", "throwHand", "batHand", "avatar", "bgImage", "bgImages", "bgFocusConfig",
             "nickname", "nameEn", "birthDate", "birthPlace", "education", "intro", "contactPhone", "contactEmail",
-            "draft", "debut", "name", "profilePositions");
+            "draft", "debut", "name", "gender", "profilePositions");
 
     public List<PlayerOptionDto> listForSelect() {
         if (this.tenantQueryPolicyService.isGlobalQueryMode()) {
@@ -605,13 +605,11 @@ public class PlayerService {
         draft.setStatus("active");
         // 对齐 admin create() 做法：裁剪客户端可注入字段——
         // 置空 id 以防注入走 update 语义；显式置空 ROSTER 语义字段（自助建档未入队，
-        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）；性别由管理员管理（Issue #532）：
-        // 自助通道不收性别，统一归 0（未知/未填）。
+        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。自助/认领建档收 gender，normalize 钳制兜底。
         draft.setId(null);
         draft.setTeamId(null);
         draft.setNumber(null);
         draft.setPositions(null);
-        draft.setGender(0);
         draft.setCurrentJoinRecordId(null);
         draft.setSort(null);
         draft.setDeletedAt(null);
@@ -840,6 +838,13 @@ public class PlayerService {
             case "draft" -> PlayerService.applyScalarText(value, p::setDraft);
             case "debut" -> PlayerService.applyScalarText(value, p::setDebut);
             case "name" -> PlayerService.applyScalarText(value, p::setName);
+            case "gender" -> {
+                // 非标量跳过保持原值（同 applyScalarText 的 isNonScalar 防线语义），不写 null；
+                // null 透传允许清空；越界值由 normalize 链统一钳 0。
+                if (!PlayerService.isNonScalar(value)) {
+                    p.setGender(PlayerService.asGender(value));
+                }
+            }
             case "profilePositions" -> p.setProfilePositions(PlayerService.asPositionsStorage(value));
             case "bgImages" -> p.setBgImages(PlayerService.asTextList(value));
             case "bgFocusConfig" -> p.setBgFocusConfig(PlayerService.asTextObjectMap(value));
@@ -862,6 +867,26 @@ public class PlayerService {
     /** 非标量判定：Map / 集合 / 数组等结构值，不可写入标量字段。 */
     private static boolean isNonScalar(Object v) {
         return v instanceof Map || v instanceof Collection || v != null && v.getClass().isArray();
+    }
+
+    /**
+     * 性别值适配（SELF 通道，对齐 AccountProfileService 口径）：Number→intValue；
+     * 字符串 trim 后 parseInt；解析失败归 0（未知）；null 透传（允许清空为未填）。
+     * 非标量由调用方提前跳过；越界值由 normalize 链统一钳 0，此处不重复钳制。
+     */
+    private static Integer asGender(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            if (value instanceof Number number) {
+                return number.intValue();
+            }
+            return Integer.parseInt(String.valueOf(value).trim());
+        }
+        catch (NumberFormatException e) {
+            return 0;
+        }
     }
     
     /**
@@ -1271,6 +1296,8 @@ public class PlayerService {
                     p.setCreatedAt(existing.getCreatedAt());
                     // 个人展示守位由本人维护，导入覆盖不得清空
                     p.setProfilePositions(existing.getProfilePositions());
+                    // 批量导入不改性别，防止 overwrite merge 冲掉已填值
+                    p.setGender(existing.getGender());
                     Player savedOverwrite = (Player)this.playerRepository.save(p);
                     this.playerTeamService.syncLegacyEntry(savedOverwrite);
                     ++updated;

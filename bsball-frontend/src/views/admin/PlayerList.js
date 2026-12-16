@@ -486,7 +486,7 @@ var $n={
     function hSelfFormPayload(){
       return{
         name:l.name,nickname:l.nickname||void 0,height:l.height,weight:l.weight,
-        throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,birthDate:l.birthDate,birthPlace:l.birthPlace||void 0,
+        throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,gender:l.gender??0,birthDate:l.birthDate,birthPlace:l.birthPlace||void 0,
         draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,
         contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,intro:l.intro,
         avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:hBgFocusConfig(),
@@ -2127,7 +2127,7 @@ var $n={
               }
               ,{
                 default:n(()=>[t(C,{
-                  modelValue:l.gender,"onUpdate:modelValue":o=>l.gender=o,disabled:hSelfMode.value,style:{
+                  modelValue:l.gender,"onUpdate:modelValue":o=>l.gender=o,style:{
                     width:"100%"
                   }
                   
@@ -2144,7 +2144,7 @@ var $n={
                   }
                   )]),_:1
                 }
-                ,8,["modelValue","disabled"])]),_:1
+                ,8,["modelValue"])]),_:1
               }
               )]),_:1
             }
