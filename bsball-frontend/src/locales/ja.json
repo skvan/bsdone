@@ -609,6 +609,7 @@
         "colName": "選手",
         "colNumber": "背番号",
         "colPositions": "守備位置",
+        "colGender": "性別",
         "colStatus": "状態",
         "colActions": "操作",
         "detail": "詳細",

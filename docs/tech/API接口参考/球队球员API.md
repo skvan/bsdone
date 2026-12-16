@@ -131,7 +131,7 @@ class Team {
   - PUT /player/update/{id}：更新（请求体可携带 teamEntries）
   - DELETE /player/delete/{id}：删除
   - POST /player/delete-batch：批量删除
-  - POST /player/import：批量导入（支持重复策略）
+  - POST /player/import：批量导入（支持重复策略；items 支持 gender（0/1/2），仅新增球员生效，overwrite 保留既有性别）
 - 关键行为
   - 列表与选项均受租户与数据范围限制；支持自由球员（无“当前”经历）与指定球队（存在该队“当前”经历）两种视图
   - 数据范围判定：受限用户按“当前经历是否落在授权球队”判定可见性（列表与详情一致；ID集合查询沿用旧可见性以兼容历史比赛详情补全）
@@ -139,7 +139,7 @@ class Team {
   - 统计与钻取通过服务聚合计算并按模式过滤；统计按 playerId 聚合，不受多队注册影响
   - 导入与旧页面更新会按旧字段确保/更新一条“当前球队”经历
 - 数据模型要点
-  - 关联用户ID、租户ID；包含姓名、昵称、号码镜像、位置镜像、个人展示守位、头像、背景配置、出生信息、身高体重、投打手、选秀/首秀、学历、当前加入记录ID、状态、联系方式、简介、排序等
+  - 关联用户ID、租户ID；包含姓名、昵称、号码镜像、位置镜像、个人展示守位、头像、背景配置、出生信息、性别（0/1/2，非必填，0=未知/未填，1=男，2=女；DB 列可空，NULL 运行态视同未知，越界值入库前钳为 0；PUT 更新若不携带 gender 字段，视为 0（未知/未填）；自助建档/自助编辑支持 gender；批量导入 overwrite 不改性别保留原值；邀请码认领建档 draft 支持 gender；门户/俱乐部主页（Clubhouse）性别展示仅限男/女（1/2），未知/未填（0/null）不下发不渲染）、身高体重、投打手、选秀/首秀、学历、当前加入记录ID、状态、联系方式、简介、排序等
   - 多队注册：teamId/number/positions 为“主注册”镜像字段；完整球队经历见 bs_player_team（下表）
   - profilePositions（个人展示守位）：本人经 SELF 通道维护，仅用于个人资料/个人主场展示，不参与比赛统计与排行；管理台 PUT /player/update/{id} 忽略该字段并由服务端继承原值
 
@@ -166,6 +166,7 @@ class Player {
 +String weight
 +String throwHand
 +String batHand
++Integer gender
 +String draft
 +String debut
 +String education
@@ -506,7 +507,7 @@ Exec --> End(["返回结果"])
 | GET | /event/{eventId}/teams/{teamId}/roster | 查看报名名单明细（姓名/头像/背号快照/位置/是否仍在队） | 登录+同租户 |
 | GET | /event/{eventId}/teams/{teamId}/roster-players | 阵容选人池（受限=该队报名名单球员；未受限=本队 current 全量在役） | 登录+同租户 |
 | GET | /team/{teamId}/player-invite-candidates | 球员候选搜索：本租户未删且**当前不在本队**的球员（排除已在本队者）；keyword 匹配姓名/昵称/简称；附认领状态、现属球队；分页，pageSize 上限 100，按 id 升序 | 可管理该球队 |
-| POST | /team/{teamId}/player-claim-invite | 创建入队（body: `{playerId?, expireHours?, maxUses?, remark?}`；`playerId`=未认领球员→直接追加球队经历并置 `current=true`（保留既有当前球队），返回 `mode=direct_joined/already_joined`；无 `playerId`→通用 token，供已认领球员本人接受） | 可管理该球队 |
+| POST | /team/{teamId}/player-claim-invite | 创建入队（body: `{playerId?, expireHours?, maxUses?, remark?}`；`playerId`=未认领球员→直接追加球队经历并置 `current=true`（保留既有当前球队），返回 `mode=direct_joined/already_joined`；无 `playerId`→通用 token，供已认领球员本人接受（接受时以 `draft` 草稿建档，支持 `gender`（0/1/2，非必填，越界钳 0）） | 可管理该球队 |
 | GET | /team/{teamId}/player-claim-invites | 入队邀请列表（含 token 供复制链接、绑定球员名、状态/使用次数/有效期） | 可管理该球队 |
 | POST | /team/{teamId}/player-claim-invites/{id}/revoke | 撤销入队邀请（幂等；跨队/不存在 404） | 可管理该球队 |
 | GET | /team/{teamId}/event-registrations | 球队侧「我的赛事报名」列表（赛事名/赛季/模式/状态/能否撤销） | 登录+同租户 |
