@@ -110,7 +110,6 @@ class PlayerServiceContactPrivacyMaskTest {
     @DisplayName("mask：flag=1 + 匿名 → 联系方式保留")
     void mask_flagOne_anonymous_kept() {
         Player p = player(1, 1);
-        when(playerTeamService.currentTeamIdsByPlayerIds(any())).thenReturn(Map.of());
 
         service.maskContactForPublicView(List.of(p));
 
@@ -122,7 +121,6 @@ class PlayerServiceContactPrivacyMaskTest {
     @DisplayName("mask：flag=0 + 匿名 → 电话与邮箱均置空（仅内存脱敏，不动 flag）")
     void mask_flagZero_anonymous_masked() {
         Player p = player(0, 0);
-        when(playerTeamService.currentTeamIdsByPlayerIds(any())).thenReturn(Map.of());
 
         service.maskContactForPublicView(List.of(p));
 
@@ -152,12 +150,45 @@ class PlayerServiceContactPrivacyMaskTest {
     @DisplayName("mask：flag=null → 视为公开（隐藏面只收窄不扩大）→ 保留")
     void mask_flagNull_treatedAsPublic_kept() {
         Player p = player(null, null);
-        when(playerTeamService.currentTeamIdsByPlayerIds(any())).thenReturn(Map.of());
 
         service.maskContactForPublicView(List.of(p));
 
         assertEquals(PHONE, p.getContactPhone());
         assertEquals(EMAIL, p.getContactEmail());
+    }
+
+    // ------------------------------------------------------------------ maskContactForPublicView：短路行为
+
+    @Test
+    @DisplayName("mask：匿名 + 整页全 flag=1 → 短路返回，不触球队映射查询")
+    void mask_anonymous_allPublicFlag_neverQueriesTeamMapping() {
+        Player p1 = player(1, 1);
+        Player p2 = player(1, 1);
+        p2.setId(PLAYER_ID + 1);
+
+        service.maskContactForPublicView(List.of(p1, p2));
+
+        assertEquals(PHONE, p1.getContactPhone());
+        assertEquals(EMAIL, p1.getContactEmail());
+        assertEquals(PHONE, p2.getContactPhone());
+        assertEquals(EMAIL, p2.getContactEmail());
+        verify(playerTeamService, never()).currentTeamIdsByPlayerIds(any());
+    }
+
+    @Test
+    @DisplayName("mask：匿名 + 整页存在 flag=0（混合页）→ 不触球队映射查询，仅 flag==0 字段置空")
+    void mask_anonymous_mixedHiddenFlag_neverQueriesTeamMapping() {
+        Player hidden = player(0, 1);
+        Player open = player(1, 1);
+        open.setId(PLAYER_ID + 1);
+
+        service.maskContactForPublicView(List.of(hidden, open));
+
+        assertNull(hidden.getContactPhone());
+        assertEquals(EMAIL, hidden.getContactEmail());
+        assertEquals(PHONE, open.getContactPhone());
+        assertEquals(EMAIL, open.getContactEmail());
+        verify(playerTeamService, never()).currentTeamIdsByPlayerIds(any());
     }
 
     // ------------------------------------------------------------------ maskContactForPublicView：豁免面

@@ -441,23 +441,47 @@ public class PlayerService {
      * <p>隐私开关 flag 为 {@code null} 或非 0 一律视为公开（隐藏面只收窄不扩大：既有数据
      * 缺列时行为与改动前完全一致）。脱敏仅置空内存对象字段，不落库。
      *
-     * <p>性能：用 {@link PlayerTeamService#currentTeamIdsByPlayerIds} 批量取当前球队映射，
-     * 无逐球员 N+1（分页页容量小）。
+     * <p>短路：整页无任何隐藏 flag（phone/email 均非 0）→ 直接返回，不做范围解析与球队
+     * 映射查询、不变异任何字段；匿名（uid == null）无任何豁免口径 → 跳过
+     * {@link PlayerTeamService#currentTeamIdsByPlayerIds} 球队映射查询，直接对 flag==0
+     * 的字段置空。仅「已登录且整页存在隐藏 flag」才走完整豁免判定与球队映射查询。
+     *
+     * <p>性能：登录且存在隐藏 flag 时用 {@link PlayerTeamService#currentTeamIdsByPlayerIds}
+     * 批量取当前球队映射，无逐球员 N+1（分页页容量小）。
      */
     public void maskContactForPublicView(List<Player> players) {
         if (players == null || players.isEmpty()) {
+            return;
+        }
+        // 短路一：整页无任何隐藏 flag（phone/email 均非 0）→ 不查询、不变异直接返回
+        boolean hasHiddenFlag = players.stream().anyMatch(p -> p != null
+                && (Integer.valueOf(0).equals(p.getContactPhonePublic())
+                        || Integer.valueOf(0).equals(p.getContactEmailPublic())));
+        if (!hasHiddenFlag) {
             return;
         }
         Long uid = CurrentUserHolder.get();
         if (uid != null && this.resourceGuard.isCurrentUserSuperAdmin()) {
             return;
         }
-        EffectiveScope scope = null;
-        if (uid != null) {
-            scope = this.accountScopeService.resolveCurrent();
-            if (scope.isUnrestrictedInTenant()) {
-                return;
+        if (uid == null) {
+            // 短路二：匿名无任何豁免口径，跳过范围/球队映射查询，直接脱敏 flag==0 的字段
+            for (Player p : players) {
+                if (p == null || p.getId() == null) {
+                    continue;
+                }
+                if (Integer.valueOf(0).equals(p.getContactPhonePublic())) {
+                    p.setContactPhone(null);
+                }
+                if (Integer.valueOf(0).equals(p.getContactEmailPublic())) {
+                    p.setContactEmail(null);
+                }
             }
+            return;
+        }
+        EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        if (scope.isUnrestrictedInTenant()) {
+            return;
         }
         Map<Long, Set<Long>> currentTeams = this.playerTeamService.currentTeamIdsByPlayerIds(
                 players.stream().map(Player::getId).filter(Objects::nonNull).toList());
@@ -466,12 +490,12 @@ public class PlayerService {
                 continue;
             }
             // 认领人本人豁免
-            if (uid != null && uid.equals(p.getUserId())) {
+            if (uid.equals(p.getUserId())) {
                 continue;
             }
             // 所属球队管理者豁免（纯读，不套「已认领不可写」限制）
             Set<Long> teamIds = currentTeams.get(p.getId());
-            if (scope != null && teamIds != null) {
+            if (teamIds != null) {
                 boolean managedByViewer = false;
                 for (Long teamId : teamIds) {
                     if (scope.canManageTeam(teamId)) {
