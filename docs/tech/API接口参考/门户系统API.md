@@ -151,7 +151,7 @@ F-->>U : Result.ok
 - 功能：
   - 读取公开配置键集合（PortalPublicConfigKeys.ALL）
   - 合并页脚HTML（footerTextPortal + copyrightPortal）
-  - 输出布尔开关（publicViewCount、portalDevtoolsGuard 及其子项）
+  - 输出布尔开关（publicViewCount、portalDevtoolsGuard、portalDevtoolsGuardCopyrightNotice）
 - 租户范围：基于有效租户ID读取配置
 
 ### 租户配置接口

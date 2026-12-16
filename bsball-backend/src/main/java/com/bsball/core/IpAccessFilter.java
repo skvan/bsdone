@@ -84,7 +84,6 @@ implements Filter {
             chain.doFilter(request, response);
             return;
         }
-        IpAccessFilter.applyCorsHeaders((HttpServletRequest)req, (HttpServletResponse)res);
         res.setStatus(HttpStatus.FORBIDDEN.value());
         res.setContentType("application/json");
         res.setCharacterEncoding(StandardCharsets.UTF_8.name());
@@ -127,16 +126,6 @@ implements Filter {
         return p;
     }
 
-    private static void applyCorsHeaders(HttpServletRequest req, HttpServletResponse res) {
-        String origin = req.getHeader("Origin");
-        if (origin != null && !origin.isBlank()) {
-            res.setHeader("Access-Control-Allow-Origin", origin);
-            res.setHeader("Access-Control-Allow-Credentials", "true");
-            res.addHeader("Vary", "Origin");
-        }
-        res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-        res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, X-Tenant-Id, X-Tenant-Code");
-    }
 
     @Generated
     public IpAccessFilter(IpAccessPolicyService ipAccessPolicyService, TenantProperties tenantProperties, ObjectMapper objectMapper) {

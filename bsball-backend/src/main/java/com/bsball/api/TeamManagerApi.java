@@ -23,6 +23,7 @@
 package com.bsball.api;
 
 import com.bsball.common.Result;
+import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.entity.Team;
 import com.bsball.model.entity.TeamManager;
@@ -53,8 +54,27 @@ public class TeamManagerApi {
     private final JwtService jwtService;
     private final ResourceGuard resourceGuard;
 
+    /**
+     * 任务 #36：球队负责人列表——原完全无检查（既有资讯外洩），现收斂为：
+     * 需登入（401）→ 球队存在且未软删（404）→ 超管直通；其余需同租户（403）；
+     * 租管限本租户；受限角色另需 canManageTeam（本队）。
+     */
     @GetMapping(value={"/team/{teamId}/managers"})
-    public Result<List<TeamManager>> list(@PathVariable Long teamId) {
+    public Result<List<TeamManager>> list(@RequestHeader(value="Authorization", required=false) String auth, @PathVariable Long teamId) {
+        Long opId = this.requireUserId(auth);
+        Team team = (Team)this.teamRepository.findById(teamId).orElseThrow(() -> new BusinessException(404, "球队不存在"));
+        if (team.getDeletedAt() != null) {
+            throw new BusinessException(404, "球队不存在");
+        }
+        if (!this.apiPermissionService.isSuperAdmin(opId)) {
+            Long cur = CurrentUserHolder.getTenantId();
+            if (cur == null || !cur.equals(team.getTenantId())) {
+                throw new BusinessException(403, "无权查看该球队负责人");
+            }
+            if (!this.apiPermissionService.isTenantAdmin(opId)) {
+                this.resourceGuard.assertCanManageTeam(teamId);
+            }
+        }
         return Result.ok(this.teamManagerRepository.findByTeamIdAndStatusAndDeletedAtIsNull(teamId, "active"));
     }
 

@@ -1,0 +1,216 @@
+// 契约测试：MY TEAM 页（任务 #39，/:tenantCode/my-team）
+// 口径（拍板，不得放宽）：
+//   1) 路由 my-team 在 PortalLayout children，meta.requiresPortalAuth=true；页面闸门与 PortalEntry 同口径
+//      （useMyTeamAccess().refresh 后 !eligible → 导 /me）。
+//   2) 球队切换器唯一权威来源 GET /team/my-managed；名册 playerApi.list({teamId},{scope:'manage'})
+//      伺服器分页/排序/搜索（禁 fetchPlayersByTeam 全量拉）；数据 GET /team/{teamId}/player-stats。
+//   3) 管理域读取显式带 X-Scope-Context: manage（门户壳不自动附加）。
+//   4) code=1000(no_data) 走空态不报错（isSuccessCode 1000-1999 成功 + myManagedTeams 非数组回 []）。
+//   5) e2e testid 契约（任务 #40 定案）：my-team-switcher / my-team-option-{teamId} / my-team-roster /
+//      my-team-stats / my-team-actions（含快速记录→/admin/events）/ my-team-empty；默认选第一队；
+//      率值字串原样呈现（不走 formatStatsRate）。
+//   6) 五语 portal.myTeam.* 键齐全；myteam 组件相对 import 必须可解析（防目录深度批量错位）。
+// 运行：cd bsball-frontend && node --test tests/portalMyTeam.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SRC = fileURLToPath(new URL('../src/', import.meta.url));
+function read(rel) {
+  return fs.readFileSync(path.join(SRC, rel), 'utf8').replace(/\r\n/g, '\n');
+}
+function readLocale(lang) {
+  return JSON.parse(fs.readFileSync(path.join(SRC, `locales/${lang}.json`), 'utf8'));
+}
+
+test('路由：my-team 在门户外壳 children，import 接线与 meta 完整', () => {
+  const router = read('router/index.js');
+  assert.ok(
+    router.includes("import PortalMyTeam from '../views/portal/PortalMyTeam.vue'"),
+    'PortalMyTeam 未接线'
+  );
+  assert.ok(
+    router.includes(
+      "{ path: 'my-team', name: 'PortalMyTeam', component: PortalMyTeam, meta: { titleKey: 'portal.myTeam.title', requiresPortalAuth: true } }"
+    ),
+    'my-team 路由定义不符（titleKey/requiresPortalAuth）'
+  );
+  // 位于 me 路由之后、同一 children 区块（门户外壳内）
+  const meIdx = router.indexOf("path: 'me'");
+  const myTeamIdx = router.indexOf("path: 'my-team'");
+  assert.ok(meIdx >= 0 && myTeamIdx > meIdx, 'my-team 路由未置于门户外壳 me 路由之后');
+});
+
+test('API：manage 封装显式带 X-Scope-Context: manage，端点与失败口径正确', () => {
+  const api = read('api/business.js');
+  assert.ok(
+    api.includes("const MY_TEAM_MANAGE_HEADERS = { 'X-Scope-Context': 'manage' };"),
+    '缺少 manage 头常量'
+  );
+  assert.ok(
+    api.includes("request('/api/team/my-managed', { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS })"),
+    'my-managed 未显式带 manage 头'
+  );
+  assert.ok(api.includes('`/api/team/${teamId}/player-stats`'), '缺少 player-stats 端点');
+  assert.ok(
+    api.includes('`/api/team/${teamId}/event-registrations`'),
+    '缺少 event-registrations 端点'
+  );
+  // myManagedTeams：非数组回 []（与失败 null 区分，空态不误报）
+  const start = api.indexOf('export async function myManagedTeams()');
+  const end = api.indexOf('\n}', start);
+  const body = api.slice(start, end);
+  assert.ok(body.includes('Array.isArray(data) ? data : []'), 'myManagedTeams 非数组未回空数组');
+  assert.ok(body.includes('return null'), 'myManagedTeams 失败未回 null（无法与空态区分）');
+  // teamPlayerStats：eventIds/years 数组转逗号字串
+  const statsStart = api.indexOf('export function teamPlayerStats(');
+  const statsBody = api.slice(statsStart, api.indexOf('\n}', statsStart));
+  assert.ok(statsBody.includes("query.eventIds.join(',')"), 'eventIds 未按逗号串联');
+  assert.ok(statsBody.includes("query.years.join(',')"), 'years 未按逗号串联');
+});
+
+test('API：playerApi.list 可选 scope=manage 分支，默认行为不变', () => {
+  const api = read('api/business.js');
+  const start = api.indexOf('export const playerApi = {');
+  const end = api.indexOf('\n};', start);
+  const body = api.slice(start, end);
+  assert.ok(body.includes('list: (params, options) =>'), 'list 未提供 options 第二参');
+  assert.ok(body.includes("if (options?.scope === 'manage')"), '缺少 manage 分支');
+  assert.ok(
+    body.includes("fetchManageListResult('/api/player/list', query)"),
+    'manage 分支未走带 manage 头的封装'
+  );
+  assert.ok(body.includes("return fetchList('/api/player/list', query);"), '默认路径行为被改动');
+});
+
+test('code=1000(no_data) 契约：isSuccessCode 1000-1999 成功，页面走空态不报错', () => {
+  const req = read('api/request.js');
+  assert.ok(
+    req.includes('return code === 200 || (code >= 1000 && code < 2000);'),
+    'isSuccessCode 未把 1000-1999 视为成功（no_data 会被误判为错误）'
+  );
+  const page = read('views/portal/PortalMyTeam.vue');
+  assert.ok(page.includes("teamsState.value = 'empty'"), '空清单未进入 empty 态');
+  assert.ok(page.includes('data-testid="my-team-empty"'), '缺少空态 testid');
+});
+
+test('名册：伺服器分页/排序/搜索，禁全量拉取，复用管理端骨架与分页', () => {
+  const src = read('components/portal/myteam/MyTeamRosterPanel.vue');
+  assert.ok(!src.includes('fetchPlayersByTeam('), '禁用 fetchPlayersByTeam 全量拉取');
+  assert.ok(src.includes("{ scope: 'manage' }"), '名册请求未走 manage 域');
+  assert.ok(src.includes('page: page.value') && src.includes('pageSize: pageSize.value'), '缺少伺服器分页参数');
+  assert.ok(src.includes("sortProp.value = 'name'"), '姓名排序未映射 Player 实体属性 name');
+  assert.ok(
+    src.includes("import AdminListScaffold from '../../admin/AdminListScaffold.js'"),
+    '未复用 AdminListScaffold'
+  );
+  assert.ok(src.includes('fill-mode'), 'AdminListScaffold 未启用 fill-mode');
+  assert.ok(src.includes('admin-main'), '缺少 .admin-main 骨架高度适配宿主');
+  assert.ok(
+    src.includes("import AdminPagination from '../../admin/AdminPagination.js'"),
+    '未复用 AdminPagination'
+  );
+  // 管理动作齐备：邀请/导入/编辑（经历段）/移出/认领徽章
+  for (const name of ['InvitePlayerDialog', 'MyTeamImportDialog', 'PlayerTeamEntriesEditor', 'PlayerClaimedBadge']) {
+    assert.ok(src.includes(name), `缺少管理动作组件 ${name}`);
+  }
+  assert.ok(src.includes('removeFromTeam'), '缺少移出球队动作');
+});
+
+test('数据：player-stats 唯一来源，率值字串原样呈现（e2e 契约）', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  assert.ok(src.includes('teamPlayerStats(props.team.id'), '数据未走 player-stats 封装');
+  assert.ok(!src.includes('fetchPlayersByTeam('), '禁用全量拉取');
+  // 率值原样：不做率值列判定、不重格式化（avg 0.333 / ip 12.1 / era 2.45 原样）
+  assert.ok(src.includes('function rawRateCol() {\n  return false;\n}'), '缺少率值列直通判定');
+  assert.ok(src.includes('function rawRateValue(value) {\n  return value;\n}'), '率值被重新格式化');
+  assert.ok(!src.includes('formatStatsRate('), '不得调用 formatStatsRate（默认 2 位小数会截断 0.333）');
+  assert.ok(src.includes(':is-stats-rate-col="rawRateCol"'), 'PortalLeadersTable 未接率值直通');
+  assert.ok(src.includes(':format-stats-rate="rawRateValue"'), 'PortalLeadersTable 未接原样透传');
+  // uniformNo → number（PortalLeadersTable 行契约）；名册变更后主页可刷新
+  assert.ok(src.includes('number: r.uniformNo'), '背号未映射 number');
+  assert.ok(src.includes('defineExpose({ reload: load })'), '未暴露 reload 供名册变更刷新');
+  assert.ok(src.includes('GameDetailFieldSettingsDrawer'), '未复用数据项调整抽屉');
+});
+
+test('e2e testid 契约：六个 testid 齐备，快速记录落 /admin/events，默认第一队', () => {
+  const page = read('views/portal/PortalMyTeam.vue');
+  for (const id of ['my-team-switcher', 'my-team-roster', 'my-team-stats', 'my-team-actions', 'my-team-empty', 'my-team-quick-record']) {
+    assert.ok(page.includes(`data-testid="${id}"`), `缺少 testid ${id}`);
+  }
+  assert.ok(page.includes(':data-testid="`my-team-option-${team.id}`"'), '缺少逐队选项 testid');
+  assert.ok(page.includes("router.push(adminPath('events'))"), '快速记录未落 /admin/events 域');
+  assert.ok(page.includes('selectedTeamId.value = hit ? hit.id : list[0].id'), '未默认选第一队');
+});
+
+test('资格闸门：与 PortalEntry 同口径，无资格直访导 /me', () => {
+  const page = read('views/portal/PortalMyTeam.vue');
+  assert.ok(
+    page.includes("import { useMyTeamAccess } from '../../composables/useMyTeamAccess'"),
+    '未接入 useMyTeamAccess'
+  );
+  assert.ok(page.includes('await refresh()'), '未经 /auth/me 刷新补齐旧会话资格字段');
+  assert.ok(page.includes('if (!eligible.value)'), '缺少资格判定');
+  assert.ok(page.includes("router.replace(portalPath('me'))"), '无资格未导我的主场');
+});
+
+test('myteam 组件与主页的相对 import 全部可解析（防目录深度错位回归）', () => {
+  const files = [
+    'views/portal/PortalMyTeam.vue',
+    'components/portal/myteam/MyTeamRosterPanel.vue',
+    'components/portal/myteam/MyTeamStatsPanel.vue',
+    'components/portal/myteam/MyTeamImportDialog.vue'
+  ];
+  const importRe = /(?:from|import)\s+'(\.[^']+)'/g;
+  for (const rel of files) {
+    const src = read(rel);
+    const dir = path.dirname(path.join(SRC, rel));
+    for (const m of src.matchAll(importRe)) {
+      const target = path.resolve(dir, m[1]);
+      const hit = ['', '.js', '.vue', '.css', '.json'].some((ext) => fs.existsSync(target + ext));
+      assert.ok(hit, `${rel} 的 import '${m[1]}' 无法解析`);
+    }
+  }
+});
+
+test('样式：my-team.css 作用域令牌映射 + 骨架高度适配 + 守备 tab 隐藏', () => {
+  const css = read('styles/my-team.css');
+  assert.ok(css.includes('.my-team-page'), '缺少页面作用域');
+  assert.ok(css.includes('--bs-'), '未消费 --bs-* 设计令牌');
+  assert.ok(css.includes('.my-team-main.admin-main'), '缺少 AdminListScaffold 高度适配');
+  assert.ok(css.includes('#tab-fielding') && css.includes('#pane-fielding'), '守备 tab 未隐藏（端点无守备输出）');
+  const page = read('views/portal/PortalMyTeam.vue');
+  assert.ok(page.includes("import '../../styles/my-team.css'"), '样式未接线');
+});
+
+test('i18n：五语 portal.myTeam.* 键齐全同构，en 无汉字，既有 nav 键保留', () => {
+  const langs = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'];
+  const flat = (obj, prefix = '') =>
+    Object.entries(obj).flatMap(([k, v]) =>
+      v && typeof v === 'object' ? flat(v, prefix + k + '.') : [prefix + k]
+    );
+  const base = flat(readLocale('zh-TW').portal.myTeam).sort();
+  // 关键键必须在册（页面/面板实际消费）
+  for (const key of [
+    'nav.myTeam', 'nav.myClubhouse', 'title', 'lead', 'checking', 'switchTeam',
+    'loadTeamsFailed', 'emptyTeams', 'emptyTeamsDesc', 'actions.quickRecord',
+    'tabs.roster', 'tabs.stats', 'detail.title', 'detail.openPortal',
+    'roster.searchPlaceholder', 'roster.invite', 'roster.import', 'roster.removeConfirm',
+    'edit.title', 'edit.currentRequired', 'stats.batting', 'stats.pitching',
+    'stats.hint', 'stats.fieldSettings', 'import.title', 'import.done'
+  ]) {
+    assert.ok(base.includes(key), `zh-TW 缺少关键键 ${key}`);
+  }
+  for (const lang of langs) {
+    const keys = flat(readLocale(lang).portal.myTeam).sort();
+    assert.deepEqual(keys, base, `${lang} portal.myTeam 键与 zh-TW 不同构`);
+  }
+  const en = readLocale('en').portal.myTeam;
+  const enFlat = flat(en);
+  for (const key of enFlat) {
+    const value = key.split('.').reduce((o, k) => o[k], en);
+    assert.ok(!/[\u4e00-\u9fff]/.test(String(value)), `en portal.myTeam.${key} 含汉字`);
+  }
+});

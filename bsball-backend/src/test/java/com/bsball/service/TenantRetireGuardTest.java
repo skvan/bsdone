@@ -33,10 +33,12 @@ import com.bsball.model.entity.SysUser;
 import com.bsball.model.entity.SysUserTenant;
 import com.bsball.repository.LeagueRepository;
 import com.bsball.repository.SysMenuRepository;
+import com.bsball.repository.SysRoleRepository;
 import com.bsball.repository.SysTenantRepository;
 import com.bsball.repository.SysUserRepository;
 import com.bsball.repository.SysUserRoleRepository;
 import com.bsball.repository.SysUserTenantRepository;
+import com.bsball.repository.TeamManagerRepository;
 import com.bsball.repository.TeamRepository;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -86,6 +88,13 @@ class TenantRetireGuardTest {
     private LeagueRepository leagueRepository;
     @Mock
     private TeamRepository teamRepository;
+    // 任务 #36：AuthService.toAuthUser 新增 roleCodes/teamIds/features，补三个依赖（默认空集合即可）
+    @Mock
+    private SysRoleRepository sysRoleRepository;
+    @Mock
+    private TeamManagerRepository teamManagerRepository;
+    @Mock
+    private UserFeatureGrantService userFeatureGrantService;
 
     private TenantAccessGuard tenantAccessGuard;
     private AuthService authService;
@@ -97,7 +106,8 @@ class TenantRetireGuardTest {
         tenantAccessGuard.initTenantAccessCache();
         authService = new AuthService(apiPermissionService, jwtService, tenantProperties,
                 sysUserRepository, sysUserRoleRepository, tenantRoleConfigService, sysMenuRepository,
-                sysUserTenantRepository, sysTenantRepository, tenantAccessGuard);
+                sysUserTenantRepository, sysTenantRepository, tenantAccessGuard,
+                sysRoleRepository, teamManagerRepository, userFeatureGrantService);
         tenantManageService = new SysTenantManageService(apiPermissionService, sysTenantRepository,
                 leagueRepository, teamRepository, tenantAccessGuard, tenantResolutionService,
                 operationLogAsyncService, sysUserRepository, ipLocationCacheService);

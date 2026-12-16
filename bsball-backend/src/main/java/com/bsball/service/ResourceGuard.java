@@ -27,8 +27,10 @@ import com.bsball.model.entity.Game;
 import com.bsball.model.entity.Player;
 import com.bsball.model.entity.PlayerClaim;
 import com.bsball.repository.EventRepository;
+import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.PlayerRepository;
+import java.util.Objects;
 import lombok.Generated;
 import org.springframework.stereotype.Service;
 
@@ -44,6 +46,8 @@ public class ResourceGuard {
     private final PlayerRepository playerRepository;
     private final PlayerTeamService playerTeamService;
     private final ApiPermissionService apiPermissionService;
+    private final EventTeamRepository eventTeamRepository;
+    private final UserFeatureGrantService userFeatureGrantService;
 
     /** 联盟写保护：受限身份需命中自有联盟集合。 */
     public void assertCanManageLeague(Long leagueId) {
@@ -71,7 +75,10 @@ public class ResourceGuard {
         if (ev == null || ev.getLeagueId() == null || !s.canManageLeague(ev.getLeagueId())) throw new BusinessException(403, "无权管理该赛事");
     }
 
-    /** 比赛写保护：比赛 → 赛事 → 所属联盟判定。 */
+    /**
+     * 比赛写保护：比赛 → 赛事 → 所属联盟判定；
+     * 任务 #36 追加 team 维度：主/客队 ∈ 自有球队集合，且该队确为该赛事的参赛球队（防越权改他队）。
+     */
     public void assertCanManageGame(Long gameId) {
         EffectiveScope s = accountScopeService.resolveCurrent();
         if (s.isUnrestrictedInTenant()) return;
@@ -79,7 +86,50 @@ public class ResourceGuard {
         Game g = gameRepository.findById(gameId).orElse(null);
         if (g == null || g.getEventId() == null) throw new BusinessException(403, "无权管理该比赛");
         Event ev = eventRepository.findById(g.getEventId()).orElse(null);
-        if (ev == null || ev.getLeagueId() == null || !s.canManageLeague(ev.getLeagueId())) throw new BusinessException(403, "无权管理该比赛");
+        if (ev == null) throw new BusinessException(403, "无权管理该比赛");
+        if (ev.getLeagueId() != null && s.canManageLeague(ev.getLeagueId())) return;
+        if (canManageGameByTeam(s, g, ev)) return;
+        throw new BusinessException(403, "无权管理该比赛");
+    }
+
+    /**
+     * team 维度分支（任务 #36）：仅当 home/away teamId 命中自有球队集合，
+     * 且 bs_event_team 存在同赛事同球队的未软删参赛登记时才放行。
+     * <p>双重核对缺一不可：光命中 teamIds 不足以证明该队参与该赛事（防跨赛事越权）。</p>
+     */
+    private boolean canManageGameByTeam(EffectiveScope s, Game g, Event ev) {
+        if (eventTeamRepository == null || ev.getId() == null) return false;
+        Long[] sides = new Long[]{g.getHomeTeamId(), g.getAwayTeamId()};
+        for (Long teamId : sides) {
+            if (teamId == null || !s.canManageTeam(teamId)) continue;
+            if (eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(ev.getId(), teamId).isPresent()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 快速纪录通道写保护（任务 #36）：与既有管理权判定为「或」关系。
+     * <p>先走 {@link #assertCanManageGame}（不受限 / 联盟 / 球队维度）；被拒时，
+     * 若当前账号在本租户已被授予 quick_record 功能，且比赛属本租户、已关联赛事，则放行。</p>
+     * <p>功能授权只放宽「资料范围」，不放宽租户隔离与存在性校验。</p>
+     */
+    public void assertCanRecordGame(Long gameId) {
+        try {
+            assertCanManageGame(gameId);
+            return;
+        } catch (BusinessException e) {
+            if (!hasQuickRecordGrantForGame(gameId)) throw e;
+        }
+    }
+
+    private boolean hasQuickRecordGrantForGame(Long gameId) {
+        if (userFeatureGrantService == null || gameId == null) return false;
+        Long uid = CurrentUserHolder.get();
+        Long tid = CurrentUserHolder.getTenantId();
+        if (uid == null || tid == null) return false;
+        if (!userFeatureGrantService.hasFeature(uid, tid, UserFeatureGrantService.FEATURE_QUICK_RECORD)) return false;
+        Game g = gameRepository.findById(gameId).orElse(null);
+        return g != null && g.getDeletedAt() == null && g.getEventId() != null && Objects.equals(g.getTenantId(), tid);
     }
 
     /**
@@ -183,12 +233,15 @@ public class ResourceGuard {
     @Generated
     public ResourceGuard(AccountScopeService accountScopeService, EventRepository eventRepository,
             GameRepository gameRepository, PlayerRepository playerRepository, PlayerTeamService playerTeamService,
-            ApiPermissionService apiPermissionService) {
+            ApiPermissionService apiPermissionService, EventTeamRepository eventTeamRepository,
+            UserFeatureGrantService userFeatureGrantService) {
         this.accountScopeService = accountScopeService;
         this.eventRepository = eventRepository;
         this.gameRepository = gameRepository;
         this.playerRepository = playerRepository;
         this.playerTeamService = playerTeamService;
         this.apiPermissionService = apiPermissionService;
+        this.eventTeamRepository = eventTeamRepository;
+        this.userFeatureGrantService = userFeatureGrantService;
     }
 }

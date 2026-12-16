@@ -107,7 +107,8 @@ class GameSnapshotServiceTest {
     @DisplayName("读取快照：从轻量快照仓储取 JSON，不经过 Game 实体")
     void getLiveSnapshot_readsFromSnapshotRepository() {
         stubVisibleGame();
-        when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(null);
+        // 任务 #36：GameService.get 改以「可见赛事」判定（联盟派生 ∪ 自有球队参赛派生）
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(null);
         String json = "{\"v\":1,\"eventLog\":[]}";
         when(gameSnapshotRepository.findSnapshotJsonById(GAME_ID)).thenReturn(Optional.of(json));
 
@@ -127,7 +128,8 @@ class GameSnapshotServiceTest {
     @DisplayName("读取快照：已有比赛但无快照行时返回 null")
     void getLiveSnapshot_noSnapshot_returnsNull() {
         stubVisibleGame();
-        when(scopeQuerySupport.visibleLeagueIds(any())).thenReturn(null);
+        // 任务 #36：GameService.get 改以「可见赛事」判定（联盟派生 ∪ 自有球队参赛派生）
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(null);
         when(gameSnapshotRepository.findSnapshotJsonById(GAME_ID)).thenReturn(Optional.empty());
 
         assertNull(gameService.getLiveSnapshot(GAME_ID));

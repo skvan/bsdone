@@ -36,6 +36,9 @@ import LiveGameTimer from '../../components/admin/LiveGameTimer.vue';
 import * as issue762TimerUtil from '../../utils/liveGameTimer';
 import { useModalClose as nd } from '../../composables/useModalClose';
 import { usePermission as ad } from '../../composables/usePermission';
+// #40：快速记录入口闸门（saveResult 权限 OR quick_record 功能＋球队绑定，拍板口径见 utils/quickRecordGate.js）
+import { useAuthStore } from '../../stores/auth';
+import { hasQuickRecordGate } from '../../utils/quickRecordGate';
 import { POSITION_LABELS as It } from '../../utils/playerOptions';
 import { parseStoredLiveRecord as Yo } from '../../utils/liveGameStorage';
 // #445 打序重建：解析不到的球员保留槽位（不丢位）＋按该队已完成打席数回溯当前打者指针（纯函数模块）
@@ -4926,6 +4929,8 @@ var sg={
       hasPerm:Ns
     }
     =ad();
+    // #40：顶栏「快速记录」切换按钮闸门（与 Games.js 列表按钮同口径；不再仅看 gameStarted）
+    const qrAuth=useAuthStore(),canQuickRecord=$(()=>hasQuickRecordGate(qrAuth.user,Ns));
     Gc("(max-width: 768px)");
     const{
       width:rl
@@ -7913,6 +7918,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           return !0
         }
         catch(error){
+          // #770 W1②：离线时快照已被队列收编（数据不丢，稍后重放）——视同同步成功：
+          // 不重试（避免同一条再入队一次）、不置失败旗标（离页守卫放行、不弹「未能同步」）。
+          if(error?.isOfflineQueued)return !0;
           // 4xx 里只有 429（限流）和 401（会话重登）值得重试；其余（409 守门、400/403 权限/
           // 校验）重试只会再撞一次、多白花 800ms，还把原因拖成下面那句「未能同步」的误导文案。
           // 直接把服务器原因抬到人前；msg 已由后端按请求语言本地化（#736），不再由前端映射。
@@ -12501,7 +12509,8 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         fieldingPositions&&(payload.fieldingPositions=fieldingPositions),Array.isArray(e?.substitutions)&&e.substitutions.length&&(payload.substitutions=e.substitutions),await ma.saveLive(R.value,payload),e?.fromSubstitutionMode||e?.silent||Fe.success(lgText("liveGame.save.success")),Gl(),await Pf()
       }
       catch(a){
-        if(Fe.error(a?.message??lgText("liveGame.save.failed")),t)throw a
+        // #770 W1②：离线收编（isOfflineQueued）时数据已入队不丢——中性提示而非错误文案（语义不泄漏）；其余错误路径不变
+        if(a?.isOfflineQueued)Fe.warning(lgText("liveGame.save.offlineQueued"));else Fe.error(a?.message??lgText("liveGame.save.failed"));if(t)throw a
       }
       finally{
         he.value=!1
@@ -12825,6 +12834,14 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
       })
     }
+    // #770：顶栏入口 —— 切換到行動版快速記錄頁（离页保护由既有 leave guard 承接）
+    function goQuickRecord(){
+      Pn.push({
+        name:"AdminLiveGameQuickRecord",params:{
+          eventId:String(Re.value),gameId:String(R.value)
+        }
+      })
+    }
     async function Mo(e){
       const t=(e??"").trim();
       try{
@@ -13029,7 +13046,13 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         ,{
           default:L(()=>[Q(lgText("liveGame.top.editLineup"),-1)]),_:1
         }
-        ,8,["disabled","title"])):W("",!0),c(F)&&!c(oe)?(h(),C(me,{key:"entry-tools"},[v(A,{
+        ,8,["disabled","title"])):W("",!0),c(canQuickRecord)&&!finalReviewMode?(h(),Oe(s,{
+          key:"quick-record",size:"small",title:lgText("admin.quickRecord.switchTitle"),onClick:goQuickRecord
+        }
+        ,{
+          default:L(()=>[Q(lgText("admin.quickRecord.switch"),-1)]),_:1
+        }
+        ,8,["title"])):W("",!0),c(F)&&!c(oe)?(h(),C(me,{key:"entry-tools"},[v(A,{
           placement:"bottom-start",width:360,trigger:"click","popper-class":"live-field-settings-popover"
         }
         ,{

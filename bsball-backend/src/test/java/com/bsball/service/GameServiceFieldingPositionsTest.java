@@ -257,7 +257,8 @@ class GameServiceFieldingPositionsTest {
                 .thenReturn(List.of(row));
         when(tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(Boolean.FALSE);
         when(accountScopeService.resolveCurrent()).thenReturn(null);
-        when(scopeQuerySupport.visibleLeagueIds(null)).thenReturn(null);
+        // 任务 #36：get 改以「可见赛事」判定（null = 宽读/不受限，不按赛事收窄）
+        when(scopeQuerySupport.visibleEventIds(null, TENANT_ID)).thenReturn(null);
 
         assertEquals(List.of(row), gameService.listFieldingPositions(Long.valueOf(GAME_ID)));
 

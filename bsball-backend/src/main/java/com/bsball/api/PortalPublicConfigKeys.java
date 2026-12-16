@@ -33,10 +33,8 @@ public final class PortalPublicConfigKeys {
     public static final String ADMIN_TITLE = "adminTitle";
     public static final String ADMIN_LOGO_URL = "adminLogoUrl";
     public static final String PORTAL_DEVTOOLS_GUARD = "portalDevtoolsGuard";
-    public static final String PORTAL_DEVTOOLS_GUARD_OVERLAY = "portalDevtoolsGuardOverlay";
-    public static final String PORTAL_DEVTOOLS_GUARD_DEBUGGER_TRAP = "portalDevtoolsGuardDebuggerTrap";
     public static final String PORTAL_DEVTOOLS_GUARD_COPYRIGHT_NOTICE = "portalDevtoolsGuardCopyrightNotice";
-    public static final List<String> ALL = List.of(new String[]{"siteName", "siteTitle", "logoUrl", "faviconIco", "footerTextPortal", "showFooterPortal", "publicViewCount", "portalHeaderBg", "portalHeaderText", "portalHeaderMode", "portalFooterBg", "portalFooterText", "portalLayoutWidthMode", "portalContentMaxWidth", "portalHomeSectionOrder", "portalHomeSectionHidden", "portalPromoAdImageUrl", "portalPromoTicketImageUrl", "portalPromoAdSlides", "portalPromoTicketSlides", "adminTitle", "adminLogoUrl", "portalDevtoolsGuard", "portalDevtoolsGuardOverlay", "portalDevtoolsGuardDebuggerTrap", "portalDevtoolsGuardCopyrightNotice"});
+    public static final List<String> ALL = List.of(new String[]{"siteName", "siteTitle", "logoUrl", "faviconIco", "footerTextPortal", "showFooterPortal", "publicViewCount", "portalHeaderBg", "portalHeaderText", "portalHeaderMode", "portalFooterBg", "portalFooterText", "portalLayoutWidthMode", "portalContentMaxWidth", "portalHomeSectionOrder", "portalHomeSectionHidden", "portalPromoAdImageUrl", "portalPromoTicketImageUrl", "portalPromoAdSlides", "portalPromoTicketSlides", "adminTitle", "adminLogoUrl", "portalDevtoolsGuard", "portalDevtoolsGuardCopyrightNotice"});
 
     private PortalPublicConfigKeys() {
     }

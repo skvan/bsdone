@@ -43,6 +43,10 @@ extends JpaRepository<Event, Long> {
     @Query(value="select e.id from Event e where e.deletedAt is null and e.tenantId = :tenantId and e.leagueId in :leagueIds")
     public List<Long> findIdsByLeagueIdInAndTenantId(@Param(value="leagueIds") Collection<Long> var1, @Param(value="tenantId") Long var2);
 
+    /** 任务 #36：可见赛事集合分页查询（ScopeQuerySupport.visibleEventIds 消费方；联赛派生 ∪ 自有球队参赛派生）。 */
+    @Query(value="select e from Event e where e.deletedAt is null and e.tenantId = :tenantId and e.id in :eventIds")
+    public Page<Event> findByIdInAndTenantIdAndDeletedAtIsNull(@Param(value="eventIds") Collection<Long> eventIds, @Param(value="tenantId") Long tenantId, Pageable pageable);
+
     /** 超管资产视图（spec §6.10）：平台已归还（platform_owned=true 且已软删）的赛事计数。 */
     public long countByPlatformOwnedTrueAndDeletedAtIsNotNull();
 

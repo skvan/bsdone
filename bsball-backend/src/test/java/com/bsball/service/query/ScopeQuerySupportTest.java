@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import com.bsball.core.ScopeContextHolder;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.repository.EventRepository;
+import com.bsball.repository.EventTeamRepository;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -39,12 +40,16 @@ class ScopeQuerySupportTest {
     @Mock
     private EventRepository eventRepository;
 
+    // 任务 #36：visibleEventIds 追加「由自有球队经 bs_event_team 派生」分支
+    @Mock
+    private EventTeamRepository eventTeamRepository;
+
     private ScopeQuerySupport support;
 
     @BeforeEach
     void setUp() {
         ScopeContextHolder.clear();
-        support = new ScopeQuerySupport(eventRepository);
+        support = new ScopeQuerySupport(eventRepository, eventTeamRepository);
     }
 
     @AfterEach
@@ -167,13 +172,37 @@ class ScopeQuerySupportTest {
     }
 
     @Test
-    @DisplayName("可见赛事：manage + 受限无联盟 → 空集且不查库")
+    @DisplayName("可见赛事：manage + 受限无联盟无球队 → 空集且不查库")
     void visibleEventIds_manageRestricted_noLeague_empty_noQuery() {
         ScopeContextHolder.setManage(true);
 
         assertTrue(support.visibleEventIds(
-                EffectiveScope.restricted(false, Set.of(), Set.of(100L)), TENANT_ID).isEmpty());
+                EffectiveScope.restricted(false, Set.of(), Set.of()), TENANT_ID).isEmpty());
+        verifyNoInteractions(eventRepository, eventTeamRepository);
+    }
+
+    @Test
+    @DisplayName("可见赛事：manage + 仅自有球队 → 由参赛登记派生同租户赛事（任务 #36）")
+    void visibleEventIds_manageRestricted_teamOnly_derivedFromEventTeams() {
+        ScopeContextHolder.setManage(true);
+        when(eventTeamRepository.findEventIdsByTeamIdInAndTenantId(Set.of(100L), TENANT_ID))
+                .thenReturn(List.of(7L, 8L));
+
+        assertEquals(List.of(7L, 8L), support.visibleEventIds(
+                EffectiveScope.restricted(false, Set.of(), Set.of(100L)), TENANT_ID));
         verifyNoInteractions(eventRepository);
+    }
+
+    @Test
+    @DisplayName("可见赛事：manage + 联盟∪球队联集去重（任务 #36）")
+    void visibleEventIds_manageRestricted_unionOfLeagueAndTeam() {
+        ScopeContextHolder.setManage(true);
+        when(eventRepository.findIdsByLeagueIdInAndTenantId(Set.of(10L), TENANT_ID)).thenReturn(List.of(5L, 6L));
+        when(eventTeamRepository.findEventIdsByTeamIdInAndTenantId(Set.of(100L), TENANT_ID))
+                .thenReturn(List.of(6L, 9L));
+
+        assertEquals(List.of(5L, 6L, 9L), support.visibleEventIds(
+                EffectiveScope.restricted(false, Set.of(10L), Set.of(100L)), TENANT_ID));
     }
 
     @Test
@@ -185,5 +214,6 @@ class ScopeQuerySupportTest {
         assertEquals(List.of(5L, 6L),
                 support.visibleEventIds(EffectiveScope.restricted(false, Set.of(10L), Set.of()), TENANT_ID));
         verify(eventRepository).findIdsByLeagueIdInAndTenantId(Set.of(10L), TENANT_ID);
+        verifyNoInteractions(eventTeamRepository);
     }
 }

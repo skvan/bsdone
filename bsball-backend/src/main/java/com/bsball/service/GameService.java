@@ -219,10 +219,11 @@ public class GameService {
             return null;
         }
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
-        List<Long> visibleLeagueIds = this.scopeQuerySupport.visibleLeagueIds(scope);
-        // 批次 3b（前置⑤）：管理上下文 + 受限身份下，leagueId 为 null 亦拒绝（与 list 收窄口径一致）；非管理上下文（宽读）不变。
-        if (visibleLeagueIds != null && (ev.getLeagueId() == null || !visibleLeagueIds.contains(ev.getLeagueId()))) {
-            throw new BusinessException(403, "\u65e0\u6743\u67e5\u770b\u8be5\u6bd4\u8d5b");
+        // 任务 #36：改以「可见赛事」判定（联盟派生 ∪ 自有球队参赛派生），使球队负责人可读自己球队的比赛；
+        // 非管理上下文（宽读）与不受限身份仍回 null，行为不变。
+        List<Long> visibleEventIds = this.scopeQuerySupport.visibleEventIds(scope, tid);
+        if (visibleEventIds != null && !visibleEventIds.contains(g.getEventId())) {
+            throw new BusinessException(403, "无权查看该比赛");
         }
         return g;
     }
@@ -247,7 +248,7 @@ public class GameService {
         if (g == null) {
             return;
         }
-        this.assertGameWritable(g);
+        this.assertGameRecordWritable(g);
         String effective = mergeAndGuardSnapshot(
                 g, json, false, Boolean.TRUE.equals(allowEvidenceShrink));
         if (this.gameSnapshotRepository.updateSnapshotJson(
@@ -266,7 +267,7 @@ public class GameService {
         if (g == null) {
             return;
         }
-        this.assertGameWritable(g);
+        this.assertGameRecordWritable(g);
         if (g.getEventId() != null) {
             this.eventRegistrationService.assertLineupSnapshotInRoster(
                     g.getEventId(), g.getHomeTeamId(), g.getAwayTeamId(), json);
@@ -721,7 +722,7 @@ public class GameService {
         if (game == null) {
             return;
         }
-        this.assertGameWritable(game);
+        this.assertGameRecordWritable(game);
         if (dto.getGame() != null) {
             GameSaveLiveDTO.GameUpdatePart g = dto.getGame();            if (g.getHomeScore() != null) {
                 game.setHomeScore(g.getHomeScore());
@@ -3065,21 +3066,38 @@ public class GameService {
     }
 
     private void assertGameWritable(Game game) {
+        this.assertGameWritable(game, false);
+    }
+
+    /**
+     * 任务 #36：快速纪录通道（save-live / live-snapshot / lineup-snapshot）专用写保护。
+     * <p>租户与状态校验与 {@link #assertGameWritable(Game)} 完全一致；仅资料范围守卫改为
+     * 「既有管理权 ∨ quick_record 功能授权」。</p>
+     */
+    private void assertGameRecordWritable(Game game) {
+        this.assertGameWritable(game, true);
+    }
+
+    private void assertGameWritable(Game game, boolean recordChannel) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         if (!Objects.equals(game.getTenantId(), tid)) {
-            throw new BusinessException(403, "\u65e0\u6743\u64cd\u4f5c\u8be5\u6bd4\u8d5b");
+            throw new BusinessException(403, "无权操作该比赛");
         }
         if (game.getDeletedAt() != null) {
-            throw new BusinessException(400, "\u6bd4\u8d5b\u5df2\u5220\u9664");
+            throw new BusinessException(400, "比赛已删除");
         }
         if (game.getEventId() == null) {
-            throw new BusinessException(400, "\u6bd4\u8d5b\u672a\u5173\u8054\u8d5b\u4e8b");
+            throw new BusinessException(400, "比赛未关联赛事");
         }
         Event ev = this.eventRepository.findById(game.getEventId()).orElse(null);
         if (ev == null || ev.getDeletedAt() != null || !Objects.equals(ev.getTenantId(), tid)) {
-            throw new BusinessException(403, "\u65e0\u6743\u64cd\u4f5c\u8be5\u6bd4\u8d5b");
+            throw new BusinessException(403, "无权操作该比赛");
         }
-        this.resourceGuard.assertCanManageGame(game.getId());
+        if (recordChannel) {
+            this.resourceGuard.assertCanRecordGame(game.getId());
+        } else {
+            this.resourceGuard.assertCanManageGame(game.getId());
+        }
     }
 
     private Pageable buildPageable(Integer page, Integer pageSize, String sortProp, String sortOrder) {

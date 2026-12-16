@@ -1,4 +1,5 @@
-// PortalLayout —— 行为保真移植自编译产物 PortalLayout-CBb61pt6（recon-gen-portal2.mjs 生成，勿手改）
+// PortalLayout —— 行为保真移植自编译产物 PortalLayout-CBb61pt6（recon-gen-portal2.mjs 生成）
+// 任务 #38（2026-12-11）：入口恢复——主导航与已登入下拉加「我的主场」与「MY TEAM」（后者仅有资格时显示）
 // 别名与编译产物局部名一致（经 recon-probe2.mjs 运行时探针核实；安全美化器保证正则/字符串不被断行）
 import { nextTick as le, withModifiers as vt, createElementBlock as x, defineComponent as Le, createTextVNode as h, computed as F, toDisplayString as d, createElementVNode as u, unref as t, normalizeClass as C, createBlock as N, ref as p, createVNode as o, withDirectives as yt, openBlock as m, withCtx as n, Fragment as Be, resolveComponent as Ye, watch as oe, renderList as Ke, onUnmounted as ot, onMounted as rt, onBeforeUnmount as Rt, reactive as Bt, createCommentVNode as H, resolveDynamicComponent as Dt, KeepAlive as Ht, normalizeStyle as gt } from 'vue';
 import { ElDropdown as tt, ElDropdownMenu as at, ElDrawer as ht, ElIcon as lt, ElInput as Tt, ElPopover as wt, ElFormItem as Ft, ElAvatar as Pt, ElTabs as Ct, ElBacktop as At, ElOption as Et, ElDropdownItem as nt, ElEmpty as Lt, ElButton as Vt, ElTabPane as xt, ElBadge as It, ElSelect as Nt, ElTag as $t, ElTooltip as it, ElForm as zt, ElMessage as ke } from 'element-plus';
@@ -18,6 +19,7 @@ import { useRoute as st } from 'vue-router';
 import { exportSfc as Ve } from '../../utils/exportSfc';
 import { useAnnouncementNotifications as ta } from '../../composables/useAnnouncementNotifications';
 import { useTenantRouter as aa } from '../../composables/useTenantRouter';
+import { useMyTeamAccess } from '../../composables/useMyTeamAccess';
 import la from './PortalDragCaptcha.js';
 import { DEFAULT_AVATAR_SVG_PATH as Ze } from '../../utils/placeholderAssets';
 import { getDefaultYearQuery as et } from '../../utils/portalYearQuery';
@@ -742,6 +744,7 @@ var oa={
       portalPath:l,adminPath:S,tenantCode:P
     }
     =aa(),A=F(()=>(v.path.replace(/\/+$/,"")||"/")===(l("").replace(/\/+$/,"")||"/")),$=F(()=>v.name==="PortalArticleList"||v.name==="PortalArticleDetail"),B=F(()=>["PortalTeamDetail","PortalPlayerDetail","PortalStadiumDetail"].includes(String(v.name))),w=Jt(),b=p(!1),ne=p(null),ee=p(null);
+    const{eligible:mtEligible,refresh:mtRefresh}=useMyTeamAccess();
     function X(){
       const e=getComputedStyle(document.documentElement).getPropertyValue("--header-height").trim(),a=Number.parseFloat(e);
       return Number.isFinite(a)&&a>0?a:60
@@ -897,6 +900,13 @@ var oa={
       immediate:!0
     }
     );
+    oe(Fe,e=>{
+      e&&mtRefresh()
+    }
+    ,{
+      immediate:!0
+    }
+    );
     function ge(){
       b.value&&fe.value&&(b.value=!1),xe(),k.value==="reveal"&&W.value?(I=NaN,j()):G(),ce()
     }
@@ -1001,7 +1011,19 @@ var oa={
       ,{
         default:n(()=>[h(d(t(c)("nav.news")),1)]),_:1
       }
-      ,8,["to","class"])],2),u("div",Ra,[o(ua),o(g,{
+      ,8,["to","class"]),Fe.value?(m(),N(r,{
+        key:0,to:t(l)("me"),"active-class":"nav-active",onClick:R=>b.value=!1
+      }
+      ,{
+        default:n(()=>[h(d(t(c)("portal.myTeam.nav.myClubhouse")),1)]),_:1
+      }
+      ,8,["to"])):H("",!0),Fe.value&&mtEligible.value?(m(),N(r,{
+        key:1,to:t(l)("my-team"),"active-class":"nav-active",onClick:R=>b.value=!1
+      }
+      ,{
+        default:n(()=>[h(d(t(c)("portal.myTeam.nav.myTeam")),1)]),_:1
+      }
+      ,8,["to"])):H("",!0)],2),u("div",Ra,[o(ua),o(g,{
         trigger:"click",class:"portal-theme-switch","popper-class":"portal-theme-dropdown-popper",onCommand:He
       }
       ,{
@@ -1077,6 +1099,27 @@ var oa={
           }
           ,{
             default:n(()=>[o(r,{
+              to:t(l)("me"),class:"portal-dropdown-nav-link"
+            }
+            ,{
+              default:n(()=>[h(d(t(c)("portal.myTeam.nav.myClubhouse")),1)]),_:1
+            }
+            ,8,["to"])]),_:1
+          }
+          ,8,["divided"]),mtEligible.value?(m(),N(V,{
+            key:0
+          }
+          ,{
+            default:n(()=>[o(r,{
+              to:t(l)("my-team"),class:"portal-dropdown-nav-link"
+            }
+            ,{
+              default:n(()=>[h(d(t(c)("portal.myTeam.nav.myTeam")),1)]),_:1
+            }
+            ,8,["to"])]),_:1
+          }
+          )):H("",!0),o(V,null,{
+            default:n(()=>[o(r,{
               to:{
                 name:"PortalAccountProfile",params:{
                   tenantCode:t(P)
@@ -1090,7 +1133,7 @@ var oa={
             }
             ,8,["to"])]),_:1
           }
-          ,8,["divided"]),o(V,{
+          ),o(V,{
             divided:"",onClick:Re
           }
           ,{

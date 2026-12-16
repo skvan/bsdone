@@ -47,14 +47,13 @@ onMounted(() => {
 const logoUrl = computed(() => (config.config && config.config.logoUrl ? config.resolveAssetUrl(config.config.logoUrl) : ''));
 const footerText = computed(() => (config.config && config.config.showFooterPortal !== false ? config.footerTextPortal : '') || '');
 
-// 门户目标按命名路由解析（href 自动携带部署 base：dev=/、线上=/bs-ball/）；
-// 不可硬编码 '/租户码/'：剥离 base 后即根路由 '/'，会被 redirect /welcome 拦截（原地打转）或落到旧版
-// #751 P2：入口改落「分区地图页」（选完大区后停留本页，由各入口卡带 region 进入列表/统计页）
-const portalHref = router.resolve({ name: 'PortalRegionSelect', params: { tenantCode: DEFAULT_TENANT_CODE } }).href;
+// 门户目标按命名路由解析；不可硬编码 '/租户码/'：剥离 base 后即根路由 '/'，会被 redirect /welcome 拦截（原地打转）
+// 任务 #38（2026-12-11）：「进入门户」改落门户入口页 PortalEntry（三态分流）；
+// goPortal 改用 router.push 软导航，停用 location.href 硬跳（避免整页重载与双轨前缀陷阱）
 
 // 系统介绍页 = 新版系统介绍页（H27 起为本版 SPA 页面）
 function goIntro() { location.href = router.resolve({ name: 'PortalIntro' }).href; }
-function goPortal() { location.href = portalHref; }
+function goPortal() { router.push({ name: 'PortalEntry', params: { tenantCode: DEFAULT_TENANT_CODE } }); }
 </script>
 
 <style scoped>
