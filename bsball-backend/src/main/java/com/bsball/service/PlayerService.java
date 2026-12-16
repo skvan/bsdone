@@ -115,7 +115,7 @@ public class PlayerService {
     private static final Set<String> SELF_EDITABLE = Set.of(
             "height", "weight", "throwHand", "batHand", "avatar", "bgImage", "bgImages", "bgFocusConfig",
             "nickname", "nameEn", "birthDate", "birthPlace", "education", "intro", "contactPhone", "contactEmail",
-            "draft", "debut", "name", "profilePositions", "contactPhonePublic", "contactEmailPublic");
+            "draft", "debut", "name", "gender", "profilePositions", "contactPhonePublic", "contactEmailPublic");
 
     public List<PlayerOptionDto> listForSelect() {
         if (this.tenantQueryPolicyService.isGlobalQueryMode()) {
@@ -714,7 +714,7 @@ public class PlayerService {
         draft.setStatus("active");
         // 对齐 admin create() 做法：裁剪客户端可注入字段——
         // 置空 id 以防注入走 update 语义；显式置空 ROSTER 语义字段（自助建档未入队，
-        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。
+        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。自助/认领建档收 gender，normalize 钳制兜底。
         draft.setId(null);
         draft.setTeamId(null);
         draft.setNumber(null);
@@ -959,6 +959,13 @@ public class PlayerService {
             case "draft" -> PlayerService.applyScalarText(value, p::setDraft);
             case "debut" -> PlayerService.applyScalarText(value, p::setDebut);
             case "name" -> PlayerService.applyScalarText(value, p::setName);
+            case "gender" -> {
+                // 非标量跳过保持原值（同 applyScalarText 的 isNonScalar 防线语义），不写 null；
+                // null 透传允许清空；越界值由 normalize 链统一钳 0。
+                if (!PlayerService.isNonScalar(value)) {
+                    p.setGender(PlayerService.asGender(value));
+                }
+            }
             case "profilePositions" -> p.setProfilePositions(PlayerService.asPositionsStorage(value));
             case "bgImages" -> p.setBgImages(PlayerService.asTextList(value));
             case "bgFocusConfig" -> p.setBgFocusConfig(PlayerService.asTextObjectMap(value));
@@ -992,6 +999,26 @@ public class PlayerService {
             return null;
         }
         return n.intValue() == 0 ? 0 : 1;
+    }
+
+    /**
+     * 性别值适配（SELF 通道，对齐 AccountProfileService 口径）：Number→intValue；
+     * 字符串 trim 后 parseInt；解析失败归 0（未知）；null 透传（允许清空为未填）。
+     * 非标量由调用方提前跳过；越界值由 normalize 链统一钳 0，此处不重复钳制。
+     */
+    private static Integer asGender(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            if (value instanceof Number number) {
+                return number.intValue();
+            }
+            return Integer.parseInt(String.valueOf(value).trim());
+        }
+        catch (NumberFormatException e) {
+            return 0;
+        }
     }
     
     /**
@@ -1123,6 +1150,22 @@ public class PlayerService {
         }
         if (p.getIntro() != null && p.getIntro().isBlank()) {
             p.setIntro(null);
+        }
+        // gender 钳制（对齐 AccountProfileService 口径）：null 保持不动（DB 可空，运行态视同未知），越界一律归 0
+        PlayerService.normalizeGender(p);
+    }
+
+    /**
+     * 性别钳制（对齐 AccountProfileService 口径）：null 保持不动（DB 可空，运行态视同未知），
+     * 越界一律归 0。create / update / createSelfProfile / updateSelfProfile 经
+     * {@link #normalizeBlankStringsToNull} 调用；batchImport 新增分支显式调用补导入路径缺口。
+     */
+    private static void normalizeGender(Player p) {
+        if (p == null) {
+            return;
+        }
+        if (p.getGender() != null && (p.getGender() < 0 || p.getGender() > 2)) {
+            p.setGender(0);
         }
     }
 
@@ -1400,6 +1443,8 @@ public class PlayerService {
                     // 联系方式对外展示开关由本人维护，导入覆盖不得把隐藏开关重置为默认公开
                     p.setContactPhonePublic(existing.getContactPhonePublic());
                     p.setContactEmailPublic(existing.getContactEmailPublic());
+                    // 批量导入不改性别，防止 overwrite merge 冲掉已填值
+                    p.setGender(existing.getGender());
                     Player savedOverwrite = (Player)this.playerRepository.save(p);
                     this.playerTeamService.syncLegacyEntry(savedOverwrite);
                     ++updated;
@@ -1408,6 +1453,8 @@ public class PlayerService {
                 ++skipped;
                 continue;
             }
+            // 导入路径补 gender 钳制缺口：新增行越界值（如 99）入库前归 0（overwrite/skip 不改性别）。
+            PlayerService.normalizeGender(p);
             Player savedNew = (Player)this.playerRepository.save(p);
             this.playerTeamService.syncLegacyEntry(savedNew);
             // 命中源②：本次导入文件内同键行——建后回填，供后续同键行去重。

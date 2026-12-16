@@ -445,7 +445,7 @@ var $n={
       
     }
     const l=oa({
-      name:"",shortName:"",nickname:"",teamId:void 0,number:void 0,positions:[],profilePositions:[],teamEntries:[],throwHand:"",batHand:"",birthDate:"",birthPlace:"",height:"",weight:"",avatar:"",bgImages:[],bgFocusBundle:{
+      name:"",shortName:"",nickname:"",teamId:void 0,number:void 0,positions:[],profilePositions:[],teamEntries:[],throwHand:"",batHand:"",gender:0,birthDate:"",birthPlace:"",height:"",weight:"",avatar:"",bgImages:[],bgFocusBundle:{
         devices:{
           
         }
@@ -486,7 +486,7 @@ var $n={
     function hSelfFormPayload(){
       return{
         name:l.name,nickname:l.nickname||void 0,height:l.height,weight:l.weight,
-        throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,birthDate:l.birthDate,birthPlace:l.birthPlace||void 0,
+        throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,gender:l.gender??0,birthDate:l.birthDate,birthPlace:l.birthPlace||void 0,
         draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,
         contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,contactPhonePublic:l.contactPhonePublic??1,contactEmailPublic:l.contactEmailPublic??1,intro:l.intro,
         avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:hBgFocusConfig(),
@@ -537,7 +537,7 @@ var $n={
     function We(a){
       ba(),l.name=a?.name??"",l.shortName=a?.shortName??"",l.nickname=a?.nickname??"",l.teamId=a?.teamId??(r.teamId?r.teamId:null),l.number=a?.number!=null?String(a.number):void 0;
       const e=a;
-      l.positions=e?.positions?.length?[...e.positions]:e?.position?[e.position]:[],l.profilePositions=a?.profilePositions?.length?[...a.profilePositions]:[],l.throwHand=a?.throwHand??a?.hand??"",l.batHand=a?.batHand??a?.hand??"",l.birthDate=a?.birthDate??"",l.birthPlace=a?.birthPlace??"",l.height=a?.height??"",l.weight=a?.weight??"",l.avatar=a?.avatar??"",l.bgImages=An(a).slice(0,ee);
+      l.positions=e?.positions?.length?[...e.positions]:e?.position?[e.position]:[],l.profilePositions=a?.profilePositions?.length?[...a.profilePositions]:[],l.throwHand=a?.throwHand??a?.hand??"",l.batHand=a?.batHand??a?.hand??"",l.gender=a?.gender??0,l.birthDate=a?.birthDate??"",l.birthPlace=a?.birthPlace??"",l.height=a?.height??"",l.weight=a?.weight??"",l.avatar=a?.avatar??"",l.bgImages=An(a).slice(0,ee);
       const u=Ln(a?.bgFocusConfig);
       l.bgFocusBundle.devices=u.devices,l.bgFocusBundle.perImage=u.perImage,l.contactPhone=a?.contactPhone??"",l.contactEmail=a?.contactEmail??"",l.contactPhonePublic=a?.contactPhonePublic??1,l.contactEmailPublic=a?.contactEmailPublic??1,l.draft=a?.draft??"",l.debut=a?.debut??"",l.education=a?.education??a?.college??"",l.status=a?.status??"active",l.intro=a?.intro??"";
       const eu=Array.isArray(a?.teamEntries)?a.teamEntries:[];
@@ -1016,7 +1016,7 @@ var $n={
       
     }
     function hl(){
-      ba(),l.name="",l.shortName="",l.nickname="",l.number=void 0,l.throwHand="",l.batHand="",l.birthDate="",l.birthPlace="",l.height="",l.weight="",l.avatar="",l.bgImages=[],l.bgFocusBundle.devices={
+      ba(),l.name="",l.shortName="",l.nickname="",l.number=void 0,l.throwHand="",l.batHand="",l.gender=0,l.birthDate="",l.birthPlace="",l.height="",l.weight="",l.avatar="",l.bgImages=[],l.bgFocusBundle.devices={
         
       }
       ,l.bgFocusBundle.perImage={
@@ -1047,7 +1047,7 @@ var $n={
       );
       const hCur=tg.find(z=>z.current)?.teamId??tg[0]?.teamId??null;
       return delete u.bgFocusBundle,delete u.profilePositions,delete u.contactPhonePublic,delete u.contactEmailPublic,{
-        ...u,teamId:l.teamId==null?(ce.value?null:hCur):l.teamId,positions:l.positions,shortName:l.shortName||void 0,nickname:l.nickname||void 0,throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,birthPlace:l.birthPlace||void 0,avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:e,contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,teamEntries:tg
+        ...u,teamId:l.teamId==null?(ce.value?null:hCur):l.teamId,positions:l.positions,shortName:l.shortName||void 0,nickname:l.nickname||void 0,throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,gender:l.gender??0,birthPlace:l.birthPlace||void 0,avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:e,contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,teamEntries:tg
       }
       
     }
@@ -1154,7 +1154,7 @@ var $n={
           const e=ga(a.teamId);
           return e??null
         }
-        )(),positions:Array.isArray(a.positions)?a.positions.filter(e=>qe.includes(e)):a.position&&qe.includes(a.position)?[a.position]:void 0,avatar:a.avatar,birthDate:a.birthDate,birthPlace:a.birthPlace,height:a.height,weight:a.weight,throwHand:a.throwHand,batHand:a.batHand,draft:a.draft,debut:a.debut,education:a.education??a.college,status:a.status??"active",contactPhone:a.contactPhone,contactEmail:a.contactEmail,intro:a.intro
+        )(),positions:Array.isArray(a.positions)?a.positions.filter(e=>qe.includes(e)):a.position&&qe.includes(a.position)?[a.position]:void 0,avatar:a.avatar,birthDate:a.birthDate,birthPlace:a.birthPlace,height:a.height,weight:a.weight,throwHand:a.throwHand,batHand:a.batHand,gender:a.gender,draft:a.draft,debut:a.debut,education:a.education??a.college,status:a.status??"active",contactPhone:a.contactPhone,contactEmail:a.contactEmail,intro:a.intro
       }
       
     }
@@ -2123,6 +2123,42 @@ var $n={
             }
             ,{
               default:n(()=>[t(c,{
+                label:"性别"
+              }
+              ,{
+                default:n(()=>[t(C,{
+                  modelValue:l.gender,"onUpdate:modelValue":o=>l.gender=o,style:{
+                    width:"100%"
+                  }
+                  
+                }
+                ,{
+                  default:n(()=>[t(d,{
+                    label:"未知",value:0
+                  }
+                  ),t(d,{
+                    label:"男",value:1
+                  }
+                  ),t(d,{
+                    label:"女",value:2
+                  }
+                  )]),_:1
+                }
+                ,8,["modelValue"])]),_:1
+              }
+              )]),_:1
+            }
+            )]),_:1
+          }
+          ),t(me,{
+            gutter:16
+          }
+          ,{
+            default:n(()=>[t(U,{
+              xs:24,md:8
+            }
+            ,{
+              default:n(()=>[t(c,{
                 label:"选秀"
               }
               ,{
@@ -2458,7 +2494,10 @@ var $n={
         ,[e[85]||(e[85]=s("，其中 ",-1)),f("strong",null,V(pe.value.length)+" 名",1),e[86]||(e[86]=s(" 与现有数据重复，可逐条选择跳过或覆盖",-1))],64)):H("",!0)]),f("div",Co,[e[90]||(e[90]=f("span",{
           class:"import-team-batch-hint"
         }
-        ,[s("从旧系统导出时 "),f("code",null,"teamId"),s(" 可能在新系统中无效，可先选球队再批量写入预览。")],-1)),f("div",Do,[t(C,{
+        ,[s("从旧系统导出时 "),f("code",null,"teamId"),s(" 可能在新系统中无效，可先选球队再批量写入预览。")],-1)),f("span",{
+          class:"import-team-batch-hint"
+        }
+        ,[s("性别仅新增球员生效，覆盖模式保留原值。")]),f("div",Do,[t(C,{
           modelValue:Ae.value,"onUpdate:modelValue":e[41]||(e[41]=o=>Ae.value=o),placeholder:"选择目标球队",clearable:"",filterable:"",class:"import-team-batch-select"
         }
         ,{

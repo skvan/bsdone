@@ -608,6 +608,7 @@
         "colName": "선수",
         "colNumber": "등번호",
         "colPositions": "수비 위치",
+        "colGender": "성별",
         "colStatus": "상태",
         "colActions": "작업",
         "detail": "상세",

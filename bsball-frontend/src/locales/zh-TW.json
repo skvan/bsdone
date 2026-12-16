@@ -635,6 +635,7 @@
         "colName": "球員",
         "colNumber": "背號",
         "colPositions": "守備位置",
+        "colGender": "性別",
         "colStatus": "狀態",
         "colActions": "操作",
         "detail": "明細",

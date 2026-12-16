@@ -86,7 +86,7 @@ API-->>Client : "Result<Map>"
   - 姓名 name、简称 shortName、英文名 nameEn、昵称 nickname
   - 出生日期 birthDate、出生地 birthPlace
   - 身高 height、体重 weight
-  - 性别 gender：当前实体未直接定义 gender 字段；如需支持可在后续扩展
+  - 性别 gender：Integer，非必填；口径 0=未知/未填（默认）、1=男、2=女，NULL 运行态视同未知；实体默认 0，写入路径经钳制将越界值归 0（Issue #532，迁移 `V20261216120000__player_gender.sql` 增加 `bs_player.gender` 列）；个人主页（Clubhouse）仅 1/2 下发 gender 键
 - 职业信息
   - 号码 number：镜像字段，取“主注册”经历（“当前”段按 sort,id 排序取第一段）的背号
   - 守备位置 positions：镜像字段，取“主注册”经历的守位；JSON 字符串存储，通过 getter/setter 转换为 List<String> 供外部使用
@@ -133,6 +133,7 @@ class Player {
 +String weight
 +String throwHand
 +String batHand
++Integer gender
 +String draft
 +String debut
 +String education
@@ -274,7 +275,7 @@ PTSVC --> PTREP["PlayerTeamRepository"]
 - 历史变更未记录：确认是否在更新路径中触发了 afterPlayerUpdate；检查 PersonnelHistoryRecorder 是否启用
 
 ## 结论
-Player 实体提供了完整的球员信息管理模型，涵盖身份、职业、扩展与生命周期字段，并通过 API 与服务层实现了安全的 CRUD、统计查询与批量导入。结合历史变更记录与多维统计数据，可满足运营与数据分析需求。建议在后续版本中按需补充性别、联赛等字段，并完善导出能力以满足更多业务场景。
+Player 实体提供了完整的球员信息管理模型，涵盖身份、职业、扩展与生命周期字段，并通过 API 与服务层实现了安全的 CRUD、统计查询与批量导入。结合历史变更记录与多维统计数据，可满足运营与数据分析需求。建议在后续版本中按需补充联赛等字段，并完善导出能力以满足更多业务场景。
 
 [本节为总结性内容，不直接分析具体文件]
 

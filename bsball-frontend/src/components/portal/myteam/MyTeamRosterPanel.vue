@@ -58,6 +58,9 @@
           <el-table-column :label="t('portal.myTeam.roster.colPositions')" min-width="140">
             <template #default="{ row }">{{ entryPositions(row).join(' / ') || '-' }}</template>
           </el-table-column>
+          <el-table-column :label="t('portal.myTeam.roster.colGender')" width="80" align="center">
+            <template #default="{ row }">{{ row.gender === 1 ? t('accountProfile.genderMale') : row.gender === 2 ? t('accountProfile.genderFemale') : '-' }}</template>
+          </el-table-column>
           <el-table-column :label="t('portal.myTeam.roster.colStatus')" width="100" align="center">
             <template #default="{ row }">
               <el-tag :type="row.status === 'active' ? 'success' : 'info'" effect="light" size="small">
