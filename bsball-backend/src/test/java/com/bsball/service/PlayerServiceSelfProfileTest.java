@@ -329,7 +329,7 @@ class PlayerServiceSelfProfileTest {
     }
 
     @Test
-    @DisplayName("白名单一致性：SELF_EDITABLE 全部 20 键均有 switch 分支（逐键生效）")
+    @DisplayName("白名单一致性：SELF_EDITABLE 全部 22 键均有 switch 分支（逐键生效）")
     void updateSelfProfile_whitelistCoversEverySwitchBranch() throws Exception {
         Map<String, Object> samples = new LinkedHashMap<>();
         samples.put("height", "180");
@@ -348,6 +348,8 @@ class PlayerServiceSelfProfileTest {
         samples.put("intro", "简介文本");
         samples.put("contactPhone", "13800000000");
         samples.put("contactEmail", "a@b.com");
+        samples.put("contactPhonePublic", 0);
+        samples.put("contactEmailPublic", 0);
         samples.put("draft", "draft-1");
         samples.put("debut", "debut-1");
         samples.put("name", "李四");
@@ -357,7 +359,7 @@ class PlayerServiceSelfProfileTest {
         whitelistField.setAccessible(true);
         @SuppressWarnings("unchecked")
         Set<String> whitelist = (Set<String>) whitelistField.get(null);
-        assertEquals(20, whitelist.size(), "SELF_EDITABLE 白名单应为 20 个键");
+        assertEquals(22, whitelist.size(), "SELF_EDITABLE 白名单应为 22 个键");
         assertEquals(whitelist, samples.keySet(), "样本键应与 SELF_EDITABLE 完全一致");
 
         final Player[] holder = new Player[1];
@@ -423,6 +425,8 @@ class PlayerServiceSelfProfileTest {
             case "intro" -> "简介文本".equals(p.getIntro());
             case "contactPhone" -> "13800000000".equals(p.getContactPhone());
             case "contactEmail" -> "a@b.com".equals(p.getContactEmail());
+            case "contactPhonePublic" -> Integer.valueOf(0).equals(p.getContactPhonePublic());
+            case "contactEmailPublic" -> Integer.valueOf(0).equals(p.getContactEmailPublic());
             case "draft" -> "draft-1".equals(p.getDraft());
             case "debut" -> "debut-1".equals(p.getDebut());
             case "name" -> "李四".equals(p.getName());

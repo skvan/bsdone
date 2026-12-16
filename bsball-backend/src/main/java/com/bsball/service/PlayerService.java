@@ -113,7 +113,7 @@ public class PlayerService {
     private static final Set<String> SELF_EDITABLE = Set.of(
             "height", "weight", "throwHand", "batHand", "avatar", "bgImage", "bgImages", "bgFocusConfig",
             "nickname", "nameEn", "birthDate", "birthPlace", "education", "intro", "contactPhone", "contactEmail",
-            "draft", "debut", "name", "profilePositions");
+            "draft", "debut", "name", "profilePositions", "contactPhonePublic", "contactEmailPublic");
 
     public List<PlayerOptionDto> listForSelect() {
         if (this.tenantQueryPolicyService.isGlobalQueryMode()) {
@@ -429,6 +429,70 @@ public class PlayerService {
         return p;
     }
 
+    /**
+     * Issue #463：公开出口（guest 可达的 GET /player/{id}、GET /player/list）联系方式脱敏。
+     *
+     * <p><b>仅供公开读出口调用</b>（PlayerApi 的 list/get），本人通道（/account/player-profile）
+     * 与统计出口不走此方法。豁免口径（不脱敏）：认领人本人（uid == player.userId）、
+     * 所属球队管理者（{@link EffectiveScope#canManageTeam}，纯读豁免，不套 ResourceGuard 的
+     * 「已认领不可写」限制）、租户内不受限者（超管/租管，超管另经
+     * {@link ResourceGuard#isCurrentUserSuperAdmin} 提前豁免）。
+     *
+     * <p>隐私开关 flag 为 {@code null} 或非 0 一律视为公开（隐藏面只收窄不扩大：既有数据
+     * 缺列时行为与改动前完全一致）。脱敏仅置空内存对象字段，不落库。
+     *
+     * <p>性能：用 {@link PlayerTeamService#currentTeamIdsByPlayerIds} 批量取当前球队映射，
+     * 无逐球员 N+1（分页页容量小）。
+     */
+    public void maskContactForPublicView(List<Player> players) {
+        if (players == null || players.isEmpty()) {
+            return;
+        }
+        Long uid = CurrentUserHolder.get();
+        if (uid != null && this.resourceGuard.isCurrentUserSuperAdmin()) {
+            return;
+        }
+        EffectiveScope scope = null;
+        if (uid != null) {
+            scope = this.accountScopeService.resolveCurrent();
+            if (scope.isUnrestrictedInTenant()) {
+                return;
+            }
+        }
+        Map<Long, Set<Long>> currentTeams = this.playerTeamService.currentTeamIdsByPlayerIds(
+                players.stream().map(Player::getId).filter(Objects::nonNull).toList());
+        for (Player p : players) {
+            if (p == null || p.getId() == null) {
+                continue;
+            }
+            // 认领人本人豁免
+            if (uid != null && uid.equals(p.getUserId())) {
+                continue;
+            }
+            // 所属球队管理者豁免（纯读，不套「已认领不可写」限制）
+            Set<Long> teamIds = currentTeams.get(p.getId());
+            if (scope != null && teamIds != null) {
+                boolean managedByViewer = false;
+                for (Long teamId : teamIds) {
+                    if (scope.canManageTeam(teamId)) {
+                        managedByViewer = true;
+                        break;
+                    }
+                }
+                if (managedByViewer) {
+                    continue;
+                }
+            }
+            // flag 为 null 或非 0 一律视为公开（隐藏面只收窄不扩大）
+            if (Integer.valueOf(0).equals(p.getContactPhonePublic())) {
+                p.setContactPhone(null);
+            }
+            if (Integer.valueOf(0).equals(p.getContactEmailPublic())) {
+                p.setContactEmail(null);
+            }
+        }
+    }
+
     public Map<String, Object> getStats(Long id, String gameMode) {
         if (id == null) {
             return this.statsService.emptyPlayerStats();
@@ -534,6 +598,10 @@ public class PlayerService {
         entity.setCurrentJoinRecordId(existing.getCurrentJoinRecordId());
         // 个人展示守位由本人 SELF 通道维护，管理台整体保存时须继承原值
         entity.setProfilePositions(existing.getProfilePositions());
+        // 联系方式展示开关由本人 SELF 通道维护（Issue #463），管理台整体保存时须继承原值：
+        // 防止编辑表单未提交这两列时全量回传把公开标志清库。
+        entity.setContactPhonePublic(existing.getContactPhonePublic());
+        entity.setContactEmailPublic(existing.getContactEmailPublic());
         if (entity.getName() != null) {
             String n = entity.getName().trim();
             entity.setName(n.isEmpty() ? null : n);
@@ -835,6 +903,18 @@ public class PlayerService {
             case "intro" -> PlayerService.applyScalarText(value, p::setIntro);
             case "contactPhone" -> PlayerService.applyScalarText(value, p::setContactPhone);
             case "contactEmail" -> PlayerService.applyScalarText(value, p::setContactEmail);
+            case "contactPhonePublic" -> {
+                Integer flag = PlayerService.normalizePublicFlag(value);
+                if (flag != null) {
+                    p.setContactPhonePublic(flag);
+                }
+            }
+            case "contactEmailPublic" -> {
+                Integer flag = PlayerService.normalizePublicFlag(value);
+                if (flag != null) {
+                    p.setContactEmailPublic(flag);
+                }
+            }
             case "draft" -> PlayerService.applyScalarText(value, p::setDraft);
             case "debut" -> PlayerService.applyScalarText(value, p::setDebut);
             case "name" -> PlayerService.applyScalarText(value, p::setName);
@@ -860,6 +940,17 @@ public class PlayerService {
     /** 非标量判定：Map / 集合 / 数组等结构值，不可写入标量字段。 */
     private static boolean isNonScalar(Object v) {
         return v instanceof Map || v instanceof Collection || v != null && v.getClass().isArray();
+    }
+
+    /**
+     * 展示开关归一（Issue #463，仿 gender 钳制惯例）：{@code null} → 跳过（保留库值）；
+     * 数值 → 非 0 归 1、0 归 0；非数值类型跳过（隐藏面只收窄不扩大，非法值不改变现状）。
+     */
+    private static Integer normalizePublicFlag(Object value) {
+        if (!(value instanceof Number n)) {
+            return null;
+        }
+        return n.intValue() == 0 ? 0 : 1;
     }
     
     /**

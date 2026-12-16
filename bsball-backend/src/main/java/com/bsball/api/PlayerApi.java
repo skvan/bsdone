@@ -71,6 +71,8 @@ public class PlayerApi {
             idList = Arrays.stream(ids.split(",")).map(String::trim).filter(s -> !s.isEmpty()).map(Long::parseLong).toList();
         }
         PageResult data = this.playerService.list(page, pageSize, sortProp, sortOrder, teamId, idList, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, region, provinceAdcode);
+        // Issue #463：公开出口联系方式脱敏（本人/所属球队管理者/租管/超管豁免）
+        this.playerService.maskContactForPublicView(data.getList());
         return Result.ok(data);
     }
 
@@ -88,6 +90,8 @@ public class PlayerApi {
     @GetMapping(value={"/{id}"})
     public Result<Player> get(@PathVariable Long id) {
         Player data = this.playerService.get(id);
+        // Issue #463：公开出口联系方式脱敏（单元素列表复用同一豁免口径）
+        this.playerService.maskContactForPublicView(data == null ? List.of() : List.of(data));
         return Result.ok(data);
     }
 
