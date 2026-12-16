@@ -141,19 +141,82 @@ class ClubhouseEvaluationServiceTest {
         Map<String, Object> batting = card(cards(evaluation), "batting");
 
         assertEquals(true, batting.get("available"));
-        assertEquals(75, batting.get("score"));
-        assertEquals("B+", batting.get("grade"));
+        assertEquals(90, batting.get("score"));
+        assertEquals("A+", batting.get("grade"));
         assertEquals(0.5, batting.get("reliability"));
         assertEquals("参考值", batting.get("confidenceLabel"));
         assertEquals(2, batting.get("sampleSize"));
         assertEquals(25, batting.get("ownSample"));
         assertEquals("PA", batting.get("sampleUnit"));
         Map<String, Object> overall = overall(evaluation);
-        assertEquals(75, overall.get("score"));
+        assertEquals(90, overall.get("score"));
         assertEquals(0.5, overall.get("reliability"));
         assertEquals("参考值", overall.get("confidenceLabel"));
         assertEquals("POSITION_PLAYER", overall.get("role"));
         assertEquals(Map.of("batting", 1.0), overall.get("weights"));
+    }
+
+    @Test
+    @DisplayName("百分位为 0 的最差分项落在 60 分（D），评分不跌破 60")
+    void worstPercentileScoresSixty() {
+        Map<String, Object> self = battingRow(10L, "CF", 50, 40, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0);
+        List<Map<String, Object>> pool = List.of(self,
+                battingRow(11L, "CF", 25, 25, 2, 0, 0, 0, 0, 0, 0, 1, 1, 0));
+        stubBattingPool(pool);
+
+        Map<String, Object> evaluation = service.buildCareer(
+                10L, "BASEBALL", careerStats(self, Map.of(), Map.of()), "CF");
+        Map<String, Object> batting = card(cards(evaluation), "batting");
+
+        assertEquals(1.0, batting.get("reliability"));
+        assertEquals(60, batting.get("score"));
+        assertEquals("D", batting.get("grade"));
+        Map<String, Object> overall = overall(evaluation);
+        assertEquals(60, overall.get("score"));
+        assertEquals("D", overall.get("grade"));
+    }
+
+    @Test
+    @DisplayName("混合分项总体评分：最差打击 60 与最佳守备 100 按 55/45 合成 78 分（B）")
+    void overallCombinesWorstAndBestDomainScores() {
+        Map<String, Object> batting = battingRow(10L, "CF", 50, 40, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0);
+        Map<String, Object> fielding = fieldingRow(10L, "CF", 10, 40.0, 20, 18, 2, 4);
+        stubBattingPool(List.of(batting,
+                battingRow(11L, "CF", 25, 25, 2, 0, 0, 0, 0, 0, 0, 1, 1, 0)));
+        stubFieldingPool(List.of(fielding,
+                fieldingRow(11L, "CF", 10, 30.0, 10, 8, 5, 0)));
+
+        Map<String, Object> evaluation = service.buildCareer(
+                10L, "BASEBALL", careerStats(batting, Map.of(), fielding), "CF");
+
+        assertEquals(60, card(cards(evaluation), "batting").get("score"));
+        assertEquals(100, card(cards(evaluation), "fielding").get("score"));
+        Map<String, Object> overall = overall(evaluation);
+        assertEquals(78, overall.get("score"));
+        assertEquals("B", overall.get("grade"));
+    }
+
+    @Test
+    @DisplayName("60–100 分制等级边界：每 5 分一档，S 为 95–100")
+    void gradeBoundariesUseSixtyToHundredScale() {
+        assertEquals("D", ClubhouseEvaluationService.grade(60));
+        assertEquals("D", ClubhouseEvaluationService.grade(64));
+        assertEquals("C", ClubhouseEvaluationService.grade(65));
+        assertEquals("C", ClubhouseEvaluationService.grade(69));
+        assertEquals("C+", ClubhouseEvaluationService.grade(70));
+        assertEquals("C+", ClubhouseEvaluationService.grade(74));
+        assertEquals("B", ClubhouseEvaluationService.grade(75));
+        assertEquals("B", ClubhouseEvaluationService.grade(79));
+        assertEquals("B+", ClubhouseEvaluationService.grade(80));
+        assertEquals("B+", ClubhouseEvaluationService.grade(84));
+        assertEquals("A", ClubhouseEvaluationService.grade(85));
+        assertEquals("A", ClubhouseEvaluationService.grade(89));
+        assertEquals("A+", ClubhouseEvaluationService.grade(90));
+        assertEquals("A+", ClubhouseEvaluationService.grade(94));
+        assertEquals("S", ClubhouseEvaluationService.grade(95));
+        assertEquals("S", ClubhouseEvaluationService.grade(100));
     }
 
     @Test
@@ -424,8 +487,9 @@ class ClubhouseEvaluationServiceTest {
         assertEquals(75, axes(batting).get(2).get("percentile"));
         assertEquals(25, axes(batting).get(4).get("percentile"));
         assertEquals(100, axes(batting).get(5).get("percentile"));
-        assertEquals(69, batting.get("score"));
-        assertEquals(69, overall(evaluation).get("score"));
+        assertEquals(88, batting.get("score"));
+        assertEquals("A", batting.get("grade"));
+        assertEquals(88, overall(evaluation).get("score"));
     }
 
     @Test
@@ -445,7 +509,7 @@ class ClubhouseEvaluationServiceTest {
 
         assertEquals("POSITION_PLAYER", overall.get("role"));
         assertEquals(Map.of("batting", 0.55, "fielding", 0.45), overall.get("weights"));
-        assertEquals(64, overall.get("score"));
+        assertEquals(86, overall.get("score"));
         assertEquals(0.73, overall.get("reliability"));
     }
 
