@@ -1154,7 +1154,7 @@ var $n={
           const e=ga(a.teamId);
           return e??null
         }
-        )(),positions:Array.isArray(a.positions)?a.positions.filter(e=>qe.includes(e)):a.position&&qe.includes(a.position)?[a.position]:void 0,avatar:a.avatar,birthDate:a.birthDate,birthPlace:a.birthPlace,height:a.height,weight:a.weight,throwHand:a.throwHand,batHand:a.batHand,draft:a.draft,debut:a.debut,education:a.education??a.college,status:a.status??"active",contactPhone:a.contactPhone,contactEmail:a.contactEmail,intro:a.intro
+        )(),positions:Array.isArray(a.positions)?a.positions.filter(e=>qe.includes(e)):a.position&&qe.includes(a.position)?[a.position]:void 0,avatar:a.avatar,birthDate:a.birthDate,birthPlace:a.birthPlace,height:a.height,weight:a.weight,throwHand:a.throwHand,batHand:a.batHand,gender:a.gender,draft:a.draft,debut:a.debut,education:a.education??a.college,status:a.status??"active",contactPhone:a.contactPhone,contactEmail:a.contactEmail,intro:a.intro
       }
       
     }
@@ -2482,7 +2482,10 @@ var $n={
         ,[e[85]||(e[85]=s("，其中 ",-1)),f("strong",null,V(pe.value.length)+" 名",1),e[86]||(e[86]=s(" 与现有数据重复，可逐条选择跳过或覆盖",-1))],64)):H("",!0)]),f("div",Co,[e[90]||(e[90]=f("span",{
           class:"import-team-batch-hint"
         }
-        ,[s("从旧系统导出时 "),f("code",null,"teamId"),s(" 可能在新系统中无效，可先选球队再批量写入预览。")],-1)),f("div",Do,[t(C,{
+        ,[s("从旧系统导出时 "),f("code",null,"teamId"),s(" 可能在新系统中无效，可先选球队再批量写入预览。")],-1)),f("span",{
+          class:"import-team-batch-hint"
+        }
+        ,[s("性别仅新增球员生效，覆盖模式保留原值。")]),f("div",Do,[t(C,{
           modelValue:Ae.value,"onUpdate:modelValue":e[41]||(e[41]=o=>Ae.value=o),placeholder:"选择目标球队",clearable:"",filterable:"",class:"import-team-batch-select"
         }
         ,{

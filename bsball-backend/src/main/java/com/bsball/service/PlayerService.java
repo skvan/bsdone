@@ -1020,6 +1020,18 @@ public class PlayerService {
             p.setIntro(null);
         }
         // gender 钳制（对齐 AccountProfileService 口径）：null 保持不动（DB 可空，运行态视同未知），越界一律归 0
+        PlayerService.normalizeGender(p);
+    }
+
+    /**
+     * 性别钳制（对齐 AccountProfileService 口径）：null 保持不动（DB 可空，运行态视同未知），
+     * 越界一律归 0。create / update / createSelfProfile / updateSelfProfile 经
+     * {@link #normalizeBlankStringsToNull} 调用；batchImport 新增分支显式调用补导入路径缺口。
+     */
+    private static void normalizeGender(Player p) {
+        if (p == null) {
+            return;
+        }
         if (p.getGender() != null && (p.getGender() < 0 || p.getGender() > 2)) {
             p.setGender(0);
         }
@@ -1306,6 +1318,8 @@ public class PlayerService {
                 ++skipped;
                 continue;
             }
+            // 导入路径补 gender 钳制缺口：新增行越界值（如 99）入库前归 0（overwrite/skip 不改性别）。
+            PlayerService.normalizeGender(p);
             Player savedNew = (Player)this.playerRepository.save(p);
             this.playerTeamService.syncLegacyEntry(savedNew);
             // 命中源②：本次导入文件内同键行——建后回填，供后续同键行去重。

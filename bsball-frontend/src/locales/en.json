@@ -635,6 +635,7 @@
         "colName": "Player",
         "colNumber": "No.",
         "colPositions": "Positions",
+        "colGender": "Gender",
         "colStatus": "Status",
         "colActions": "Actions",
         "detail": "Detail",

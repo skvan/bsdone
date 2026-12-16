@@ -298,6 +298,42 @@ class PlayerServiceGenderNormalizeTest {
         verify(playerRepository).save(row);
     }
 
+    @Test
+    @DisplayName("批量导入新增：gender=2 合法值透传落库")
+    void batchImport_create_genderValidKept() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        Player row = new Player();
+        row.setName("李四");
+        row.setBirthDate("2001-02-02");
+        row.setGender(2);
+        when(playerRepository.findByDeletedAtIsNullAndTenantId(TENANT)).thenReturn(List.of());
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Map<String, Object> result = service.batchImport(List.of(row), "overwrite");
+
+        assertEquals(Integer.valueOf(1), result.get("created"));
+        assertEquals(Integer.valueOf(2), row.getGender());
+        verify(playerRepository).save(row);
+    }
+
+    @Test
+    @DisplayName("批量导入新增：gender=99 越界 → 钳 0（导入路径钳制锚点）")
+    void batchImport_create_genderAboveRange_clampedToZero() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        Player row = new Player();
+        row.setName("王五");
+        row.setBirthDate("2002-03-03");
+        row.setGender(99);
+        when(playerRepository.findByDeletedAtIsNullAndTenantId(TENANT)).thenReturn(List.of());
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Map<String, Object> result = service.batchImport(List.of(row), "overwrite");
+
+        assertEquals(Integer.valueOf(1), result.get("created"));
+        assertEquals(Integer.valueOf(0), row.getGender());
+        verify(playerRepository).save(row);
+    }
+
     /** create 路径通用桩：租户解析 + 经历计划（空计划）+ 落库透传。 */
     private void stubCreatePipeline(Player entity) {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);

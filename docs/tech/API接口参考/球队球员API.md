@@ -131,7 +131,7 @@ class Team {
   - PUT /player/update/{id}：更新（请求体可携带 teamEntries）
   - DELETE /player/delete/{id}：删除
   - POST /player/delete-batch：批量删除
-  - POST /player/import：批量导入（支持重复策略）
+  - POST /player/import：批量导入（支持重复策略；items 支持 gender（0/1/2），仅新增球员生效，overwrite 保留既有性别）
 - 关键行为
   - 列表与选项均受租户与数据范围限制；支持自由球员（无“当前”经历）与指定球队（存在该队“当前”经历）两种视图
   - 数据范围判定：受限用户按“当前经历是否落在授权球队”判定可见性（列表与详情一致；ID集合查询沿用旧可见性以兼容历史比赛详情补全）
