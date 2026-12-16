@@ -1162,8 +1162,9 @@ public class ClubhouseService {
         out.put("weight", player.getWeight());
         out.put("throwHand", player.getThrowHand());
         out.put("batHand", player.getBatHand());
-        // 性别公开口径：未知（null/0）不下发，仅 1/2 展示（Issue #532）
-        if (player.getGender() != null && player.getGender() != 0) out.put("gender", player.getGender());
+        // 性别公开口径：未知（null/0）及越界值不下发，仅 1=男 / 2=女 展示（Issue #532）
+        Integer gender = player.getGender();
+        if (Integer.valueOf(1).equals(gender) || Integer.valueOf(2).equals(gender)) out.put("gender", gender);
         out.put("birthPlace", player.getBirthPlace());
         out.put("intro", player.getIntro());
         out.put("teamEntries", teamEntries);

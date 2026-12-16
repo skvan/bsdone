@@ -1,6 +1,7 @@
 package com.bsball.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,6 +35,7 @@ import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.ClubhouseService.Scope;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -92,6 +94,28 @@ class ClubhouseServiceTest {
     @AfterEach
     void tearDown() {
         CurrentUserHolder.clear();
+    }
+
+    @Test
+    @DisplayName("公开档案性别门控：仅 gender=1/2 下发 gender 键，null/0/越界不下发（Issue #532）")
+    @SuppressWarnings("unchecked")
+    void playerViewGenderGate() throws Exception {
+        Method m = ClubhouseService.class.getDeclaredMethod("playerView", Player.class, List.class);
+        m.setAccessible(true);
+        for (Integer value : new Integer[]{null, 0, 3, -1}) {
+            Player p = new Player();
+            p.setId(10L);
+            p.setGender(value);
+            Map<String, Object> out = (Map<String, Object>) m.invoke(service, p, List.of());
+            assertFalse(out.containsKey("gender"), "gender=" + value + " 不应下发 gender 键");
+        }
+        for (Integer value : new Integer[]{1, 2}) {
+            Player p = new Player();
+            p.setId(10L);
+            p.setGender(value);
+            Map<String, Object> out = (Map<String, Object>) m.invoke(service, p, List.of());
+            assertEquals(value, out.get("gender"), "gender=" + value + " 应下发");
+        }
     }
 
     @Test
