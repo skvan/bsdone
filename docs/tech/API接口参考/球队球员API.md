@@ -138,10 +138,12 @@ class Team {
   - 受限角色不提供「自由球员」视图：`teamId=0` 查询一律空页——无归属球员（含已离队且未加入新队者）不属于任何授权球队；找自由球员请走「邀请球员」候选搜索
   - 统计与钻取通过服务聚合计算并按模式过滤；统计按 playerId 聚合，不受多队注册影响
   - 导入与旧页面更新会按旧字段确保/更新一条“当前球队”经历
+  - 联系方式脱敏（Issue #463）：GET /player/list 与 GET /player/{id} 出口按联系方式隐私开关脱敏——认领者将 `contactPhonePublic`/`contactEmailPublic` 关为 0 时，响应不含对应联系字段；认领人本人、所属球队管理者、租户管理员、平台管理员不受影响；开关为 null 或非 0 一律视为公开（隐藏面只收窄不扩大）
 - 数据模型要点
   - 关联用户ID、租户ID；包含姓名、昵称、号码镜像、位置镜像、个人展示守位、头像、背景配置、出生信息、身高体重、投打手、选秀/首秀、学历、当前加入记录ID、状态、联系方式、简介、排序等
   - 多队注册：teamId/number/positions 为“主注册”镜像字段；完整球队经历见 bs_player_team（下表）
   - profilePositions（个人展示守位）：本人经 SELF 通道维护，仅用于个人资料/个人主场展示，不参与比赛统计与排行；管理台 PUT /player/update/{id} 忽略该字段并由服务端继承原值
+  - contactPhonePublic/contactEmailPublic（联系方式对外展示开关，Issue #463）：integer 0/1，1=公开（默认）、0=隐藏，落库 bs_player.contact_phone_public/contact_email_public（smallint default 1）；本人经 SELF 通道 PUT /account/player-profile 维护（integer 0/1，可选，缺省保留原值）；管理台 PUT /player/update/{id} 忽略该字段并由服务端继承原值，防止编辑表单未提交两列时全量回传清库
 
 ```mermaid
 classDiagram
@@ -173,6 +175,8 @@ class Player {
 +String status
 +String contactPhone
 +String contactEmail
++Integer contactPhonePublic
++Integer contactEmailPublic
 +String intro
 +Integer sort
 }
@@ -372,6 +376,8 @@ bigint current_join_record_id
 string status
 string contact_phone
 string contact_email
+smallint contact_phone_public
+smallint contact_email_public
 string intro
 integer sort
 }

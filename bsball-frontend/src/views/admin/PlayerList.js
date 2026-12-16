@@ -5,7 +5,7 @@
 // 2026-09-30 H37：位置列显示口径调整——列内仅英文简称（如 "LF, P"），鼠标悬浮显示全称（ElTooltip）；超列宽保持省略号。
 // 2026-10-15 #310 延伸：筛选区「自由球员」选项仅特权身份（superAdmin/tenantAdmin）渲染——复用既有 hPrivileged（受限角色无自由球员视图，与后端 PlayerService.list 守卫同口径）。
 // 本页已脱离编译产物逐字对照（设计变更页），后续以本文件为准维护；重跑生成器须保留本改造。
-import { ElAlert as HAlert, ElRadioGroup as Pl, ElDropdown as Ul, ElImage as Tl, ElDialog as Hl, ElCol as $l, ElDropdownMenu as zl, ElDivider as jl, ElRadioButton as ql, ElDatePicker as Kl, ElIcon as Wl, ElRow as Xl, ElTableColumn as Gl, ElInput as Ql, ElSkeleton as Jl, ElFormItem as Zl, ElMessage as p, ElUpload as en, ElTable as an, ElAvatar as tn, ElOption as nn, ElDropdownItem as on, ElEmpty as un, ElButton as rn, ElCard as sn, ElSelect as dn, ElCollapseTransition as mn, ElMessageBox as vn, ElTag as fn, vLoading as gn, ElTooltip as pn, ElForm as yn } from 'element-plus';
+import { ElAlert as HAlert, ElRadioGroup as Pl, ElDropdown as Ul, ElImage as Tl, ElDialog as Hl, ElCol as $l, ElDropdownMenu as zl, ElDivider as jl, ElRadioButton as ql, ElDatePicker as Kl, ElIcon as Wl, ElRow as Xl, ElTableColumn as Gl, ElInput as Ql, ElSkeleton as Jl, ElSwitch as Ew, ElFormItem as Zl, ElMessage as p, ElUpload as en, ElTable as an, ElAvatar as tn, ElOption as nn, ElDropdownItem as on, ElEmpty as un, ElButton as rn, ElCard as sn, ElSelect as dn, ElCollapseTransition as mn, ElMessageBox as vn, ElTag as fn, vLoading as gn, ElTooltip as pn, ElForm as yn } from 'element-plus';
 import { nextTick as Oe, withModifiers as Pe, createElementBlock as b, normalizeStyle as vt, defineComponent as Nl, createTextVNode as s, computed as N, toDisplayString as V, createElementVNode as f, unref as g, normalizeClass as na, vShow as Ol, mergeProps as Yl, createBlock as R, ref as v, createVNode as t, withDirectives as ft, openBlock as m, withCtx as n, onUnmounted as ln, Fragment as q, withKeys as Ra, watch as Ue, onMounted as kt, renderList as ie, reactive as oa, createCommentVNode as H } from 'vue';
 import { ArrowDown as Ll, ArrowUp as Al, MoreFilled as cn } from '@element-plus/icons-vue';
 import { useRouter as _n, useRoute as hn } from 'vue-router';
@@ -454,7 +454,7 @@ var $n={
         }
         
       }
-      ,contactPhone:"",contactEmail:"",draft:"",debut:"",education:"",status:"active",intro:""
+      ,contactPhone:"",contactEmail:"",contactPhonePublic:1,contactEmailPublic:1,draft:"",debut:"",education:"",status:"active",intro:""
     }
     ),ye=N(()=>(l.bgImages[0]??"").trim());
     function positionCodesOf(a){
@@ -488,7 +488,7 @@ var $n={
         name:l.name,nickname:l.nickname||void 0,height:l.height,weight:l.weight,
         throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,birthDate:l.birthDate,birthPlace:l.birthPlace||void 0,
         draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,
-        contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,intro:l.intro,
+        contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,contactPhonePublic:l.contactPhonePublic??1,contactEmailPublic:l.contactEmailPublic??1,intro:l.intro,
         avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:hBgFocusConfig(),
         profilePositions:l.profilePositions
       }
@@ -539,7 +539,7 @@ var $n={
       const e=a;
       l.positions=e?.positions?.length?[...e.positions]:e?.position?[e.position]:[],l.profilePositions=a?.profilePositions?.length?[...a.profilePositions]:[],l.throwHand=a?.throwHand??a?.hand??"",l.batHand=a?.batHand??a?.hand??"",l.birthDate=a?.birthDate??"",l.birthPlace=a?.birthPlace??"",l.height=a?.height??"",l.weight=a?.weight??"",l.avatar=a?.avatar??"",l.bgImages=An(a).slice(0,ee);
       const u=Ln(a?.bgFocusConfig);
-      l.bgFocusBundle.devices=u.devices,l.bgFocusBundle.perImage=u.perImage,l.contactPhone=a?.contactPhone??"",l.contactEmail=a?.contactEmail??"",l.draft=a?.draft??"",l.debut=a?.debut??"",l.education=a?.education??a?.college??"",l.status=a?.status??"active",l.intro=a?.intro??"";
+      l.bgFocusBundle.devices=u.devices,l.bgFocusBundle.perImage=u.perImage,l.contactPhone=a?.contactPhone??"",l.contactEmail=a?.contactEmail??"",l.contactPhonePublic=a?.contactPhonePublic??1,l.contactEmailPublic=a?.contactEmailPublic??1,l.draft=a?.draft??"",l.debut=a?.debut??"",l.education=a?.education??a?.college??"",l.status=a?.status??"active",l.intro=a?.intro??"";
       const eu=Array.isArray(a?.teamEntries)?a.teamEntries:[];
       l.teamEntries=eu.length?eu.map(te=>({
         id:te.id??null,teamId:te.teamId??null,number:te.number!=null?String(te.number):"",positions:Array.isArray(te.positions)?[...te.positions]:[],current:!!te.current
@@ -1022,7 +1022,7 @@ var $n={
       ,l.bgFocusBundle.perImage={
         
       }
-      ,l.contactPhone="",l.contactEmail="",l.draft="",l.debut="",l.education="",l.status="active",l.intro="",l.profilePositions=[];
+      ,l.contactPhone="",l.contactEmail="",l.contactPhonePublic=1,l.contactEmailPublic=1,l.draft="",l.debut="",l.education="",l.status="active",l.intro="",l.profilePositions=[];
       const eu=l.teamEntries?.[0]?.teamId??null;
       l.teamEntries=[{
         teamId:eu,number:"",positions:[],current:!0
@@ -1046,7 +1046,7 @@ var $n={
       }
       );
       const hCur=tg.find(z=>z.current)?.teamId??tg[0]?.teamId??null;
-      return delete u.bgFocusBundle,delete u.profilePositions,{
+      return delete u.bgFocusBundle,delete u.profilePositions,delete u.contactPhonePublic,delete u.contactEmailPublic,{
         ...u,teamId:l.teamId==null?(ce.value?null:hCur):l.teamId,positions:l.positions,shortName:l.shortName||void 0,nickname:l.nickname||void 0,throwHand:l.throwHand||void 0,batHand:l.batHand||void 0,birthPlace:l.birthPlace||void 0,avatar:l.avatar||void 0,bgImages:l.bgImages.length?[...l.bgImages]:void 0,bgFocusConfig:e,contactPhone:l.contactPhone||void 0,contactEmail:l.contactEmail||void 0,draft:l.draft||void 0,debut:l.debut||void 0,education:l.education||void 0,teamEntries:tg
       }
       
@@ -2180,7 +2180,13 @@ var $n={
                 default:n(()=>[t(_,{
                   modelValue:l.contactPhone,"onUpdate:modelValue":e[29]||(e[29]=o=>l.contactPhone=o),placeholder:"联系电话"
                 }
-                ,null,8,["modelValue"])]),_:1
+                ,null,8,["modelValue"]),g(hSelfMode)?t(Ew,{
+                  modelValue:l.contactPhonePublic,"onUpdate:modelValue":e[100]||(e[100]=o=>l.contactPhonePublic=o),"active-value":1,"inactive-value":0,"aria-label":"对外展示联系电话",class:"player-contact-switch"
+                }
+                ,null,8,["modelValue"]):H("",!0),g(hSelfMode)?f("div",{
+                  class:"player-contact-switch-hint"
+                }
+                ,"关闭后，联系电话将不对外展示"):H("",!0)]),_:1
               }
               )]),_:1
             }
@@ -2195,7 +2201,13 @@ var $n={
                 default:n(()=>[t(_,{
                   modelValue:l.contactEmail,"onUpdate:modelValue":e[30]||(e[30]=o=>l.contactEmail=o),placeholder:"联系邮箱"
                 }
-                ,null,8,["modelValue"])]),_:1
+                ,null,8,["modelValue"]),g(hSelfMode)?t(Ew,{
+                  modelValue:l.contactEmailPublic,"onUpdate:modelValue":e[101]||(e[101]=o=>l.contactEmailPublic=o),"active-value":1,"inactive-value":0,"aria-label":"对外展示联系邮箱",class:"player-contact-switch"
+                }
+                ,null,8,["modelValue"]):H("",!0),g(hSelfMode)?f("div",{
+                  class:"player-contact-switch-hint"
+                }
+                ,"关闭后，联系邮箱将不对外展示"):H("",!0)]),_:1
               }
               )]),_:1
             }

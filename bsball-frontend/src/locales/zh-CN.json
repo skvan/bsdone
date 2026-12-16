@@ -1621,6 +1621,10 @@
   },
   "player": {
     "profile": "球员资料",
+    "phonePublicLabel": "对外展示联系电话",
+    "emailPublicLabel": "对外展示联系邮箱",
+    "phonePublicHint": "关闭后，联系电话将不对外展示",
+    "emailPublicHint": "关闭后，联系邮箱将不对外展示",
     "intro": "简介",
     "team": "所属球队",
     "verified": {
