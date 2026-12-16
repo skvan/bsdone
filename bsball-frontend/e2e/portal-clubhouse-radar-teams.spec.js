@@ -42,7 +42,7 @@ function card(domain) {
     title: titles[domain],
     subtitle: AXES[domain].join(' · '),
     available: true,
-    score: 78,
+    score: 82,
     grade: 'B+',
     sampleSize: 120,
     ownSample: domain === 'batting' ? 88 : 42.3,
@@ -70,7 +70,7 @@ function evaluation(role) {
     minSample: { batting: 10, pitching: 3, fielding: 6 },
     cards,
     overall: {
-      score: 78,
+      score: 82,
       grade: 'B+',
       reliability: 1.0,
       confidenceLabel: '样本充足',

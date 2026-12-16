@@ -134,6 +134,18 @@ class ClubhouseRatingSupportTest {
     }
 
     @Test
+    @DisplayName("展示分把 0–100 百分位制评分线性换算到 60–100 并截断越界值")
+    void displayScoreMapsPercentileScaleToSixtyToHundred() {
+        assertEquals(60.0, ClubhouseRatingSupport.displayScore(0), 0.0001);
+        assertEquals(70.0, ClubhouseRatingSupport.displayScore(25), 0.0001);
+        assertEquals(80.0, ClubhouseRatingSupport.displayScore(50), 0.0001);
+        assertEquals(90.0, ClubhouseRatingSupport.displayScore(75), 0.0001);
+        assertEquals(100.0, ClubhouseRatingSupport.displayScore(100), 0.0001);
+        assertEquals(60.0, ClubhouseRatingSupport.displayScore(-10), 0.0001);
+        assertEquals(100.0, ClubhouseRatingSupport.displayScore(120), 0.0001);
+    }
+
+    @Test
     @DisplayName("守位分组")
     void groupsPositions() {
         assertEquals("C", ClubhouseRatingSupport.positionGroup("C"));

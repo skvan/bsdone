@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>对比池为当前租户、同一运动类型、与顶部筛选一致的球员与赛事范围；无筛选时为全租户生涯，
  * 每个分项取排行榜前 500 名（上限 500 人），不跨租户、不混棒球/垒球。分项按百分位加权，
- * 再按角色权重合并，并按样本量向 50 分收缩；
+ * 并按样本量向 50 分收缩后线性换算为 60–100 展示分，再按角色权重合并；
  * 指标原始值与样本量仍返回给前端，避免只看雷达形状、不看数据。</p>
  */
 @Service
@@ -374,7 +374,7 @@ public class ClubhouseEvaluationService {
             double ownSample, String note, Map<String, Object> metaExtra) {
         double rawScore = weightedPercentile(qualityAxes);
         double adjusted = ClubhouseRatingSupport.shrink(rawScore, reliability);
-        int score = (int) Math.max(0, Math.min(100, Math.round(adjusted)));
+        int score = (int) Math.round(ClubhouseRatingSupport.displayScore(adjusted));
 
         LinkedHashMap<String, Object> card = baseCard(meta);
         card.put("available", true);
@@ -726,26 +726,29 @@ public class ClubhouseEvaluationService {
         return positionGroups(position).contains(group);
     }
 
-    private static String grade(int score) {
-        if (score >= 90) {
+    /**
+     * 60–100 分制等级：每 5 分一档，S 为 95–100，D 为 60–64。
+     */
+    static String grade(int score) {
+        if (score >= 95) {
             return "S";
         }
-        if (score >= 85) {
+        if (score >= 90) {
             return "A+";
         }
-        if (score >= 80) {
+        if (score >= 85) {
             return "A";
         }
-        if (score >= 75) {
+        if (score >= 80) {
             return "B+";
         }
-        if (score >= 70) {
+        if (score >= 75) {
             return "B";
         }
-        if (score >= 60) {
+        if (score >= 70) {
             return "C+";
         }
-        if (score >= 50) {
+        if (score >= 65) {
             return "C";
         }
         return "D";
