@@ -13,9 +13,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 公开个人主页接口：免登录只读，按球员 ID 取数。
- * <p>球员未认领、跨租户、主人未开启分享时统一返回 404；响应按主人启用模块裁剪数据。
- * 分享链接可携带分享时的范围参数，公开页锁定该范围。</p>
+ * 公开个人主页接口：免登录只读，按球员 ID 取数，全面开放（含未认领球员）。
+ * <p>仅球员不存在/已删除或跨租户时返回 404；非本人只返回球星卡、个人信息与数据统计模块所需数据，
+ * 不下发主人配置与其他模块。链接可携带范围参数，公开页按该范围锁定展示。</p>
  */
 @RestController
 @RequestMapping(value = {"/player/{playerId}/clubhouse"})

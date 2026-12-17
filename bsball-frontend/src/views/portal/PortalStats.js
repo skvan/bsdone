@@ -1318,7 +1318,7 @@ var En={
         key:0,ref_key:"pitchingTableRef",ref:lt,onHScroll:Fe,rows:Le.value,"row-key":i(J),"highlight-row-key":ne.value,"is-mobile":y.value,"team-column-width":cl.value,"empty-text":i(o)("stats.noData"),"default-sort":{
           prop:ye.value,order:Se.value
         }
-        ,"index-offset":(C.value-1)*_.value,"metric-cols":i(_a),"metric-key-prefix":"p-","is-stats-rate-col":i(Et),"format-stats-rate":i(Ct),"format-position-display":jt,"player-avatar":Xt,"player-link":a=>i(D)(`players/${a}`),"team-link":a=>i(D)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,"term-domain":"pitching","term-subject":"pitcher","highlight-metric-key":oe.value,"onUpdate:highlightMetricKey":Ll,onSortChange:wl,onRowClick:Sl
+        ,"index-offset":(C.value-1)*_.value,"metric-cols":i(_a),"metric-key-prefix":"p-","is-stats-rate-col":i(Et),"format-stats-rate":i(Ct),"format-position-display":jt,"player-avatar":Xt,"player-link":a=>i(D)(`players/${a}/clubhouse`),"team-link":a=>i(D)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,"term-domain":"pitching","term-subject":"pitcher","highlight-metric-key":oe.value,"onUpdate:highlightMetricKey":Ll,onSortChange:wl,onRowClick:Sl
       }
       ,null,8,["rows","row-key","highlight-row-key","is-mobile","team-column-width","empty-text","default-sort","index-offset","metric-cols","is-stats-rate-col","format-stats-rate","player-link","team-link","highlight-metric-key"])):(d(),A("div",Wn,[s(Tt,{
         "table-ref":Ut.value,"compact-hint":y.value,onHScroll:Fe
@@ -1387,7 +1387,7 @@ var En={
         key:0,ref_key:"battingTableRef",ref:at,onHScroll:Fe,rows:Re.value,"row-key":i(J),"highlight-row-key":le.value,"is-mobile":y.value,"team-column-width":dl.value,"empty-text":i(o)("stats.noData"),"default-sort":{
           prop:fe.value,order:me.value
         }
-        ,"index-offset":(L.value-1)*_.value,"metric-cols":i(ya),"metric-key-prefix":"b-","is-stats-rate-col":i(Et),"format-stats-rate":i(Ct),"format-position-display":jt,"player-avatar":Xt,"player-link":a=>i(D)(`players/${a}`),"team-link":a=>i(D)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,"term-domain":"batting","term-subject":"batter","highlight-metric-key":se.value,"onUpdate:highlightMetricKey":Rl,onSortChange:bl,onRowClick:yl
+        ,"index-offset":(L.value-1)*_.value,"metric-cols":i(ya),"metric-key-prefix":"b-","is-stats-rate-col":i(Et),"format-stats-rate":i(Ct),"format-position-display":jt,"player-avatar":Xt,"player-link":a=>i(D)(`players/${a}/clubhouse`),"team-link":a=>i(D)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,"term-domain":"batting","term-subject":"batter","highlight-metric-key":se.value,"onUpdate:highlightMetricKey":Rl,onSortChange:bl,onRowClick:yl
       }
       ,null,8,["rows","row-key","highlight-row-key","is-mobile","team-column-width","empty-text","default-sort","index-offset","metric-cols","is-stats-rate-col","format-stats-rate","player-link","team-link","highlight-metric-key"])):(d(),A("div",ti,[s(Tt,{
         "table-ref":Nt.value,"compact-hint":y.value,onHScroll:Fe
@@ -1456,7 +1456,7 @@ var En={
         key:0,ref_key:"fieldingTableRef",ref:nt,onHScroll:Fe,rows:Ce.value,"row-key":i(J),"highlight-row-key":ie.value,"is-mobile":y.value,"team-column-width":vl.value,"empty-text":i(o)("stats.noData"),"default-sort":{
           prop:_e.value,order:be.value
         }
-        ,"index-offset":(E.value-1)*_.value,"metric-cols":i(Sa),"metric-key-prefix":"f-","is-stats-rate-col":i(Et),"format-stats-rate":i(Ct),"format-position-display":jt,"player-avatar":Xt,"player-link":a=>i(D)(`players/${a}`),"team-link":a=>i(D)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,"term-domain":"fielding","term-subject":"fielder","highlight-metric-key":re.value,"onUpdate:highlightMetricKey":Cl,onSortChange:kl,onRowClick:_l
+        ,"index-offset":(E.value-1)*_.value,"metric-cols":i(Sa),"metric-key-prefix":"f-","is-stats-rate-col":i(Et),"format-stats-rate":i(Ct),"format-position-display":jt,"player-avatar":Xt,"player-link":a=>i(D)(`players/${a}/clubhouse`),"team-link":a=>i(D)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,"term-domain":"fielding","term-subject":"fielder","highlight-metric-key":re.value,"onUpdate:highlightMetricKey":Cl,onSortChange:kl,onRowClick:_l
       }
       ,null,8,["rows","row-key","highlight-row-key","is-mobile","team-column-width","empty-text","default-sort","index-offset","metric-cols","is-stats-rate-col","format-stats-rate","player-link","team-link","highlight-metric-key"])):(d(),A("div",si,[s(Tt,{
         "table-ref":Vt.value,"compact-hint":y.value,onHScroll:Fe

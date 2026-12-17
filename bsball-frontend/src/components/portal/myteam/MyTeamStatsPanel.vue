@@ -231,7 +231,7 @@ function rowKey(row) {
   return String(row.playerId);
 }
 function playerLink(playerId) {
-  return portalPath(`players/${playerId}`);
+  return portalPath(`players/${playerId}/clubhouse`);
 }
 function teamLink(teamId) {
   return portalPath(`teams/${teamId}`);

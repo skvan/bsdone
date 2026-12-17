@@ -55,7 +55,7 @@ export default defineComponent({
     function playerCard(player) {
       return h(
         RouterLink,
-        { key: player.id, class: 'free-agent-card portal-card-link', to: portalPath(`players/${player.id}`) },
+        { key: player.id, class: 'free-agent-card portal-card-link', to: portalPath(`players/${player.id}/clubhouse`) },
         [
           h('div', { class: 'free-agent-avatar' }, [
             h('img', {

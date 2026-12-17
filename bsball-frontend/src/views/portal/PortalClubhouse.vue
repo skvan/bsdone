@@ -10,7 +10,6 @@
         <div class="page-actions">
           <template v-if="readonly">
             <el-button link type="primary" class="clubhouse-share-entry" @click="openSharePanel">{{ translate('clubhouse.share.entry') }}</el-button>
-            <el-button link type="primary" @click="goPublicProfile">{{ translate('clubhouse.share.playerPage') }}</el-button>
             <el-button @click="goPortal">{{ translate('clubhouse.header.backToPortal') }}</el-button>
           </template>
           <template v-else>
@@ -56,8 +55,13 @@
         <template v-else>
           <span class="scope-static">{{ scopeLabel }}</span>
           <span v-if="availableGameModes.length" class="scope-static">{{ gameModeLabel(gameMode) }}</span>
-          <span v-if="readonly" class="scope-public-note">{{ translate('clubhouse.share.lockedScope') }}</span>
+          <span v-if="readonly && hasLockedScope" class="scope-public-note">{{ translate('clubhouse.share.lockedScope') }}</span>
         </template>
+      </div>
+
+      <div v-if="canClaim" class="public-claim-banner">
+        <span>{{ translate('player.claim.prompt') }}</span>
+        <el-button type="primary" size="small" :loading="claimSubmitting" @click="submitClaim">{{ translate('player.claim.action') }}</el-button>
       </div>
 
       <section class="hero">
@@ -65,7 +69,7 @@
         <div class="hero-left">
           <div class="hero-top">
             <span class="hero-kicker">MY CLUBHOUSE</span>
-            <span class="claim"><i></i>{{ translate('clubhouse.header.claimedBadge') }}</span>
+            <span v-if="!readonly || player.claimed !== false" class="claim"><i></i>{{ translate('clubhouse.header.claimedBadge') }}</span>
           </div>
           <h1>{{ player.name }}</h1>
           <p class="hero-en">{{ player.nameEn || 'PLAYER' }} <template v-if="player.number">· #{{ player.number }}</template></p>
@@ -84,7 +88,7 @@
             </div>
           </div>
           <div class="hero-actions">
-            <button class="hero-btn primary" type="button" @click="goPublicProfile">{{ translate(readonly ? 'clubhouse.share.playerPage' : 'clubhouse.header.viewPublicProfile') }}</button>
+            <button v-if="!readonly" class="hero-btn primary" type="button" @click="goPublicProfile">{{ translate('clubhouse.header.viewPublicProfile') }}</button>
             <button class="hero-btn ghost" type="button" @click="goTeam">{{ translate('clubhouse.header.teamHome') }}</button>
           </div>
         </div>
@@ -102,12 +106,47 @@
         </div>
       </section>
 
-      <div class="identity-band">
+      <div v-if="!readonly" class="identity-band">
         <div class="id-item"><span>{{ translate('clubhouse.header.position') }}</span><b>{{ primaryPosition }}</b></div>
         <div class="id-item"><span>{{ translate('clubhouse.header.throwBat') }}</span><b>{{ throwBatLabel }}</b></div>
         <div class="id-item"><span>{{ translate('clubhouse.header.heightWeight') }}</span><b><em>{{ player.height || '-' }}</em> / {{ player.weight || '-' }}</b></div>
         <div class="id-item"><span>{{ translate('clubhouse.header.birthPlace') }}</span><b>{{ player.birthPlace || translate('clubhouse.common.notFilled') }}</b></div>
       </div>
+
+      <template v-if="readonly">
+        <section class="panel public-profile-panel" data-module-key="playerInfo">
+          <div class="panel-head"><div><span class="kicker">PLAYER PROFILE</span><h3>{{ translate('clubhouse.publicProfile.title') }}</h3></div></div>
+          <dl v-if="publicProfileItems.length" class="public-profile-list">
+            <template v-for="item in publicProfileItems" :key="item.label">
+              <dt>{{ item.label }}</dt><dd>{{ item.value }}</dd>
+            </template>
+          </dl>
+          <p v-if="player.intro" class="public-profile-intro">{{ player.intro }}</p>
+          <div v-if="publicTeams.length || publicLeagues.length" class="public-profile-affiliations">
+            <div v-if="publicTeams.length" class="public-affil-row">
+              <span>{{ translate('player.team') }}</span>
+              <div class="public-affil-links">
+                <button v-for="team in publicTeams" :key="team.id" type="button" class="public-affil-link" @click="goPublicTeam(team.id)">{{ team.name }}</button>
+              </div>
+            </div>
+            <div v-if="publicLeagues.length" class="public-affil-row">
+              <span>{{ translate('nav.leagues') }}</span>
+              <div class="public-affil-links">
+                <span v-for="league in publicLeagues" :key="league" class="public-affil-link">{{ league }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="panel dashboard-module public-stats-panel" data-module-key="playerStats">
+          <ClubhousePlayerStats
+            :player-id="player.id"
+            :public-player-id="publicPlayerId"
+            :readonly-view="readonly"
+            :scope-params="playerStatsScope"
+            :scope-label="scopeLabel"
+          />
+        </section>
+      </template>
 
       <div v-if="layoutEditing" class="layout-edit-banner">
         <div class="edit-copy">
@@ -128,7 +167,7 @@
       </div>
 
       <div
-        v-if="renderableModules.length"
+        v-if="!readonly && renderableModules.length"
         class="dashboard-board"
         :class="{ 'is-free': freeBoard, 'layout-editing': layoutEditing }"
         :style="freeBoard ? { height: `${boardHeight}px` } : undefined"
@@ -732,17 +771,17 @@
         <span class="swap-frame-badge">{{ translate('clubhouse.layoutEdit.releaseToSwap') }}</span>
       </div>
 
-      <div v-if="!activeModules.length" class="panel dashboard-empty">
+      <div v-if="!readonly && !activeModules.length" class="panel dashboard-empty">
         <span class="kicker">EMPTY DASHBOARD</span>
         <h3>{{ translate('clubhouse.empty.allHiddenTitle') }}</h3>
-        <p>{{ readonly ? translate('clubhouse.share.emptyModules') : translate('clubhouse.empty.allHiddenBody') }}</p>
-        <el-button v-if="!readonly" type="primary" @click="openSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
+        <p>{{ translate('clubhouse.empty.allHiddenBody') }}</p>
+        <el-button type="primary" @click="openSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
       </div>
-      <div v-else-if="!renderableModules.length" class="panel dashboard-empty">
+      <div v-else-if="!readonly && !renderableModules.length" class="panel dashboard-empty">
         <span class="kicker">SCOPE EMPTY</span>
         <h3>{{ translate('clubhouse.empty.scopeEmptyTitle') }}</h3>
-        <p>{{ readonly ? translate('clubhouse.share.emptyModules') : translate('clubhouse.empty.scopeEmptyBody') }}</p>
-        <el-button v-if="!readonly" type="primary" @click="openSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
+        <p>{{ translate('clubhouse.empty.scopeEmptyBody') }}</p>
+        <el-button type="primary" @click="openSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
       </div>
     </template>
 
@@ -895,14 +934,11 @@
     <ClubhouseSharePanel
       v-model="sharePanelOpen"
       :readonly-view="readonly"
-      :share-enabled="readonly ? true : shareEnabled"
-      :saving="shareSaving"
       :share-url="shareUrl"
       :preview="sharePreview"
       :scope-chips="shareScopeChips"
       :image-enabled="!readonly"
       :image-generating="posterGenerating"
-      @toggle="onToggleShare"
       @save-image="generateLongImage"
     />
 
@@ -925,6 +961,8 @@ import { ArrowDown, ArrowUp, Setting } from '@element-plus/icons-vue';
 import Sortable from 'sortablejs';
 import dayjs from 'dayjs';
 import { clubhouseApi, publicClubhouseApi } from '../../api/clubhouse';
+import { accountApi } from '../../api/account';
+import { useAuthStore } from '../../stores/auth';
 import ClubhousePlayerCard from '../../components/portal/ClubhousePlayerCard.vue';
 import ClubhousePlayerStats from '../../components/portal/ClubhousePlayerStats.vue';
 import ClubhouseSharePanel from '../../components/portal/ClubhouseSharePanel.vue';
@@ -934,8 +972,6 @@ import { isWechatBrowser } from '../../utils/wechatJssdk';
 import {
   buildClubhouseShareMeta,
   buildClubhouseShareUrl,
-  buildPlayerShareMeta,
-  buildPlayerShareUrl,
   useWechatShare
 } from '../../composables/useWechatShare';
 import { CARD_BASE_WIDTH, CARD_BASE_HEIGHT, cardGradeMaterial } from '../../components/portal/clubhouseCardGrade.js';
@@ -965,8 +1001,11 @@ const route = useRoute();
 const router = useRouter();
 const { tenantCode } = useTenantRouter();
 const { t: translate, locale } = useI18n();
+const auth = useAuthStore();
 const readonly = computed(() => route.meta?.readonly === true);
 const publicPlayerId = computed(() => Number(route.params.id) || 0);
+const hasLockedScope = computed(() => ['teamId', 'leagueId', 'eventId', 'gameMode']
+  .some((key) => String(route.query?.[key] || '').trim() !== ''));
 
 function statMatrixLabel(key) {
   const abbr = translate(`stats.colEn.${key}`);
@@ -1021,7 +1060,7 @@ const loadError = ref('');
 const publicUnavailable = ref(false);
 const initialScopeApplied = ref(false);
 const sharePanelOpen = ref(false);
-const shareSaving = ref(false);
+const claimSubmitting = ref(false);
 const capturing = ref(false);
 const posterGenerating = ref(false);
 const posterDialogOpen = ref(false);
@@ -1087,6 +1126,38 @@ const draft = reactive({
 });
 
 const player = computed(() => data.value?.player || {});
+const canClaim = computed(() => readonly.value && Boolean(auth.user) && player.value.claimed === false);
+const publicProfileItems = computed(() => {
+  const profile = player.value || {};
+  const items = [];
+  const add = (labelKey, value) => {
+    const text = value == null ? '' : String(value).trim();
+    if (text) items.push({ label: translate(labelKey), value: text });
+  };
+  if (profile.name && profile.shortName && profile.name !== profile.shortName) add('player.bio.fullName', profile.name);
+  add('player.bio.nickname', profile.nickname);
+  add('clubhouse.header.position', primaryPosition.value);
+  add('clubhouse.header.throwBat', throwBatLabel.value);
+  if (profile.height || profile.weight) {
+    add('clubhouse.header.heightWeight', `${profile.height || '-'}cm / ${profile.weight || '-'}kg`);
+  }
+  add('player.bio.born', [profile.birthDate, profile.birthPlace].filter(Boolean).join(' · '));
+  add('player.bio.draft', profile.draft);
+  add('player.bio.education', profile.education);
+  add('player.bio.debut', profile.debut);
+  return items;
+});
+const publicTeams = computed(() => (data.value?.teams || [])
+  .filter((team) => team && team.id != null && team.name)
+  .map((team) => ({ id: team.id, name: team.name })));
+const publicLeagues = computed(() => {
+  const names = new Set();
+  for (const event of data.value?.events || []) {
+    const name = String(event?.leagueName || '').trim();
+    if (name) names.add(name);
+  }
+  return [...names];
+});
 const teams = computed(() => data.value?.teams || []);
 const catalog = computed(() => data.value?.catalog || []);
 const gameModeLabel = (mode) => ({ BASEBALL: translate('stats.gameModeBaseball'), SOFTBALL: translate('stats.gameModeSoftball') }[mode] || mode);
@@ -1315,7 +1386,6 @@ const playerStatsScope = computed(() => ({
   eventId: eventId.value || null,
   gameMode: gameMode.value
 }));
-const shareEnabled = computed(() => Boolean(data.value?.config?.share?.enabled));
 const sharePreview = computed(() => buildClubhouseShareMeta(
   player.value,
   scopeTeam.value,
@@ -1341,17 +1411,9 @@ const shareScopeChips = computed(() => {
 });
 const wxShareMeta = computed(() => {
   if (!player.value.id) return null;
-  const useClubhouse = readonly.value || shareEnabled.value;
-  const meta = useClubhouse
-    ? sharePreview.value
-    : buildPlayerShareMeta(player.value, scopeTeam.value, scopeLeague.value, data.value?.stats, {
-        resolveAsset: resolveAssetUrl
-      });
-  if (!meta?.title) return null;
-  const link = useClubhouse
-    ? shareUrl.value
-    : buildPlayerShareUrl(router, player.value.id, 'share', tenantCode.value);
-  return link ? { ...meta, link } : null;
+  const meta = sharePreview.value;
+  if (!meta?.title || !shareUrl.value) return null;
+  return { ...meta, link: shareUrl.value };
 });
 useWechatShare(wxShareMeta);
 
@@ -1419,34 +1481,24 @@ function saveLongImage() {
   downloadBlob(result.blob, longImageFilename());
 }
 
-async function onToggleShare(enabled) {
-  if (readonly.value || shareSaving.value) return;
+async function submitClaim() {
+  if (!player.value.id || claimSubmitting.value) return;
+  claimSubmitting.value = true;
   try {
-    await ElMessageBox.confirm(
-      translate(enabled ? 'clubhouse.share.enableConfirm' : 'clubhouse.share.disableConfirm'),
-      translate('clubhouse.share.title'),
-      {
-        confirmButtonText: translate('common.confirm'),
-        cancelButtonText: translate('common.cancel'),
-        type: 'warning'
-      }
-    );
-  } catch {
-    return;
-  }
-  shareSaving.value = true;
-  try {
-    const saved = await clubhouseApi.saveShare(enabled);
-    if (data.value) {
-      data.value.config = saved || { ...(data.value.config || {}), share: { enabled } };
-    }
-    ElMessage.success(translate(enabled ? 'clubhouse.share.enabledToast' : 'clubhouse.share.disabledToast'));
+    await accountApi.submitPlayerClaim({ playerId: player.value.id });
+    ElMessage.success(translate('player.claim.submitted'));
   } catch (error) {
-    ElMessage.error(error?.message || translate('clubhouse.share.saveFailed'));
+    ElMessage.error(error?.message || translate('player.claim.failed'));
   } finally {
-    shareSaving.value = false;
+    claimSubmitting.value = false;
   }
 }
+
+function goPublicTeam(id) {
+  if (id == null) return;
+  router.push({ name: 'PortalTeamDetail', params: { tenantCode: tenantCode.value, id } });
+}
+
 const rankScopeLabel = computed(() => {
   if (eventId.value) return translate('clubhouse.modules.ranks.scopeSameEvent');
   if (leagueId.value) return translate('clubhouse.modules.ranks.scopeSameLeague');
@@ -3118,9 +3170,11 @@ async function load() {
         }
       }
     }
-    resetDraft();
-    void loadMilestones(seq);
-    void loadSprays(seq);
+    if (!readonly.value) {
+      resetDraft();
+      void loadMilestones(seq);
+      void loadSprays(seq);
+    }
   } catch (error) {
     if (seq !== requestSeq) return;
     if (readonly.value) {
@@ -3241,7 +3295,7 @@ function goAccount() {
   router.push({ name: 'PortalAccountProfile', params: { tenantCode: tenantCode.value } });
 }
 function goPublicProfile() {
-  if (player.value.id) router.push({ name: 'PortalPlayerDetail', params: { tenantCode: tenantCode.value, id: player.value.id } });
+  if (player.value.id) router.push({ name: 'PortalClubhouseShare', params: { tenantCode: tenantCode.value, id: player.value.id } });
 }
 function goTeam() {
   const team = scopeTeam.value || availableTeams.value[0];
@@ -3428,6 +3482,17 @@ onBeforeUnmount(() => {
 .rank-feature.neutral .track i { background: linear-gradient(90deg, #7c8a9c, #aeb8c4); }
 
 .evaluation-panel { margin-top: 20px; padding: 19px 21px 16px; }
+.public-claim-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--bs-accent) 45%, var(--bs-hairline)); border-radius: 10px; background: var(--bs-accent-soft); font-size: 12px; color: var(--bs-ink); }
+.public-profile-panel, .public-stats-panel { margin-top: 20px; padding: 19px 21px 16px; }
+.public-profile-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: 13px; }
+.public-profile-list dt { color: var(--bs-text-muted); }
+.public-profile-list dd { margin: 0; color: var(--bs-ink); }
+.public-profile-intro { margin: 12px 0 0; font-size: 13px; line-height: 1.7; color: var(--bs-text); white-space: pre-line; }
+.public-profile-affiliations { display: grid; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--bs-hairline-soft); }
+.public-affil-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--bs-text-muted); }
+.public-affil-links { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.public-affil-link { padding: 0; border: 0; background: none; font-size: 12px; color: var(--bs-accent-ink); }
+button.public-affil-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .eval-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .eval-head h3 { margin: 5px 0 0; font-family: var(--bs-font-serif); font-size: 22px; line-height: 1.2; color: var(--bs-ink); }
 .eval-head h3 small { margin-left: 5px; font-family: var(--bs-font-sans); font-size: 11px; font-weight: 400; color: var(--bs-text-muted); }
