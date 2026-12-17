@@ -29,6 +29,7 @@ public final class ClubhouseModuleCatalog {
             new ModuleDef("spray", "打击落点", 1216, 520, 680, 360, true),
             new ModuleDef("milestones", "生涯里程碑", 1216, 500, 680, 360, true),
             new ModuleDef("performance", "数据表现", 800, 500, 360, 320, true),
+            new ModuleDef("playerStats", "数据统计", 1216, 720, 720, 360, true),
             new ModuleDef("teams", "代表球队", 400, 300, 280, 220, true),
             new ModuleDef("schedule", "接下来的比赛", 800, 560, 420, 300, true),
             new ModuleDef("recentGames", "最近战报", 800, 320, 360, 260, true),

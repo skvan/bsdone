@@ -456,7 +456,7 @@ The signature object: dark navy card, gold hairline, inner hairline frame, monog
 - The team line follows the same rule as the hero strip: all selected-sport teams joined with ` / ` when `全部球队`, only the chosen team otherwise. Allow up to two lines with a `title`/tooltip fallback; do not truncate to a single ambiguous team. The footer keeps “代表 N 队 · N 项赛事”.
 
 ### Dashboard modules
-The nine configurable modules use a **free pixel canvas** on wide desktop screens: modules are absolutely positioned by `x / y / width / height`, can be dragged anywhere, and can be resized from any of eight handles. The logical canvas is `1216px` wide with a `16px` minimum gap between modules. The array order remains the logical/mobile order; desktop ignores it.
+The ten configurable modules use a **free pixel canvas** on wide desktop screens: modules are absolutely positioned by `x / y / width / height`, can be dragged anywhere, and can be resized from any of eight handles. The logical canvas is `1216px` wide with a `16px` minimum gap between modules. The array order remains the logical/mobile order; desktop ignores it.
 
 Default geometry (pixels):
 
@@ -472,7 +472,7 @@ Default geometry (pixels):
 | 最近战报 | 800 × 320 | 360 × 260 |
 | 快捷入口 | 400 × 220 | 240 × 180 |
 
-The default layout is packed in array order: `ranks` y0, `evaluation` y236, `spray` y952, `milestones` y1488, `performance` y2004 at x0 / `teams` y2004 at x816, `schedule` y2520 at x0, `recentGames` y3096 at x0 / `quickLinks` y3096 at x816.
+The default layout is packed in array order: `ranks` y0, `evaluation` y236, `spray` y952, `milestones` y1488, `performance` y2004 at x0, `playerStats` y2520 at x0, `teams` y3256 at x0 / `schedule` y3256 at x416, `recentGames` y3832 at x0 / `quickLinks` y3832 at x816.
 
 - **Layout editing is production-off until launched:** the “编辑布局” entry renders only when the build-time flag `VITE_CLUBHOUSE_LAYOUT_EDITING` is not `false`. `deploy-prod` injects `false`; test/local default to enabled. 
 - **Free layout is desktop-only and only at `>=1340px` viewport width.** The page max width (1280px) includes 32px side padding; the portal shell adds 20px each side, and the browser scrollbar needs room. At `>=1340px` the content box reaches 1280px and the canvas is exactly 1216px; at 1320px it would be 10–20px short and 1216-wide modules would overhang. At `981–1339px` show a compact two-column flow; at `<=980px` show a single column. Both fallbacks follow the saved array order and ignore x/y/width/height. Hide the “编辑布局” entry, sticky edit bar, selection frame and handles there.
@@ -675,5 +675,5 @@ Phased adoption:
 - No automated contrast/token lint is configured.
 - No dark-mode visual regression baselines.
 - Admin console adoption is intentionally undecided.
-- Module visual order uses CSS `order` while the DOM keeps the legacy main/side sequence (`performance → schedule → recentGames → teams → about → quickLinks`). Keyboard and screen-reader traversal follows that DOM sequence, not the saved visual order, including at the default setting. A future module renderer should flatten modules into configured DOM order; until then this is an accepted accessibility limitation for this phase.
+- Module visual order uses CSS `order` while the DOM keeps the legacy main/side sequence (`performance → playerStats → schedule → recentGames → teams → about → quickLinks`). Keyboard and screen-reader traversal follows that DOM sequence, not the saved visual order, including at the default setting. A future module renderer should flatten modules into configured DOM order; until then this is an accepted accessibility limitation for this phase.
 - Career timeline starts at the earliest game recorded in the system; historical games outside the system cannot be reconstructed.

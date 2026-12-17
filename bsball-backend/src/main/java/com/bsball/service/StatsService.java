@@ -202,31 +202,45 @@ public class StatsService {
     }
 
     public List<PlayerStatsByEventDTO> getPlayerStatsBySeason(Long playerId, String gameMode) {
+        return this.getPlayerStatsBySeasonByScope(playerId, null, List.of(), gameMode);
+    }
+
+    /**
+     * 范围按赛季统计：与 {@link #getPlayerStatsBySeason(Long, String)} 同结构，额外按球队与赛事集合过滤。
+     * <p>{@code teamId}/{@code eventIds} 为空表示不限制该维度；球队维度只汇总该球员代表该队的比赛。</p>
+     */
+    public List<PlayerStatsByEventDTO> getPlayerStatsBySeasonByScope(Long playerId, Long teamId,
+            List<Long> eventIds, String gameMode) {
         if (playerId == null) {
             return List.of();
         }
         try {
             long tid = this.resolveTenantId();
             String gm = StatsService.normalizeGameMode(gameMode);
-            List<EventStatRow> batRows = this.playerStatsMapper.selectBattingStatsByEvent(playerId, Long.valueOf(tid), gm);
-            List<EventStatRow> pitRows = this.playerStatsMapper.selectPitchingStatsByEvent(playerId, Long.valueOf(tid), gm);
-            List<EventStatRow> fldRows = this.playerStatsMapper.selectFieldingStatsByEvent(playerId, Long.valueOf(tid), gm);
-            LinkedHashSet<Long> eventIds = new LinkedHashSet<Long>();
+            List<Long> scopeEventIds = StatsService.distinctEventIds(eventIds);
+            List<EventStatRow> batRows = this.playerStatsMapper.selectBattingStatsByEvent(
+                    playerId, Long.valueOf(tid), gm, teamId, scopeEventIds);
+            List<EventStatRow> pitRows = this.playerStatsMapper.selectPitchingStatsByEvent(
+                    playerId, Long.valueOf(tid), gm, teamId, scopeEventIds);
+            List<EventStatRow> fldRows = this.playerStatsMapper.selectFieldingStatsByEvent(
+                    playerId, Long.valueOf(tid), gm, teamId, scopeEventIds);
+            LinkedHashSet<Long> eventIdsSet = new LinkedHashSet<Long>();
             for (EventStatRow r2 : batRows) {
-                eventIds.add(r2.getEventId());
+                eventIdsSet.add(r2.getEventId());
             }
             for (EventStatRow r2 : pitRows) {
-                eventIds.add(r2.getEventId());
+                eventIdsSet.add(r2.getEventId());
             }
             for (EventStatRow r2 : fldRows) {
-                eventIds.add(r2.getEventId());
+                eventIdsSet.add(r2.getEventId());
             }
             Map<Long, EventStatRow> batByEvent = batRows.stream().collect(Collectors.toMap(EventStatRow::getEventId, r -> r, (a, b) -> a));
             Map<Long, EventStatRow> pitByEvent = pitRows.stream().collect(Collectors.toMap(EventStatRow::getEventId, r -> r, (a, b) -> a));
             Map<Long, EventStatRow> fldByEvent = fldRows.stream().collect(Collectors.toMap(EventStatRow::getEventId, r -> r, (a, b) -> a));
             HashMap<Long, String> teamNamesByEvent = new HashMap<Long, String>();
-            if (!eventIds.isEmpty()) {
-                List<Map<String, Object>> tnRows = this.playerStatsMapper.selectTeamNamesByPlayerEvents(playerId, Long.valueOf(tid), new ArrayList<>(eventIds), gm);
+            if (!eventIdsSet.isEmpty()) {
+                List<Map<String, Object>> tnRows = this.playerStatsMapper.selectTeamNamesByPlayerEvents(
+                        playerId, Long.valueOf(tid), new ArrayList<>(eventIdsSet), gm, teamId);
                 for (Map<String, Object> row : tnRows) {
                     Long eid = StatsService.getLong(row, "eventId");
                     if (eid == null) continue;
@@ -234,7 +248,7 @@ public class StatsService {
                 }
             }
             ArrayList<PlayerStatsByEventDTO> list = new ArrayList<PlayerStatsByEventDTO>();
-            for (Long eid : eventIds) {
+            for (Long eid : eventIdsSet) {
                 String eventName;
                 EventStatRow br = batByEvent.get(eid);
                 EventStatRow pr = pitByEvent.get(eid);
@@ -1395,7 +1409,22 @@ public class StatsService {
         return Math.min(100, Math.max(1, ps));
     }
 
+    /** 范围赛事集合：去空、去重；null 视为不限制（空集合）。 */
+    private static List<Long> distinctEventIds(List<Long> eventIds) {
+        return eventIds == null ? List.of()
+                : eventIds.stream().filter(Objects::nonNull).distinct().toList();
+    }
+
     public PageResult<Map<String, Object>> drillDownBatting(Long playerId, String metric, Integer page, Integer pageSize, Long eventId, String season, String gameMode) {
+        return drillDownBatting(playerId, metric, page, pageSize, eventId, season, null, List.of(), gameMode);
+    }
+
+    /** 驾驶舱范围钻取：按球队与赛事集合过滤，不限定单赛事/赛季。 */
+    public PageResult<Map<String, Object>> drillDownBattingInScope(Long playerId, String metric, Integer page, Integer pageSize, Long teamId, List<Long> eventIds, String gameMode) {
+        return drillDownBatting(playerId, metric, page, pageSize, null, null, teamId, eventIds, gameMode);
+    }
+
+    private PageResult<Map<String, Object>> drillDownBatting(Long playerId, String metric, Integer page, Integer pageSize, Long eventId, String season, Long teamId, List<Long> eventIds, String gameMode) {
         if (playerId == null) {
             return PageResult.of(List.of(), (long)0L);
         }
@@ -1409,12 +1438,22 @@ public class StatsService {
         long offset = (long)(p - 1) * (long)ps;
         String seasonNorm = StatsService.blankSeasonToNull((String)season);
         String gm = StatsService.normalizeGameMode(gameMode);
-        long total = this.playerStatsMapper.countBattingDrillDown(playerId, tid, eventId, seasonNorm, gm);
-        List rows = total == 0L ? List.of() : this.playerStatsMapper.selectBattingDrillDownPage(playerId, tid, eventId, seasonNorm, m.getValueSql(), ps, offset, gm);
+        List<Long> scopeEventIds = StatsService.distinctEventIds(eventIds);
+        long total = this.playerStatsMapper.countBattingDrillDown(playerId, tid, eventId, seasonNorm, gm, teamId, scopeEventIds);
+        List rows = total == 0L ? List.of() : this.playerStatsMapper.selectBattingDrillDownPage(playerId, tid, eventId, seasonNorm, m.getValueSql(), ps, offset, gm, teamId, scopeEventIds);
         return PageResult.of((List)rows, (long)total);
     }
 
     public PageResult<Map<String, Object>> drillDownPitching(Long playerId, String metric, Integer page, Integer pageSize, Long eventId, String season, String gameMode) {
+        return drillDownPitching(playerId, metric, page, pageSize, eventId, season, null, List.of(), gameMode);
+    }
+
+    /** 驾驶舱范围钻取：按球队与赛事集合过滤，不限定单赛事/赛季。 */
+    public PageResult<Map<String, Object>> drillDownPitchingInScope(Long playerId, String metric, Integer page, Integer pageSize, Long teamId, List<Long> eventIds, String gameMode) {
+        return drillDownPitching(playerId, metric, page, pageSize, null, null, teamId, eventIds, gameMode);
+    }
+
+    private PageResult<Map<String, Object>> drillDownPitching(Long playerId, String metric, Integer page, Integer pageSize, Long eventId, String season, Long teamId, List<Long> eventIds, String gameMode) {
         if (playerId == null) {
             return PageResult.of(List.of(), (long)0L);
         }
@@ -1428,12 +1467,22 @@ public class StatsService {
         long offset = (long)(p - 1) * (long)ps;
         String seasonNorm = StatsService.blankSeasonToNull((String)season);
         String gm = StatsService.normalizeGameMode(gameMode);
-        long total = this.playerStatsMapper.countPitchingDrillDown(playerId, tid, eventId, seasonNorm, gm);
-        List rows = total == 0L ? List.of() : this.playerStatsMapper.selectPitchingDrillDownPage(playerId, tid, eventId, seasonNorm, m.getValueSql(), ps, offset, gm);
+        List<Long> scopeEventIds = StatsService.distinctEventIds(eventIds);
+        long total = this.playerStatsMapper.countPitchingDrillDown(playerId, tid, eventId, seasonNorm, gm, teamId, scopeEventIds);
+        List rows = total == 0L ? List.of() : this.playerStatsMapper.selectPitchingDrillDownPage(playerId, tid, eventId, seasonNorm, m.getValueSql(), ps, offset, gm, teamId, scopeEventIds);
         return PageResult.of((List)rows, (long)total);
     }
 
     public PageResult<Map<String, Object>> drillDownFielding(Long playerId, String metric, Integer page, Integer pageSize, Long eventId, String season, String gameMode) {
+        return drillDownFielding(playerId, metric, page, pageSize, eventId, season, null, List.of(), gameMode);
+    }
+
+    /** 驾驶舱范围钻取：按球队与赛事集合过滤，不限定单赛事/赛季。 */
+    public PageResult<Map<String, Object>> drillDownFieldingInScope(Long playerId, String metric, Integer page, Integer pageSize, Long teamId, List<Long> eventIds, String gameMode) {
+        return drillDownFielding(playerId, metric, page, pageSize, null, null, teamId, eventIds, gameMode);
+    }
+
+    private PageResult<Map<String, Object>> drillDownFielding(Long playerId, String metric, Integer page, Integer pageSize, Long eventId, String season, Long teamId, List<Long> eventIds, String gameMode) {
         if (playerId == null) {
             return PageResult.of(List.of(), (long)0L);
         }
@@ -1447,8 +1496,9 @@ public class StatsService {
         long offset = (long)(p - 1) * (long)ps;
         String seasonNorm = StatsService.blankSeasonToNull((String)season);
         String gm = StatsService.normalizeGameMode(gameMode);
-        long total = this.playerStatsMapper.countFieldingDrillDown(playerId, tid, eventId, seasonNorm, gm);
-        List rows = total == 0L ? List.of() : this.playerStatsMapper.selectFieldingDrillDownPage(playerId, tid, eventId, seasonNorm, m.getValueSql(), ps, offset, gm);
+        List<Long> scopeEventIds = StatsService.distinctEventIds(eventIds);
+        long total = this.playerStatsMapper.countFieldingDrillDown(playerId, tid, eventId, seasonNorm, gm, teamId, scopeEventIds);
+        List rows = total == 0L ? List.of() : this.playerStatsMapper.selectFieldingDrillDownPage(playerId, tid, eventId, seasonNorm, m.getValueSql(), ps, offset, gm, teamId, scopeEventIds);
         return PageResult.of((List)rows, (long)total);
     }
 

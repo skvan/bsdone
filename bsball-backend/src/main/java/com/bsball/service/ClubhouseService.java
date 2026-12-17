@@ -1,10 +1,12 @@
 package com.bsball.service;
 
+import com.bsball.common.PageResult;
 import com.bsball.common.json.PositionsJsonUtil;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.PlayerEventSummaryDTO;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
+import com.bsball.model.dto.PlayerStatsByEventDTO;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
 import com.bsball.model.entity.Game;
@@ -48,6 +50,7 @@ public class ClubhouseService {
     private static final int PERFORMANCE_LOG_WINDOW = 30;
     private static final int MAX_SCHEDULE = 6;
     private static final int MAX_RECENT = 3;
+    private static final int PLAYER_STATS_GAME_LOG_LIMIT = 30;
     private static final List<String> UPCOMING_STATUSES = List.of("scheduled", "live");
 
     private final PlayerRepository playerRepository;
@@ -212,6 +215,82 @@ public class ClubhouseService {
         Map<String, Object> config = requireShareEnabled(player);
         requirePublicModule(config, "spray");
         return buildSprays(player, teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 个人主页「数据统计」模块（本人）：当前范围内生涯合计、按赛季与范围比赛日志。 */
+    public Map<String, Object> getPlayerStatsDetail(Long userId, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        return buildPlayerStatsDetail(findPlayer(userId), teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 公开个人主页「数据统计」模块：分享开关与数据统计模块均启用时返回。 */
+    public Map<String, Object> getPublicPlayerStatsDetail(Long playerId, Long teamId, Long leagueId,
+            Long eventId, String requestedGameMode) {
+        Player player = resolvePublicPlayer(playerId);
+        Map<String, Object> config = requireShareEnabled(player);
+        requirePublicModule(config, "playerStats");
+        return buildPlayerStatsDetail(player, teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 个人主页按场钻取：domain=batting/pitching/fielding，在当前范围内分页。 */
+    public PageResult<Map<String, Object>> getPlayerStatsDrillDown(Long userId, String domain, String metric,
+            Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        Player player = findPlayer(userId);
+        Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
+        return playerStatsDrillDown(player, domain, metric, page, pageSize, scope);
+    }
+
+    /** 公开个人主页按场钻取：分享开关与数据统计模块均启用时返回。 */
+    public PageResult<Map<String, Object>> getPublicPlayerStatsDrillDown(Long playerId, String domain,
+            String metric, Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        Player player = resolvePublicPlayer(playerId);
+        Map<String, Object> config = requireShareEnabled(player);
+        requirePublicModule(config, "playerStats");
+        Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
+        return playerStatsDrillDown(player, domain, metric, page, pageSize, scope);
+    }
+
+    private Map<String, Object> buildPlayerStatsDetail(Player player, Long teamId, Long leagueId,
+            Long eventId, String requestedGameMode) {
+        Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
+        String gameMode = scope.gameMode();
+        LinkedHashMap<String, Object> out = new LinkedHashMap<>();
+        out.put("stats", loadStats(player.getId(), scope.teamId(), scope.eventIds(), gameMode));
+        out.put("bySeason", statsService.getPlayerStatsBySeasonByScope(
+                player.getId(), scope.teamId(), scope.eventIds(), gameMode));
+        out.put("gameLog", statsService.getPlayerGameLogForScope(
+                player.getId(), scope.teamId(), scope.eventIds(), PLAYER_STATS_GAME_LOG_LIMIT,
+                gameMode, false));
+        return out;
+    }
+
+    private PageResult<Map<String, Object>> playerStatsDrillDown(Player player, String domain, String metric,
+            Integer page, Integer pageSize, Scope scope) {
+        String key = domain == null ? "" : domain.trim().toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "batting" -> statsService.drillDownBattingInScope(
+                    player.getId(), metric, page, pageSize, scope.teamId(), scope.eventIds(), scope.gameMode());
+            case "pitching" -> statsService.drillDownPitchingInScope(
+                    player.getId(), metric, page, pageSize, scope.teamId(), scope.eventIds(), scope.gameMode());
+            case "fielding" -> statsService.drillDownFieldingInScope(
+                    player.getId(), metric, page, pageSize, scope.teamId(), scope.eventIds(), scope.gameMode());
+            default -> throw new BusinessException(400, "不支持的数据统计类型: " + domain);
+        };
+    }
+
+    /** 范围解析（与驾驶舱聚合同口径）：球队/联盟/赛事/运动类型；无效或不属于本人时按约定回落。 */
+    private Scope resolveRequestScope(Player player, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        Long tenantId = player.getTenantId();
+        List<PlayerTeam> entries = currentEntries(player.getId());
+        List<Map<String, Object>> teams = buildTeams(entries, tenantId);
+        Map<String, Object> requestedTeam = findTeam(teams, teamId);
+        List<PlayerEventSummaryDTO> playedSummaries =
+                statsService.getPlayerEventSummaries(player.getId(), teamIdOf(requestedTeam), null);
+        return resolveScope(tenantId, requestedTeam, playedSummaries, leagueId, eventId,
+                requestedGameMode);
     }
 
     private Player resolvePublicPlayer(Long playerId) {

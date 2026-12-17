@@ -10,6 +10,14 @@ function queryString(params) {
   return query.toString();
 }
 
+function drillQuery(params) {
+  const query = new URLSearchParams(queryString(params));
+  if (params?.metric) query.set('metric', String(params.metric));
+  if (params?.page != null) query.set('page', String(params.page));
+  if (params?.pageSize != null) query.set('pageSize', String(params.pageSize));
+  return query.toString();
+}
+
 export const clubhouseApi = {
   dashboard: (params) => {
     const qs = queryString(params);
@@ -19,6 +27,15 @@ export const clubhouseApi = {
   sprays: (params) => {
     const qs = queryString(params);
     return get(`/api/account/clubhouse/sprays${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
+  },
+  playerStats: (params) => {
+    const qs = queryString(params);
+    return get(`/api/account/clubhouse/player-stats${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
+  },
+  playerStatsDrillDown: (domain, params) => {
+    const qs = drillQuery(params);
+    return get(`/api/account/clubhouse/player-stats/drill-down/${encodeURIComponent(domain)}${qs ? `?${qs}` : ''}`)
+      .then((res) => res?.data ?? { list: [], total: 0 });
   },
   saveConfig: (config) => put('/api/account/clubhouse/config', config).then((res) => res?.data ?? null),
   resetConfig: () => post('/api/account/clubhouse/config/reset', {}).then((res) => res?.data ?? null),
@@ -35,5 +52,14 @@ export const publicClubhouseApi = {
   sprays: (playerId, params) => {
     const qs = queryString(params);
     return get(`/api/player/${playerId}/clubhouse/sprays${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
+  },
+  playerStats: (playerId, params) => {
+    const qs = queryString(params);
+    return get(`/api/player/${playerId}/clubhouse/player-stats${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
+  },
+  playerStatsDrillDown: (playerId, domain, params) => {
+    const qs = drillQuery(params);
+    return get(`/api/player/${playerId}/clubhouse/player-stats/drill-down/${encodeURIComponent(domain)}${qs ? `?${qs}` : ''}`)
+      .then((res) => res?.data ?? { list: [], total: 0 });
   }
 };

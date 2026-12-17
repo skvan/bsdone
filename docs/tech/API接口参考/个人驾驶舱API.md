@@ -1,6 +1,6 @@
 # 个人驾驶舱 API
 
-个人驾驶舱（V3 球星年鉴）的模块化数据接口。支持九个业务模块的显示/隐藏、排序与桌面端宽高调整，以及「表现图」与「队内排名」的指标/图表选择。宽高在服务端白名单范围内校验；手机端忽略宽高，按单列展示。
+个人驾驶舱（V3 球星年鉴）的模块化数据接口。支持十个业务模块的显示/隐藏、排序与桌面端宽高调整，以及「表现图」与「队内排名」的指标/图表选择。宽高在服务端白名单范围内校验；手机端忽略宽高，按单列展示。
 
 数据范围默认是**全部球队 + 全部联盟 + 生涯**（当前运动类型下跨全部代表球队、全部赛事），可通过 `gameMode` / `teamId` / `leagueId` / `eventId` 切换到具体运动类型、球队、联盟或赛事。球队、联盟、赛事可组合取交集；选中联盟而未选具体赛事时，范围是该联盟在当前租户、当前运动类型下的全部赛事。
 
@@ -47,7 +47,7 @@
   - 球队维度只统计球员在该队出场的比赛；各范围均只计入排行的比赛（`include_stats_in_ranking`）。
   - 零数据契约：球队维度查询返回完整字段（计数为 `0`、比率类为 `"0"`、投手 `goFo` 为 `"-"`）；全部球队 + 赛事无个人统计时返回三个空 Map，某领域无数据时该领域为空 Map。前端按 `gp` / `ab` / `pa` / `ip` 判断空态，不把 `0` / `0.000` 当成真实表现展示。
 - `config`：当前用户配置（version 4；`modules[]` 含 `x`/`y`/`width`/`height` 像素几何，默认见 PUT 示例；`share.enabled` 为公开主页开关，默认 `false`）。
-- `moduleCatalog[]`：模块白名单；含 `key`、`label`、`defaultWidth`、`defaultHeight`、`minWidth`、`minHeight`、`maxWidth`（1216）、`maxHeight`（1600），共 9 个模块。
+- `moduleCatalog[]`：模块白名单；含 `key`、`label`、`defaultWidth`、`defaultHeight`、`minWidth`、`minHeight`、`maxWidth`（1216）、`maxHeight`（1600），共 10 个模块（含 `playerStats` 数据统计）。
 - `milestoneCatalog[]`：生涯里程碑指标白名单；含 `key`、`label`、`shortLabel`、`domain`、`unit`、`defaultSelected`、`thresholds[]`。
 - `catalog[]`：指标白名单；含 `key`、`label`、`domain`、`viz[]`、`rankable`、`available`。
 - `performance`：`{ metricKey, label, viz, domain, points[], summaryValue, items[], available }`。
@@ -88,6 +88,7 @@
     - `sampleSize`：对象 `{ batting, pitching, fielding }`，为各分项**本人样本量**（PA / IP / 守备局），用于前端展示「本人 PA · IP · 局」；投球、守备为未四舍五入的原始十进制局数，可能与卡片 `ownSample`（保留 1 位小数）不同。某分项不可用（未达展示门槛或无数据）时该字段固定为 `0`，不代表真实样本量。
 - 生涯里程碑数据不在驾驶舱首屏返回；前端仅在里程碑模块启用时调用 `GET /api/account/clubhouse/milestones` 按需加载，字段见下文独立接口。
 - 打击落点同样不在首屏返回；前端仅在 `spray` 模块启用时调用 `GET /api/account/clubhouse/sprays`（带当前 `teamId`/`leagueId`/`eventId`/`gameMode`）按需加载，模块隐藏时零请求。
+- 数据统计（`playerStats` 模块）同样不在首屏返回；前端仅在模块启用时调用 `GET /api/account/clubhouse/player-stats`（带当前 `teamId`/`leagueId`/`eventId`/`gameMode`）按需加载，模块隐藏时零请求；指标钻取走 `GET /api/account/clubhouse/player-stats/drill-down/{domain}`。
 - `nextGame` / `schedule[]`：当前球队/联盟/赛事范围内的未开赛或进行中比赛，按日期/时间升序，最多 6 场。
   - 选了球队只查该队；全部球队时查全部代表球队。
   - 选了联盟未选赛事时保留该联盟全部赛事；选了具体赛事只保留该赛事；逐场返回实际代表球队。
@@ -107,6 +108,7 @@
 9. 总体评价：本人统计和对比池都跟随当前球队/联盟/赛事范围；无筛选时为全租户生涯。对比池取当前租户、同一运动类型、当前有效赛事集合（选球队时限制该球队）的排行榜前 500 名（打击按 PA、投球按 IP、守备按守备局降序）。打击展示门槛 10 PA、守备 6 局、投球 3 IP；稳定门槛分别为 50 PA、30 局、15 IP，未达稳定门槛时评分（百分位制）向 50 收缩并标注「参考值」。投球卡只在本人具备投手资格（主要守位 `P` 或当前范围投球局数 ≥ 5.0；4.2 = 4⅔ 不足 5.0）时返回，否则不返回投球卡、不查投球池、总体不含投球权重。各轴百分位按池内名次计算，ERA/WHIP/BB/9/HR/9 等反向指标先取反；守备优先同守位组，组内不足 5 人回退全体（`P` / `DH` 必然回退）。最终按角色权重合成总体评分（60–100 + 等级，等级每 5 分一档、S 为 95–100）。
 11. 打击落点：按当前范围（球队/联盟/赛事集合、运动类型、仅计入排行的比赛）取 `bs_hit_spray` 记录；外野按落点相对本垒的极角分 7 条扇带，内野单列一区，详见独立接口。
 10. 生涯里程碑：前端仅在 `milestones` 模块启用时按需请求独立接口；全租户生涯，跨全部赛事与代表球队；只汇总计入排行的比赛日志，且不按棒球/垒球模式过滤。累计与时间线使用同一份日志；时间线从系统记录的最早比赛开始，不能补齐系统外历史。
+12. 数据统计：本人统计与范围解析同顶部范围（`teamId`/`leagueId`/`eventId`/`gameMode`）；生涯合计、按赛季与钻取仅汇总计入排行的比赛（`include_stats_in_ranking`），范围比赛日志与旧个人详情页一致包含全部有统计行的比赛（先按球队/赛事集合过滤再取最近 30 场）。按赛季与钻取使用同一范围过滤（球队维度只统计该队，联盟/赛事展开为赛事集合）；钻取 `domain` 只接受 `batting` / `pitching` / `fielding`，指标名沿用 `/api/player/{id}/stats/drill-down/*` 的 `metric` 白名单。
 
 ## GET /api/account/clubhouse/milestones
 
@@ -151,9 +153,21 @@
 - 内野优先按 `bs_hit_spray.spray_zone` 判定（`P/C/1B/2B/3B/SS/IF` → `IF`），不参与外野扇带；越界角度贴边归入 `LL`/`RL`。
 - 安打结果码：`H1`、`H2`、`H3`、`HR`、`IPHR`。
 - 只统计比赛未删除、`include_stats_in_ranking = true`、赛事未删除且运动类型一致的记录。
+## GET /api/account/clubhouse/player-stats
+
+按需加载当前范围的「数据统计」模块数据（`playerStats` 模块启用时调用）。参数为 `teamId` / `leagueId` / `eventId` / `gameMode`，范围解析与 `GET /api/account/clubhouse` 一致。返回 `Result<Map>`：
+
+- `stats`：当前范围 `batting` / `pitching` / `fielding` 的生涯合计 Map（与驾驶舱聚合 `stats` 同构，字段同 `/api/player/{id}/stats`）。
+- `bySeason[]`：当前范围按赛季/赛事分组的列表，结构与 `/api/player/{id}/stats/by-season` 一致（`eventId`、`eventName`、`season`、`teamNames`、`batting` / `pitching` / `fielding`）；`teamNames` 按所选球队过滤。
+- `gameLog[]`：当前范围最近 30 场有统计行的比赛日志，结构与 `/api/player/{id}/stats/game-log` 一致（含 `batting` / `pitching` / `fielding` 分场数据）。
+
+## GET /api/account/clubhouse/player-stats/drill-down/{domain}
+
+指标按场钻取，范围参数同上，另需 `metric`（指标名，白名单同 `/api/player/{id}/stats/drill-down/*`）、`page`（默认 1）、`pageSize`（默认 20，上限 100）。`domain` 为 `batting` / `pitching` / `fielding`，其他值返回 400。返回 `Result<PageResult>`，条目字段与 `/api/player/{id}/stats/drill-down/*` 一致（`gameId`、`eventId`、`gameday`、`eventName`、`homeTeamId`、`awayTeamId`、`homeScore`、`awayScore`、`teamId`、`teamName`、`isHome`、`metricValue`）。
+
 ## 公开个人主页（免登录只读）
 
-公开主页按球员 ID 取数，不需要登录；球员未认领、请求租户与球员租户不一致、或主人关闭分享开关时统一返回 404（不区分原因，避免枚举）。响应中的模块数据按主人**当前启用模块**裁剪：`quickLinks` 始终不公开；未启用的 `ranks` / `evaluation` / `performance` / `schedule` / `recentGames` 不下发数据，`config` 中对应的指标选择也会移除。`config.modules` 仍保留完整九项（禁用项 `enabled=false`），以便公开页沿用主人布局。响应统一带 `Cache-Control: no-store`。
+公开主页按球员 ID 取数，不需要登录；球员未认领、请求租户与球员租户不一致、或主人关闭分享开关时统一返回 404（不区分原因，避免枚举）。响应中的模块数据按主人**当前启用模块**裁剪：`quickLinks` 始终不公开；未启用的 `ranks` / `evaluation` / `performance` / `schedule` / `recentGames` 不下发数据，`config` 中对应的指标选择也会移除。`config.modules` 仍保留完整十项（禁用项 `enabled=false`），以便公开页沿用主人布局。响应统一带 `Cache-Control: no-store`。
 
 ### GET /api/player/{playerId}/clubhouse
 
@@ -166,6 +180,14 @@
 ### GET /api/player/{playerId}/clubhouse/sprays
 
 仅当主人启用 `spray` 模块且分享开关开启时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/sprays`；否则 404。
+
+### GET /api/player/{playerId}/clubhouse/player-stats
+
+仅当主人启用 `playerStats` 模块且分享开关开启时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/player-stats`；否则 404。
+
+### GET /api/player/{playerId}/clubhouse/player-stats/drill-down/{domain}
+
+仅当主人启用 `playerStats` 模块且分享开关开启时返回，参数与结构同 `/api/account/clubhouse/player-stats/drill-down/{domain}`；否则 404。
 
 ## PUT /api/account/clubhouse/share
 
@@ -216,7 +238,7 @@
 
 - 画布逻辑宽度 1216px，任意两个启用模块至少间隔 16px；坐标/尺寸均为整数像素。前端拖动吸附 8px。
 - `modules` 数组顺序 = 手机/紧凑端顺序与设置抽屉顺序；桌面自由布局只看 `x/y/width/height`。
-- 只接受白名单 key，且不能重复，否则返回 400。`enabled` 必须是布尔值；缺省视为 `true`。允许九个模块全部关闭。
+- 只接受白名单 key，且不能重复，否则返回 400。`enabled` 必须是布尔值；缺省视为 `true`。允许十个模块全部关闭。
 - `x` / `y`：整数，`x >= 0`、`y >= 0`、`x + width <= 1216`、`y <= 12000`；越界、负数、小数或字符串返回 400。
 - `width`：整数，范围为该模块 `minWidth`–1216；`height`：整数，范围为该模块 `minHeight`–1600。默认/最小值见 `moduleCatalog` 的 `defaultWidth/defaultHeight/minWidth/minHeight`。
 - 桌面高度是固定外框高度，内容超出时模块内部滚动；手机/紧凑端忽略几何按内容自适应。内容不自动撑高，避免与邻居重叠。

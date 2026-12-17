@@ -1,5 +1,6 @@
 package com.bsball.api;
 
+import com.bsball.common.PageResult;
 import com.bsball.common.Result;
 import com.bsball.service.ClubhouseService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -52,6 +53,36 @@ public class PublicClubhouseApi {
             HttpServletResponse response) {
         noStore(response);
         return Result.ok(clubhouseService.getPublicSprays(playerId, teamId, leagueId, eventId, gameMode));
+    }
+
+    @GetMapping(value = {"/player-stats"})
+    public Result<Map<String, Object>> playerStats(
+            @PathVariable Long playerId,
+            @RequestParam(required = false) Long teamId,
+            @RequestParam(required = false) Long leagueId,
+            @RequestParam(required = false) Long eventId,
+            @RequestParam(required = false) String gameMode,
+            HttpServletResponse response) {
+        noStore(response);
+        return Result.ok(clubhouseService.getPublicPlayerStatsDetail(
+                playerId, teamId, leagueId, eventId, gameMode));
+    }
+
+    @GetMapping(value = {"/player-stats/drill-down/{domain}"})
+    public Result<PageResult<Map<String, Object>>> playerStatsDrillDown(
+            @PathVariable Long playerId,
+            @PathVariable String domain,
+            @RequestParam String metric,
+            @RequestParam(required = false, defaultValue = "1") Integer page,
+            @RequestParam(required = false, defaultValue = "20") Integer pageSize,
+            @RequestParam(required = false) Long teamId,
+            @RequestParam(required = false) Long leagueId,
+            @RequestParam(required = false) Long eventId,
+            @RequestParam(required = false) String gameMode,
+            HttpServletResponse response) {
+        noStore(response);
+        return Result.ok(clubhouseService.getPublicPlayerStatsDrillDown(playerId, domain, metric,
+                page, pageSize, teamId, leagueId, eventId, gameMode));
     }
 
     private void noStore(HttpServletResponse response) {
