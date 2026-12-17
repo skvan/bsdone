@@ -2935,8 +2935,7 @@
       "settingsSaved": "資料設定已儲存",
       "saveFailed": "儲存失敗",
       "resetDone": "已恢復預設",
-      "resetFailed": "恢復失敗",
-      "unclaimed": "目前帳號未關聯球員資料，已返回門戶"
+      "resetFailed": "恢復失敗"
     },
     "confirm": {
       "resetTitle": "恢復預設",

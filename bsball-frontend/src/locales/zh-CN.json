@@ -2935,8 +2935,7 @@
       "settingsSaved": "数据设置已保存",
       "saveFailed": "保存失败",
       "resetDone": "已恢复默认",
-      "resetFailed": "恢复失败",
-      "unclaimed": "当前账号未关联球员档案，已返回门户"
+      "resetFailed": "恢复失败"
     },
     "confirm": {
       "resetTitle": "恢复默认",

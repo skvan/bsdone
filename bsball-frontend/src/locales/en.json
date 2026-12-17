@@ -2928,8 +2928,7 @@
       "settingsSaved": "Data settings saved",
       "saveFailed": "Save failed",
       "resetDone": "Defaults restored",
-      "resetFailed": "Reset failed",
-      "unclaimed": "This account isn't linked to a player profile. Returning to the portal."
+      "resetFailed": "Reset failed"
     },
     "confirm": {
       "resetTitle": "Reset to defaults",
