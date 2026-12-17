@@ -78,18 +78,20 @@ test('双杀机会传球失误（#797）：记一出局、失误照记 E、结�
   assert.match(liveGame, /for\(const w of e\.fielders\)creditFieldingError\(Vt\(w\)\);/);
   assert.match(liveGame, /applyChainFieldingStats\("FC",e\.fielders\),recordPlayOut\(e\.fielders,"batterContact"\),m="E"/);
   assert.match(liveGame, /const runCause=e\.playType==="E"\?"ERROR":"HIT";/);
-  assert.match(liveGame, /dpException&&\(wouldScoreWithoutError=!1\)/);
+  assert.match(liveGame, /if\(dpException\)wouldScoreWithoutError=!1;/);
   assert.ok(!liveGame.includes('dpException?"FC"'), '双杀机会失误不应再按 FC/不计 E 记录');
   assert.ok(!liveGame.includes('dpException?[]:e.fielders'), '失误责任守备员仍须记 E');
   assert.match(liveGame, /doublePlayThrowingErrorException:!0/);
   assert.equal(decideRbiForRun({ runCause: 'ERROR', wouldScoreWithoutError: false }), false);
 });
 
-test('失误上垒提示不再误导（#797）：明示失误责任已选定与双杀判定后果', () => {
+test('双杀机会失误不再弹窗打断（#797）：选完失误人与传球链自动处理并保留澄清提示', () => {
+  assert.ok(!liveGame.includes('双杀机会失误判定'), '双杀机会失误判定弹窗应移除');
+  assert.ok(!liveGame.includes('失误照记 E、跑者得分不记打点'), '不再弹出是/否判定选项');
+  assert.match(liveGame, /errorFielders\.some\(pos=>pos!==chainReceiver&&chainSeq\.includes\(pos\)\)/, '应依据传球链中的传球者失误自动识别双杀机会特例');
   assert.ok(!liveGame.includes('最后一位为接球失误者'), '旧提示会误导失误责任守备员选择');
   assert.ok(liveGame.includes('失误责任守备员 ${p} 已选定'), '传球链阶段应提示失误责任守备员已选定');
   assert.ok(liveGame.includes('失误责任守备员已在前一步选定'), '落点确认提示应说明失误责任守备员已选定');
-  assert.ok(liveGame.includes('失误照记 E、跑者得分不记打点'), '双杀机会判定选项应写明后果');
 });
 
 test('SF/SH 不再自动结算得分；牺牲打由击球员结果记录，跑者用上一棒内推进记 RBI', () => {

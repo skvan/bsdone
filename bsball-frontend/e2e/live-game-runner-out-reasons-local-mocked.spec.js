@@ -490,7 +490,6 @@ test('#695：满垒失误的被迫得分仍保留传球链助杀', async ({ page
   await page.getByRole('button', { name: '完成记录' }).click();
   await expect(page.locator('.hsc-inline__btn--safe')).toBeVisible();
   await page.locator('.hsc-inline__btn--safe').click();
-  await page.getByRole('button', { name: /没有先取得出局/ }).click();
   await page.getByRole('button', { name: /失誤造成/ }).click();
   await page.waitForTimeout(500);
   const snapshot = await saveGame(page, bucket);
@@ -521,8 +520,8 @@ test('Issue #797：满垒 0 出局游击手封杀二垒后传一垒失误——�
   await page.getByRole('button', { name: '完成记录' }).click();
   await expect(page.locator('.hsc-inline__btn--safe')).toBeVisible();
   await page.locator('.hsc-inline__btn--safe').click();
-  await page.getByRole('button', { name: /先取得 1 出局/ }).click();
-  await page.waitForTimeout(500);
+  await expect(page.getByText('双杀机会失误判定')).toHaveCount(0);
+  await page.waitForTimeout(800);
   const snapshot = await saveGame(page, bucket);
   expect(snapshot.gameState.outs).toBe(1);
   expect(snapshot.gameState.runners[1]).not.toBeNull();

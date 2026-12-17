@@ -5840,19 +5840,15 @@ var sg={
       ,hitReason=e.playType==="H2"?"二垒安打推进":e.playType==="H3"?"三垒安打推进":"一垒安打推进"
       ,reasonCn=e.playType==="E"?"失误推进":hitReason
       ,p=forcePlanText(plan,t);
-      let dpException=!1,wouldScoreWithoutError=null;
-      if(e.playType==="E"&&r[1]&&l.outs<2&&!t.some(outcome=>String(outcome).startsWith("out"))){
-        const answer=await LgPick([
-          {key:"yes",label:"是：先取得 1 出局，随后传球失误未完成双杀（失误照记 E、跑者得分不记打点）"},
-          {key:"no",label:"否：没有先取得出局（按普通失误上垒记录）"}
-        ],"双杀机会失误判定","一垒有人且不足两出局：本球是否先取得一个出局，随后因传球失误未能完成双杀？");
-        if(answer==null)return;
-        dpException=answer==="yes"&&isDoublePlayThrowingErrorException({
-          firstBaseOccupied:Boolean(r[1]),outsBefore:l.outs,outsAdded:1,throwingError:true,doublePlayCompleted:false
-        });
-        dpException&&(wouldScoreWithoutError=!1)
-      }
-      if(e.playType==="E"&&!dpException&&plan.homeRunners.length&&t[0]==="safe"){
+      const chainSeq=Array.isArray(e.chain)?e.chain:[],chainReceiver=chainSeq.length?chainSeq[chainSeq.length-1]:"",errorFielders=Array.isArray(e.fielders)?e.fielders:[];
+      // #797：选完失误责任守备员并进入传球链后不再弹窗打断：
+      // 一垒有人且不足两出局、失误者为传球链中的传球者（非链尾接球者）时，按「先取得一出局、随后传球失误未完成双杀」自动处理。
+      const dpException=e.playType==="E"&&r[1]&&l.outs<2&&!t.some(outcome=>String(outcome).startsWith("out"))&&errorFielders.some(pos=>pos!==chainReceiver&&chainSeq.includes(pos))&&isDoublePlayThrowingErrorException({
+        firstBaseOccupied:Boolean(r[1]),outsBefore:l.outs,outsAdded:1,throwingError:true,doublePlayCompleted:false
+      });
+      let wouldScoreWithoutError=null;
+      if(dpException)wouldScoreWithoutError=!1;
+      else if(e.playType==="E"&&plan.homeRunners.length&&t[0]==="safe"){
         const decision=await askErrorRunRbiDecision(plan.homeRunners[0].runner);
         if(decision==null)return;
         wouldScoreWithoutError=decision.wouldScoreWithoutError
