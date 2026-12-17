@@ -5840,11 +5840,11 @@ var sg={
       ,hitReason=e.playType==="H2"?"二垒安打推进":e.playType==="H3"?"三垒安打推进":"一垒安打推进"
       ,reasonCn=e.playType==="E"?"失误推进":hitReason
       ,p=forcePlanText(plan,t);
-      const chainSeq=Array.isArray(e.chain)?e.chain:[],chainReceiver=chainSeq.length?chainSeq[chainSeq.length-1]:"",errorFielders=Array.isArray(e.fielders)?e.fielders:[];
+      const chainSeq=Array.isArray(e.chain)?e.chain:[],chainReceiver=chainSeq.length?chainSeq[chainSeq.length-1]:"",errorFielders=Array.isArray(e.fielders)?e.fielders:[],throwingError=errorFielders.some(pos=>pos!==chainReceiver&&chainSeq.includes(pos));
       // #797：选完失误责任守备员并进入传球链后不再弹窗打断：
       // 一垒有人且不足两出局、失误者为传球链中的传球者（非链尾接球者）时，按「先取得一出局、随后传球失误未完成双杀」自动处理。
-      const dpException=e.playType==="E"&&r[1]&&l.outs<2&&!t.some(outcome=>String(outcome).startsWith("out"))&&errorFielders.some(pos=>pos!==chainReceiver&&chainSeq.includes(pos))&&isDoublePlayThrowingErrorException({
-        firstBaseOccupied:Boolean(r[1]),outsBefore:l.outs,outsAdded:1,throwingError:true,doublePlayCompleted:false
+      const dpException=e.playType==="E"&&r[1]&&l.outs<2&&!t.some(outcome=>String(outcome).startsWith("out"))&&throwingError&&isDoublePlayThrowingErrorException({
+        firstBaseOccupied:Boolean(r[1]),outsBefore:l.outs,outsAdded:1,throwingError,doublePlayCompleted:false
       });
       let wouldScoreWithoutError=null;
       if(dpException)wouldScoreWithoutError=!1;

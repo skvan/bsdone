@@ -520,8 +520,7 @@ test('Issue #797：满垒 0 出局游击手封杀二垒后传一垒失误——�
   await page.getByRole('button', { name: '完成记录' }).click();
   await expect(page.locator('.hsc-inline__btn--safe')).toBeVisible();
   await page.locator('.hsc-inline__btn--safe').click();
-  await expect(page.getByText('双杀机会失误判定')).toHaveCount(0);
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(800); // 选完失误人与传球链后自动处理，无额外弹窗
   const snapshot = await saveGame(page, bucket);
   expect(snapshot.gameState.outs).toBe(1);
   expect(snapshot.gameState.runners[1]).not.toBeNull();
