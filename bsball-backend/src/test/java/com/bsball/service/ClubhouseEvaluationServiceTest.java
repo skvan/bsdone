@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bsball.common.PageResult;
+import com.bsball.core.CurrentUserHolder;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,6 +31,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class ClubhouseEvaluationServiceTest {
     @Mock
     private StatsService statsService;
+    @Mock
+    private ClubhouseScoreCalibrationService calibrationService;
 
     @InjectMocks
     private ClubhouseEvaluationService service;
@@ -141,7 +144,7 @@ class ClubhouseEvaluationServiceTest {
         Map<String, Object> batting = card(cards(evaluation), "batting");
 
         assertEquals(true, batting.get("available"));
-        assertEquals(90, batting.get("score"));
+        assertEquals(94, batting.get("score"));
         assertEquals("A+", batting.get("grade"));
         assertEquals(0.5, batting.get("reliability"));
         assertEquals("参考值", batting.get("confidenceLabel"));
@@ -149,7 +152,7 @@ class ClubhouseEvaluationServiceTest {
         assertEquals(25, batting.get("ownSample"));
         assertEquals("PA", batting.get("sampleUnit"));
         Map<String, Object> overall = overall(evaluation);
-        assertEquals(90, overall.get("score"));
+        assertEquals(94, overall.get("score"));
         assertEquals(0.5, overall.get("reliability"));
         assertEquals("参考值", overall.get("confidenceLabel"));
         assertEquals("POSITION_PLAYER", overall.get("role"));
@@ -178,7 +181,7 @@ class ClubhouseEvaluationServiceTest {
     }
 
     @Test
-    @DisplayName("混合分项总体评分：最差打击 60 与最佳守备 100 按 55/45 合成 78 分（B）")
+    @DisplayName("混合分项总体评分：最差打击与最佳守备按调整分 55/45 合成 64 分（D）")
     void overallCombinesWorstAndBestDomainScores() {
         Map<String, Object> batting = battingRow(10L, "CF", 50, 40, 0, 0, 0, 0,
                 0, 0, 0, 0, 0, 0);
@@ -194,8 +197,8 @@ class ClubhouseEvaluationServiceTest {
         assertEquals(60, card(cards(evaluation), "batting").get("score"));
         assertEquals(100, card(cards(evaluation), "fielding").get("score"));
         Map<String, Object> overall = overall(evaluation);
-        assertEquals(78, overall.get("score"));
-        assertEquals("B", overall.get("grade"));
+        assertEquals(64, overall.get("score"));
+        assertEquals("D", overall.get("grade"));
     }
 
     @Test
@@ -272,31 +275,37 @@ class ClubhouseEvaluationServiceTest {
     }
 
     @Test
-    @DisplayName("低于展示门槛的分项不参与总体，剩余权重归一化；非投手不返回投球卡")
-    void belowDisplayThresholdExcludesDomain() {
+    @DisplayName("低于原展示门槛的分项仍出评分且不再返回样本不足提示；非投手仍不返回投球卡")
+    void belowDisplayThresholdStillScoresWithoutSampleInsufficientReason() {
         Map<String, Object> lowBatting = battingRow(10L, "CF", 5, 4, 1, 0, 0, 0,
                 1, 0, 0, 0, 0, 0);
         Map<String, Object> lowPitching = pitchingRow(10L, 1.0, 2, 0, 1, 0, 1, 1.5);
         Map<String, Object> lowFielding = fieldingRow(10L, "CF", 1, 3.0, 3, 1, 1, 0);
         Map<String, Object> career = careerStats(lowBatting, lowPitching, lowFielding);
+        stubBattingPool(List.of(lowBatting));
+        stubFieldingPool(List.of(lowFielding));
 
         Map<String, Object> evaluation = service.buildCareer(10L, "BASEBALL", career, "CF");
         List<Map<String, Object>> cards = cards(evaluation);
 
         assertEquals(2, cards.size());
-        assertTrue(cards.stream().noneMatch(row -> "pitching".equals(row.get("domain"))));
-        assertEquals(false, card(cards, "batting").get("available"));
-        assertTrue(String.valueOf(card(cards, "batting").get("reason")).contains("样本不足"));
-        assertEquals(false, card(cards, "fielding").get("available"));
-        assertTrue(String.valueOf(card(cards, "fielding").get("reason")).contains("样本不足"));
-        assertEquals(false, evaluation.get("available"));
+        assertEquals(false, cards.stream().anyMatch(row -> "pitching".equals(row.get("domain"))));
+        Map<String, Object> batting = card(cards, "batting");
+        assertEquals(true, batting.get("available"));
+        assertEquals(68, batting.get("score"));
+        assertEquals("C", batting.get("grade"));
+        assertNull(batting.get("reason"));
+        Map<String, Object> fielding = card(cards, "fielding");
+        assertEquals(true, fielding.get("available"));
+        assertEquals(68, fielding.get("score"));
+        assertNull(fielding.get("reason"));
+        assertEquals(true, evaluation.get("available"));
         Map<String, Object> overall = overall(evaluation);
-        assertNull(overall.get("score"));
-        assertNull(overall.get("grade"));
-        assertEquals(0.0, overall.get("reliability"));
-        assertEquals("样本不足", overall.get("confidenceLabel"));
-        assertEquals(Map.of(), overall.get("weights"));
-        verifyNoInteractions(statsService);
+        assertEquals(68, overall.get("score"));
+        assertEquals("C", overall.get("grade"));
+        assertEquals(0.1, overall.get("reliability"));
+        assertEquals(Map.of("batting", 0.55, "fielding", 0.45), overall.get("weights"));
+        verifyPitchingPoolNotFetched();
     }
 
     @Test
@@ -487,9 +496,9 @@ class ClubhouseEvaluationServiceTest {
         assertEquals(75, axes(batting).get(2).get("percentile"));
         assertEquals(25, axes(batting).get(4).get("percentile"));
         assertEquals(100, axes(batting).get(5).get("percentile"));
-        assertEquals(88, batting.get("score"));
+        assertEquals(89, batting.get("score"));
         assertEquals("A", batting.get("grade"));
-        assertEquals(88, overall(evaluation).get("score"));
+        assertEquals(89, overall(evaluation).get("score"));
     }
 
     @Test
@@ -509,7 +518,7 @@ class ClubhouseEvaluationServiceTest {
 
         assertEquals("POSITION_PLAYER", overall.get("role"));
         assertEquals(Map.of("batting", 0.55, "fielding", 0.45), overall.get("weights"));
-        assertEquals(86, overall.get("score"));
+        assertEquals(84, overall.get("score"));
         assertEquals(0.73, overall.get("reliability"));
     }
 
@@ -575,6 +584,48 @@ class ClubhouseEvaluationServiceTest {
         assertEquals(3, cards(evaluation).size());
         assertNotNull(overall(evaluation).get("score"));
         verifyAllTenantPools();
+    }
+
+    @Test
+    @DisplayName("季度校准分布：按分项与总体收集全部可评分球员的调整分")
+    void calibrationDistributionsCollectAllDomainAndOverallScores() {
+        stubCareerPools(bigBattingPool(), bigPitchingPool(), bigFieldingPool());
+
+        Map<String, List<Double>> distributions = service.calibrationDistributions("BASEBALL");
+
+        assertEquals(4, distributions.size());
+        for (String domain : List.of("batting", "pitching", "fielding", "overall")) {
+            List<Double> values = distributions.get(domain);
+            assertEquals(2, values.size(), domain);
+            assertTrue(values.stream().allMatch(value -> value >= 0.0 && value <= 100.0), domain);
+        }
+        assertTrue(distributions.get("batting").contains(100.0), String.valueOf(distributions.get("batting")));
+        assertTrue(distributions.get("batting").contains(10.0), String.valueOf(distributions.get("batting")));
+    }
+
+    @Test
+    @DisplayName("评分读取当前租户的校准阈值：自定义阈值会改变分项与总体展示分")
+    void storedCalibrationThresholdsDriveScoresForCurrentTenant() {
+        Map<String, Object> lowBatting = battingRow(10L, "CF", 5, 4, 1, 0, 0, 0,
+                1, 0, 0, 0, 0, 0);
+        stubBattingPool(List.of(lowBatting));
+        Map<String, double[]> custom = new LinkedHashMap<>();
+        for (String domain : ClubhouseScoreCalibrationService.DOMAINS) {
+            custom.put(domain, new double[]{10, 20, 30, 40, 50, 60, 70});
+        }
+        when(calibrationService.thresholds(9L, "BASEBALL")).thenReturn(custom);
+        CurrentUserHolder.set(1L, 9L);
+        try {
+            Map<String, Object> evaluation = service.buildScoped(
+                    10L, "BASEBALL", careerStats(lowBatting, Map.of(), Map.of()), "CF",
+                    List.of(), List.of(), "全租户生涯");
+            // 低样本且对比池为空 → 调整分 50；默认阈值约 68 分，自定义阈值 50 为 C 段下界 → 85 分
+            assertEquals(85, card(cards(evaluation), "batting").get("score"));
+            assertEquals(85, overall(evaluation).get("score"));
+            verify(calibrationService).thresholds(9L, "BASEBALL");
+        } finally {
+            CurrentUserHolder.clear();
+        }
     }
 
     @Test

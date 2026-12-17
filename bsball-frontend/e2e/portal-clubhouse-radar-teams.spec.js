@@ -240,4 +240,11 @@ test('评价雷达隐藏分位数：不显示 P 标签/指标分位/强项提升
   await expect(batting.locator('.radar-axis-value')).toHaveCount(6);
   await expect(batting.locator('.radar-metric em').first()).toHaveText('0.300');
   await expect(batting.locator('.radar-highlights b')).toHaveCount(2);
+
+  // 可靠性提示与数值当前前端隐藏（预留后续 VIP/付费功能）；mock 仍返回 reliability/confidenceLabel
+  await expect(panel).not.toContainText('可靠');
+  await expect(panel).not.toContainText('样本充足');
+  await expect(panel).not.toContainText('参考值');
+  await expect(panel).not.toContainText('样本不足');
+  await expect(panel.locator('.eo-confidence, .radar-confidence, .eo-reliability, .radar-reliability')).toHaveCount(0);
 });
