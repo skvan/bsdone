@@ -3203,8 +3203,8 @@ async function goUnclaimed() {
     publicUnavailable.value = true;
     return;
   }
-  ElMessage.warning(translate('clubhouse.toast.unclaimed'));
-  await router.replace({ name: 'PortalHome', params: { tenantCode: tenantCode.value } });
+  // 未关联球员档案：不弹提示，直接回到大区选择页（按大区浏览）
+  await router.replace({ name: 'PortalRegionSelect', params: { tenantCode: tenantCode.value } });
 }
 
 function goPortal() {
