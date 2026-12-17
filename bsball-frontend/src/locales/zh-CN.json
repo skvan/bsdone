@@ -2774,6 +2774,11 @@
       "performance": {
         "label": "数据表现"
       },
+      "playerStats": {
+        "label": "数据统计",
+        "loadFailed": "数据统计加载失败",
+        "drillHint": "点击指标查看按场明细"
+      },
       "schedule": {
         "label": "接下来的比赛"
       },

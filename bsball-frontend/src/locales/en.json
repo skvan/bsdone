@@ -2767,6 +2767,11 @@
       "performance": {
         "label": "Stats"
       },
+      "playerStats": {
+        "label": "Player Stats",
+        "loadFailed": "Failed to load player stats",
+        "drillHint": "Click a stat to view game-by-game details"
+      },
       "schedule": {
         "label": "Upcoming Games"
       },

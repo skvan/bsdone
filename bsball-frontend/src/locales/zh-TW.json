@@ -2774,6 +2774,11 @@
       "performance": {
         "label": "資料表現"
       },
+      "playerStats": {
+        "label": "數據統計",
+        "loadFailed": "數據統計載入失敗",
+        "drillHint": "點擊指標查看按場明細"
+      },
       "schedule": {
         "label": "接下來的比賽"
       },

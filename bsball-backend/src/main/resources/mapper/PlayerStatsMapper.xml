@@ -375,6 +375,8 @@
           AND e.deleted_at IS NULL
           AND COALESCE(g.include_stats_in_ranking, true) = true
         <include refid="gameModeFilter"/>
+        <if test="teamId != null">AND s.team_id = #{teamId}</if>
+        <include refid="eventIdsFilter"/>
         <include refid="battingRowWhereCareerLeaders"/>
         GROUP BY e.id, e.name, e.season
         ORDER BY e.season DESC, e.id DESC
@@ -433,6 +435,8 @@
           AND e.deleted_at IS NULL
           AND COALESCE(g.include_stats_in_ranking, true) = true
         <include refid="gameModeFilter"/>
+        <if test="teamId != null">AND s.team_id = #{teamId}</if>
+        <include refid="eventIdsFilter"/>
           AND s.is_pitcher = 1
           AND s.ip IS NOT NULL AND s.ip > 0
         GROUP BY e.id, e.name, e.season
@@ -465,6 +469,8 @@
           AND e.deleted_at IS NULL
           AND COALESCE(g.include_stats_in_ranking, true) = true
         <include refid="gameModeFilter"/>
+        <if test="teamId != null">AND s.team_id = #{teamId}</if>
+        <include refid="eventIdsFilter"/>
           AND <include refid="fieldingCountedPlayerRow"/>
         GROUP BY e.id, e.name, e.season
         ORDER BY e.season DESC, e.id DESC
@@ -485,6 +491,7 @@
               AND g.deleted_at IS NULL
               AND e.deleted_at IS NULL
             <include refid="gameModeFilter"/>
+            <if test="teamId != null">AND s.team_id = #{teamId}</if>
               AND g.event_id IN
               <foreach collection="eventIds" item="eid" open="(" separator="," close=")">
                   #{eid}
@@ -619,6 +626,8 @@
           AND COALESCE(g.include_stats_in_ranking, true) = true
         <include refid="gameModeFilter"/>
         <include refid="battingRowWhereCareerLeaders"/>
+        <if test="teamId != null">AND s.team_id = #{teamId}</if>
+        <include refid="eventIdsFilter"/>
         <if test="eventId != null">AND g.event_id = #{eventId}</if>
         <if test="season != null and season != ''">AND e.season = #{season}</if>
     </sql>
@@ -657,6 +666,8 @@
           AND e.deleted_at IS NULL
           AND COALESCE(g.include_stats_in_ranking, true) = true
         <include refid="gameModeFilter"/>
+        <if test="teamId != null">AND s.team_id = #{teamId}</if>
+        <include refid="eventIdsFilter"/>
           AND s.is_pitcher = 1
           AND s.ip IS NOT NULL AND s.ip &gt; 0
         <if test="eventId != null">AND g.event_id = #{eventId}</if>
@@ -697,6 +708,8 @@
           AND e.deleted_at IS NULL
           AND COALESCE(g.include_stats_in_ranking, true) = true
         <include refid="gameModeFilter"/>
+        <if test="teamId != null">AND s.team_id = #{teamId}</if>
+        <include refid="eventIdsFilter"/>
           AND <include refid="fieldingCountedPlayerRow"/>
         <if test="eventId != null">AND g.event_id = #{eventId}</if>
         <if test="season != null and season != ''">AND e.season = #{season}</if>

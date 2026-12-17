@@ -16,19 +16,20 @@ class ClubhouseModuleCatalogTest {
     void defaultModulesArePackedOnBoard() {
         List<Map<String, Object>> modules = ClubhouseModuleCatalog.defaultModules();
 
-        assertEquals(9, modules.size());
+        assertEquals(10, modules.size());
         assertEquals(List.of("ranks", "evaluation", "spray", "milestones", "performance",
-                "teams", "schedule", "recentGames", "quickLinks"),
+                "playerStats", "teams", "schedule", "recentGames", "quickLinks"),
                 modules.stream().map(row -> row.get("key")).toList());
         assertGeometry(modules, 0, "ranks", 0, 0, 1216, 220);
         assertGeometry(modules, 1, "evaluation", 0, 236, 1216, 700);
         assertGeometry(modules, 2, "spray", 0, 952, 1216, 520);
         assertGeometry(modules, 3, "milestones", 0, 1488, 1216, 500);
         assertGeometry(modules, 4, "performance", 0, 2004, 800, 500);
-        assertGeometry(modules, 5, "teams", 816, 2004, 400, 300);
-        assertGeometry(modules, 6, "schedule", 0, 2520, 800, 560);
-        assertGeometry(modules, 7, "recentGames", 0, 3096, 800, 320);
-        assertGeometry(modules, 8, "quickLinks", 816, 3096, 400, 220);
+        assertGeometry(modules, 5, "playerStats", 0, 2520, 1216, 720);
+        assertGeometry(modules, 6, "teams", 0, 3256, 400, 300);
+        assertGeometry(modules, 7, "schedule", 416, 3256, 800, 560);
+        assertGeometry(modules, 8, "recentGames", 0, 3832, 800, 320);
+        assertGeometry(modules, 9, "quickLinks", 816, 3832, 400, 220);
         modules.forEach(row -> assertEquals(true, row.get("enabled")));
     }
 
@@ -49,7 +50,7 @@ class ClubhouseModuleCatalogTest {
     void catalogReturnsPixelMetadata() {
         List<Map<String, Object>> catalog = ClubhouseModuleCatalog.catalog();
 
-        assertEquals(9, catalog.size());
+        assertEquals(10, catalog.size());
         assertEquals("队内坐标", catalog.get(0).get("label"));
         assertEquals("打击落点", catalog.get(2).get("label"));
         assertEquals("生涯里程碑", catalog.get(3).get("label"));
@@ -66,10 +67,15 @@ class ClubhouseModuleCatalogTest {
         assertEquals(500, catalog.get(4).get("defaultHeight"));
         assertEquals(360, catalog.get(4).get("minWidth"));
         assertEquals(320, catalog.get(4).get("minHeight"));
-        assertEquals(400, catalog.get(5).get("defaultWidth"));
-        assertEquals(300, catalog.get(5).get("defaultHeight"));
-        assertEquals(280, catalog.get(5).get("minWidth"));
-        assertEquals(220, catalog.get(5).get("minHeight"));
+        assertEquals("数据统计", catalog.get(5).get("label"));
+        assertEquals(1216, catalog.get(5).get("defaultWidth"));
+        assertEquals(720, catalog.get(5).get("defaultHeight"));
+        assertEquals(720, catalog.get(5).get("minWidth"));
+        assertEquals(360, catalog.get(5).get("minHeight"));
+        assertEquals(400, catalog.get(6).get("defaultWidth"));
+        assertEquals(300, catalog.get(6).get("defaultHeight"));
+        assertEquals(280, catalog.get(6).get("minWidth"));
+        assertEquals(220, catalog.get(6).get("minHeight"));
         assertFalse(catalog.get(0).containsKey("span"));
         assertFalse(catalog.get(0).containsKey("minSpan"));
     }

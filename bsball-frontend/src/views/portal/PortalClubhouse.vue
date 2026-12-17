@@ -572,6 +572,25 @@
           </section>
 
           <section
+            v-if="isModuleVisible('playerStats')"
+            class="panel dashboard-module"
+            data-module-key="playerStats"
+            :tabindex="layoutEditing ? 0 : undefined"
+            :style="moduleLayoutStyle('playerStats')"
+            @click="selectModule('playerStats')"
+            @pointerdown="startModulePointer('playerStats', $event)"
+            @keydown="onModuleKeydown('playerStats', $event)"
+          >
+            <ClubhousePlayerStats
+              :player-id="player.id"
+              :public-player-id="publicPlayerId"
+              :readonly-view="readonly"
+              :scope-params="playerStatsScope"
+              :scope-label="scopeLabel"
+            />
+          </section>
+
+          <section
             v-if="isModuleVisible('schedule')"
             class="panel dashboard-module"
             data-module-key="schedule"
@@ -907,6 +926,7 @@ import Sortable from 'sortablejs';
 import dayjs from 'dayjs';
 import { clubhouseApi, publicClubhouseApi } from '../../api/clubhouse';
 import ClubhousePlayerCard from '../../components/portal/ClubhousePlayerCard.vue';
+import ClubhousePlayerStats from '../../components/portal/ClubhousePlayerStats.vue';
 import ClubhouseSharePanel from '../../components/portal/ClubhouseSharePanel.vue';
 import ClubhouseImagePreview from '../../components/portal/ClubhouseImagePreview.vue';
 import { captureClubhouseLongImage, downloadBlob } from '../../utils/clubhouseLongImage.js';
@@ -956,7 +976,7 @@ function statMatrixLabel(key) {
 
 const SCOPE_ALL = 0;
 const DEFAULT_RANK_KEYS = ['batting.avg', 'batting.h', 'batting.obp', 'batting.rbi'];
-const DEFAULT_MODULE_KEYS = ['ranks', 'evaluation', 'spray', 'milestones', 'performance', 'teams', 'schedule', 'recentGames', 'quickLinks'];
+const DEFAULT_MODULE_KEYS = ['ranks', 'evaluation', 'spray', 'milestones', 'performance', 'playerStats', 'teams', 'schedule', 'recentGames', 'quickLinks'];
 const CONFIG_VERSION = 4;
 const CONFIG_LAYOUT = 'v4-board';
 const MILESTONE_TRACK_INSET = 4;
@@ -980,6 +1000,7 @@ const MODULE_LABEL_KEYS = {
   spray: 'clubhouse.modules.spray.label',
   milestones: 'clubhouse.modules.milestones.label',
   performance: 'clubhouse.modules.performance.label',
+  playerStats: 'clubhouse.modules.playerStats.label',
   schedule: 'clubhouse.modules.schedule.label',
   recentGames: 'clubhouse.modules.recentGames.label',
   teams: 'clubhouse.modules.teams.label',
@@ -1288,6 +1309,12 @@ const scopeLeague = computed(() => {
   const scope = data.value?.scope;
   return scope && !scope.leagueAll ? { name: scope.leagueName, count: scope.eventCount || 0 } : null;
 });
+const playerStatsScope = computed(() => ({
+  teamId: teamId.value || null,
+  leagueId: leagueId.value || null,
+  eventId: eventId.value || null,
+  gameMode: gameMode.value
+}));
 const shareEnabled = computed(() => Boolean(data.value?.config?.share?.enabled));
 const sharePreview = computed(() => buildClubhouseShareMeta(
   player.value,
