@@ -75,7 +75,6 @@ export const ROUTE_TITLE_KEYS = {
   PortalStarPlayers: "route.starPlayers",
   PortalTeamDetail: "route.teamDetail",
   PortalStadiumDetail: "route.stadiumDetail",
-  PortalPlayerDetail: "route.playerDetail",
   PortalStats: "route.stats",
   PortalClubhouse: "route.clubhouse",
   PortalIntro: "route.intro",

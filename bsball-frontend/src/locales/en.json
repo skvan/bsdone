@@ -2785,6 +2785,9 @@
         "label": "Shortcuts"
       }
     },
+    "publicProfile": {
+      "title": "Player Details"
+    },
     "settings": {
       "title": "Data settings",
       "modulesTitle": "Module layout",

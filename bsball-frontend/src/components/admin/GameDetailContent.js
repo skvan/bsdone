@@ -727,7 +727,7 @@ var Sl={
     }
     function Ne(e){
       return{
-        name:"PortalPlayerDetail",params:{
+        name:"PortalClubhouseShare",params:{
           id:e
         }
         

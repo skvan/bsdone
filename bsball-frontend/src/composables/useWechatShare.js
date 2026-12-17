@@ -2,8 +2,7 @@ import { watch } from 'vue';
 import { initWechatShare, updateShareData } from '../utils/wechatJssdk.js';
 
 const PLATFORM_NAME = 'BSD棒垒球数据平台';
-const SHARE_ROUTE_NAME = 'PortalPlayerDetail';
-const CLUBHOUSE_SHARE_ROUTE_NAME = 'PortalClubhouseShare';
+const SHARE_ROUTE_NAME = 'PortalClubhouseShare';
 
 function currentOrigin() {
   return typeof location !== 'undefined' && location.origin ? location.origin : '';
@@ -27,7 +26,7 @@ export function buildClubhouseShareUrl(router, playerId, source, tenantCode, sco
   });
   if (scope.gameMode) query.gameMode = scope.gameMode;
   const href = router.resolve({
-    name: CLUBHOUSE_SHARE_ROUTE_NAME,
+    name: SHARE_ROUTE_NAME,
     params: { tenantCode: String(tenantCode || ''), id: String(playerId) },
     query
   }).href;

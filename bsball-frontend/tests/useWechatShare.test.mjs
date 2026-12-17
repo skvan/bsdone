@@ -11,7 +11,7 @@ function fakeRouter(base = '/bs-ball/') {
   return {
     resolve({ params, query }) {
       const q = query && query.from ? `?from=${query.from}` : '';
-      return { href: `${base}${params.tenantCode}/players/${params.id}${q}` };
+      return { href: `${base}${params.tenantCode}/players/${params.id}/clubhouse${q}` };
     }
   };
 }
@@ -44,11 +44,11 @@ test('buildPlayerShareUrl：含 base 与 from，playerId 字符串化', () => {
   const router = fakeRouter();
   assert.equal(
     buildPlayerShareUrl(router, 9, 'share', 'team1'),
-    'https://www.bsdone.com/bs-ball/team1/players/9?from=share'
+    'https://www.bsdone.com/bs-ball/team1/players/9/clubhouse?from=share'
   );
   assert.equal(
     buildPlayerShareUrl(router, 9, 'poster', 'team1'),
-    'https://www.bsdone.com/bs-ball/team1/players/9?from=poster'
+    'https://www.bsdone.com/bs-ball/team1/players/9/clubhouse?from=poster'
   );
 });
 

@@ -106,7 +106,7 @@
         </div>
       </section>
 
-      <div class="identity-band">
+      <div v-if="!readonly" class="identity-band">
         <div class="id-item"><span>{{ translate('clubhouse.header.position') }}</span><b>{{ primaryPosition }}</b></div>
         <div class="id-item"><span>{{ translate('clubhouse.header.throwBat') }}</span><b>{{ throwBatLabel }}</b></div>
         <div class="id-item"><span>{{ translate('clubhouse.header.heightWeight') }}</span><b><em>{{ player.height || '-' }}</em> / {{ player.weight || '-' }}</b></div>
@@ -115,7 +115,7 @@
 
       <template v-if="readonly">
         <section class="panel public-profile-panel" data-module-key="playerInfo">
-          <div class="panel-head"><div><span class="kicker">PLAYER PROFILE</span><h3>{{ translate('player.profile') }}</h3></div></div>
+          <div class="panel-head"><div><span class="kicker">PLAYER PROFILE</span><h3>{{ translate('clubhouse.publicProfile.title') }}</h3></div></div>
           <dl v-if="publicProfileItems.length" class="public-profile-list">
             <template v-for="item in publicProfileItems" :key="item.label">
               <dt>{{ item.label }}</dt><dd>{{ item.value }}</dd>
@@ -1136,7 +1136,12 @@ const publicProfileItems = computed(() => {
   };
   if (profile.name && profile.shortName && profile.name !== profile.shortName) add('player.bio.fullName', profile.name);
   add('player.bio.nickname', profile.nickname);
-  add('player.bio.born', profile.birthDate);
+  add('clubhouse.header.position', primaryPosition.value);
+  add('clubhouse.header.throwBat', throwBatLabel.value);
+  if (profile.height || profile.weight) {
+    add('clubhouse.header.heightWeight', `${profile.height || '-'}cm / ${profile.weight || '-'}kg`);
+  }
+  add('player.bio.born', [profile.birthDate, profile.birthPlace].filter(Boolean).join(' · '));
   add('player.bio.draft', profile.draft);
   add('player.bio.education', profile.education);
   add('player.bio.debut', profile.debut);
@@ -3290,7 +3295,7 @@ function goAccount() {
   router.push({ name: 'PortalAccountProfile', params: { tenantCode: tenantCode.value } });
 }
 function goPublicProfile() {
-  if (player.value.id) router.push({ name: 'PortalPlayerDetail', params: { tenantCode: tenantCode.value, id: player.value.id } });
+  if (player.value.id) router.push({ name: 'PortalClubhouseShare', params: { tenantCode: tenantCode.value, id: player.value.id } });
 }
 function goTeam() {
   const team = scopeTeam.value || availableTeams.value[0];

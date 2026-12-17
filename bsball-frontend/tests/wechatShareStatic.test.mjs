@@ -73,16 +73,24 @@ test('PlayerShareCard/Dialog：二维码与品牌区补丁锚点', () => {
   }
 });
 
-test('PortalPlayerDetail：回流横幅补丁锚点', () => {
-  const src = read('src/views/portal/PortalPlayerDetail.js');
-  assert.match(src, /share-landing-banner/);
-  assert.match(src, /extractShareSource/);
-  assert.match(src, /手工补丁/);
-  assert.match(src, /bs-share-landing-dismissed/);
-  assert.match(src, /sessionStorage\.setItem\("bs-share-landing-dismissed", "1"\)/);
-  const css = read('src/styles/legacy/portal-player-detail.css');
-  assert.match(css, /\.share-landing-banner\[data-v-4b84f8d2\]/);
-  assert.match(css, /\.share-landing-banner__text\[data-v-4b84f8d2\]/);
+test('旧个人详情页已移除：门户球员入口直连个人主页', () => {
+  assert.throws(() => read('src/views/portal/PortalPlayerDetail.js'), '旧个人详情页组件仍存在');
+  const router = read('src/router/index.js');
+  assert.ok(!router.includes('PortalPlayerDetail'), '路由仍保留旧球员详情页');
+  assert.ok(router.includes("name: 'PortalClubhouseShare'"), '缺少统一公开个人主页路由');
+  for (const file of [
+    'src/views/portal/PortalTeamDetail.js',
+    'src/views/portal/PortalStats.js',
+    'src/views/portal/StarPlayers.js',
+    'src/views/portal/PortalFreeAgents.js',
+    'src/views/portal/PortalAccountProfile.js',
+    'src/views/portal/PortalMyTeam.vue',
+    'src/components/portal/myteam/MyTeamStatsPanel.vue',
+    'src/components/admin/GameDetailContent.js'
+  ]) {
+    const src = read(file);
+    assert.ok(src.includes('/clubhouse') || src.includes('PortalClubhouseShare'), `${file} 球员入口未指向个人主页`);
+  }
 });
 
 test('PortalVisitHitList：来源列补丁锚点', () => {

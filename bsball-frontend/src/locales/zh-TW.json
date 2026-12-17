@@ -2792,6 +2792,9 @@
         "label": "快捷入口"
       }
     },
+    "publicProfile": {
+      "title": "個人詳情"
+    },
     "settings": {
       "title": "資料設定",
       "modulesTitle": "模組布局",

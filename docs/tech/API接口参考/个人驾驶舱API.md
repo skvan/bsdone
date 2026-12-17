@@ -171,7 +171,7 @@
 
 ### GET /api/player/{playerId}/clubhouse
 
-参数与 `/api/account/clubhouse` 一致（`teamId` / `leagueId` / `eventId` / `gameMode`）。公开视图仅返回所需字段：`player`（含 `claimed` 与资料字段）、`teams`、`scope`、`events`、`gameModes`、`stats` 与 `evaluation.overall`（仅总览字段，不含 `cards`）；不下发 `config`、`moduleCatalog`、`milestoneCatalog`、`performance`、`ranks`、`schedule`、`nextGame`、`recentGames`。链接可携带范围参数，公开页按该范围锁定展示。旧门户个人详情页 `/players/:id` 重定向到 `/players/:id/clubhouse` 并保留查询参数与 hash。
+参数与 `/api/account/clubhouse` 一致（`teamId` / `leagueId` / `eventId` / `gameMode`）。公开视图仅返回所需字段：`player`（含 `claimed` 与资料字段）、`teams`、`scope`、`events`、`gameModes`、`stats` 与 `evaluation.overall`（仅总览字段，不含 `cards`）；不下发 `config`、`moduleCatalog`、`milestoneCatalog`、`performance`、`ranks`、`schedule`、`nextGame`、`recentGames`。链接可携带范围参数，公开页按该范围锁定展示。门户旧个人详情页（原 `/players/:id`）已移除，球队页/数据排行/自由球员/个人档案等入口直接指向 `/players/:id/clubhouse`（统一公开个人主页）。
 
 ### GET /api/player/{playerId}/clubhouse/milestones
 

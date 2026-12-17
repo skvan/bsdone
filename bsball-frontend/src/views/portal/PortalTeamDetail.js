@@ -875,7 +875,7 @@ var is={
         class:"person-card-roster-name",title:He(a)
       }
       ,v(He(a)),9,Ns)])]))),128))])])):_("",!0),m("div",Ls,[m("h2",null,v(l(n)("teamDetail.playerList")),1),m("div",As,[(r(!0),d(z,null,Z(Wa.value,a=>(r(),A(g,{
-        key:a.id,to:l(J)(`players/${a.id}`),class:"person-card-roster portal-card-link"
+        key:a.id,to:l(J)(`players/${a.id}/clubhouse`),class:"person-card-roster portal-card-link"
       }
       ,{
         default:p(()=>[m("div",Rs,[i(K,{
@@ -1084,7 +1084,7 @@ var is={
             ref_key:"teamPitchingTableRef",ref:Oe,rows:ge.value,"row-key":l(de),"is-mobile":E.value,"empty-text":l(n)("stats.noData"),"default-sort":{
               prop:gt.value,order:ht.value
             }
-            ,"index-offset":($.value-1)*T.value,"show-team-column":!1,"metric-cols":l(ha),"metric-key-prefix":"tp-","is-stats-rate-col":l(Ze),"format-stats-rate":l(Qe),"format-position-display":Xe,"player-avatar":qe,"player-link":a=>l(J)(`players/${a}`),"team-link":a=>l(J)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,onSortChange:Qa,onRowClick:ka
+            ,"index-offset":($.value-1)*T.value,"show-team-column":!1,"metric-cols":l(ha),"metric-key-prefix":"tp-","is-stats-rate-col":l(Ze),"format-stats-rate":l(Qe),"format-position-display":Xe,"player-avatar":qe,"player-link":a=>l(J)(`players/${a}/clubhouse`),"team-link":a=>l(J)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,onSortChange:Qa,onRowClick:ka
           }
           ,null,8,["rows","row-key","is-mobile","empty-text","default-sort","index-offset","metric-cols","is-stats-rate-col","format-stats-rate","player-link","team-link"]),m("div",{
             class:V(["stats-pagination-wrap",{
@@ -1108,7 +1108,7 @@ var is={
             ref_key:"teamBattingTableRef",ref:Ge,rows:fe.value,"row-key":l(de),"is-mobile":E.value,"empty-text":l(n)("stats.noData"),"default-sort":{
               prop:pt.value,order:ft.value
             }
-            ,"index-offset":(U.value-1)*T.value,"show-team-column":!1,"metric-cols":l(fa),"metric-key-prefix":"tb-","is-stats-rate-col":l(Ze),"format-stats-rate":l(Qe),"format-position-display":Xe,"player-avatar":qe,"player-link":a=>l(J)(`players/${a}`),"team-link":a=>l(J)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,onSortChange:ja,onRowClick:Pa
+            ,"index-offset":(U.value-1)*T.value,"show-team-column":!1,"metric-cols":l(fa),"metric-key-prefix":"tb-","is-stats-rate-col":l(Ze),"format-stats-rate":l(Qe),"format-position-display":Xe,"player-avatar":qe,"player-link":a=>l(J)(`players/${a}/clubhouse`),"team-link":a=>l(J)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,onSortChange:ja,onRowClick:Pa
           }
           ,null,8,["rows","row-key","is-mobile","empty-text","default-sort","index-offset","metric-cols","is-stats-rate-col","format-stats-rate","player-link","team-link"]),m("div",{
             class:V(["stats-pagination-wrap",{
@@ -1132,7 +1132,7 @@ var is={
             ref_key:"teamFieldingTableRef",ref:Ve,rows:he.value,"row-key":l(de),"is-mobile":E.value,"empty-text":l(n)("stats.noData"),"default-sort":{
               prop:yt.value,order:_t.value
             }
-            ,"index-offset":(Y.value-1)*T.value,"show-team-column":!1,"position-column-width":Ca.value,"metric-cols":l(ga),"metric-key-prefix":"tf-","is-stats-rate-col":l(Ze),"format-stats-rate":l(Qe),"format-position-display":Xe,"player-avatar":qe,"player-link":a=>l(J)(`players/${a}`),"team-link":a=>l(J)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,onSortChange:Za,onRowClick:Ea
+            ,"index-offset":(Y.value-1)*T.value,"show-team-column":!1,"position-column-width":Ca.value,"metric-cols":l(ga),"metric-key-prefix":"tf-","is-stats-rate-col":l(Ze),"format-stats-rate":l(Qe),"format-position-display":Xe,"player-avatar":qe,"player-link":a=>l(J)(`players/${a}/clubhouse`),"team-link":a=>l(J)(`teams/${a}`),"show-mobile-name-popover-on-number-click":!0,onSortChange:Za,onRowClick:Ea
           }
           ,null,8,["rows","row-key","is-mobile","empty-text","default-sort","index-offset","position-column-width","metric-cols","is-stats-rate-col","format-stats-rate","player-link","team-link"]),m("div",{
             class:V(["stats-pagination-wrap",{

@@ -1,5 +1,5 @@
-// 个人主页全面开放（Issue #794 PR B）：免登录可看任意球员主页（仅球星卡/个人信息/数据统计）；
-// 旧 /players/:id 重定向到统一个人主页；/me 分享面板不再有公开开关。
+// 个人主页全面开放（Issue #794 PR B）：免登录可看任意球员主页（仅球星卡/个人详情/数据统计）；
+// 旧个人详情页已移除（/players/:id 不再存在）；/me 分享面板不再有公开开关。
 // 运行：npx playwright test e2e/portal-clubhouse-share-public.spec.js
 import { test, expect } from '@playwright/test';
 
@@ -230,20 +230,15 @@ test('公开主页全面开放：免登录可看，仅球星卡/个人信息/数
   expect(state.publicRequests.some((request) => request.includes('/clubhouse/sprays'))).toBe(false);
 });
 
-test('旧个人详情页路径：重定向到统一公开个人主页并保留范围参数', async ({ page }) => {
+test('旧个人详情页路径 /players/:id 已移除，不再渲染详情页', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
   await mockShareApi(page);
 
-  await page.goto(`/bs-ball/${TENANT}/players/10?from=share&teamId=1&eventId=11&gameMode=BASEBALL#career`);
+  await page.goto(`/bs-ball/${TENANT}/players/10?from=share&teamId=1`);
 
-  await expect(page).toHaveURL(/\/players\/10\/clubhouse\?/, { timeout: 20000 });
-  await expect(page).toHaveURL(/from=share/);
-  await expect(page).toHaveURL(/teamId=1/);
-  await expect(page).toHaveURL(/eventId=11/);
-  await expect(page).toHaveURL(/gameMode=BASEBALL/);
-  await expect(page).toHaveURL(/#career$/);
-  await expect(page.locator('.public-badge')).toContainText('公开只读');
-  await expect(page.locator('[data-module-key="playerStats"]')).toBeVisible();
+  await expect(page).toHaveURL(/\/404(\?|$)/, { timeout: 20000 });
+  await expect(page.locator('.portal-player-detail')).toHaveCount(0);
+  await expect(page.locator('[data-module-key="playerStats"]')).toHaveCount(0);
 });
 
 test('公开主页：球员不存在/跨租户时展示空态，不跳登录', async ({ page }) => {

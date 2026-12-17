@@ -153,16 +153,6 @@ const routes = [
         { path: 'teams/:id', name: 'PortalTeamDetail', component: PortalTeamDetail },
         { path: 'stadiums/:id', name: 'PortalStadiumDetail', component: PortalStadiumDetail },
         { path: 'players/:id/clubhouse', name: 'PortalClubhouseShare', component: PortalClubhouse, meta: { title: '个人主页', readonly: true } },
-        {
-          path: 'players/:id',
-          name: 'PortalPlayerDetail',
-          redirect: (to) => ({
-            name: 'PortalClubhouseShare',
-            params: { tenantCode: to.params.tenantCode, id: to.params.id },
-            query: to.query,
-            hash: to.hash
-          })
-        },
         { path: 'stats', name: 'PortalStats', component: PortalStats },
         { path: 'docs/:id', name: 'PortalAnnouncementDoc', component: AnnouncementDoc },
         { path: 'me', name: 'PortalClubhouse', component: PortalClubhouse, meta: { title: '我的主场', requiresPortalAuth: true } },
