@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * 个人驾驶舱总体评分的支撑算法：wOBA、FIP、小样本可靠性、60–100 展示分换算与守位分组。
+ * 个人驾驶舱总体评分的支撑算法：wOBA、FIP、小样本可靠性与守位分组。
  *
  * <p>首版 wOBA 使用固定业余近似权重，不按赛季/联赛动态校准；FIP 的常数由当前租户同运动类型的
  * 投球池反推，使联盟平均 FIP 对齐联盟平均 ERA。投球局数（ip）沿用项目统计行的棒球记法
@@ -22,8 +22,6 @@ public final class ClubhouseRatingSupport {
     private static final double WOBA_HOME_RUN = 2.00;
     private static final double WOBA_STOLEN_BASE = 0.20;
     private static final double WOBA_CAUGHT_STEALING = 0.40;
-    private static final double DISPLAY_MIN = 60.0;
-    private static final double DISPLAY_MAX = 100.0;
 
     private ClubhouseRatingSupport() {
     }
@@ -100,8 +98,8 @@ public final class ClubhouseRatingSupport {
     /**
      * 向 50 分中位收缩：{@code 50 + (score − 50) × reliability}。
      *
-     * <p>收缩在 0–100 百分位制空间内进行，50 为中位基准；展示时再经
-     * {@link #displayScore(double)} 换算为 60–100 分（中位基准对应 80 分）。</p>
+     * <p>收缩在 0–100 百分位制空间内进行，50 为中位基准；展示时按
+     * {@link ClubhouseScoreCalibrationService#score(double, double[])} 的校准曲线换算为 60–100 分。</p>
      *
      * @param score       原始分项百分位制评分（0–100）
      * @param reliability 0–1 的可靠性系数
@@ -109,20 +107,6 @@ public final class ClubhouseRatingSupport {
      */
     public static double shrink(double score, double reliability) {
         return 50.0 + (score - 50.0) * reliability;
-    }
-
-    /**
-     * 将 0–100 百分位制评分线性换算为 60–100 展示分：{@code 60 + score × 0.4}。
-     *
-     * <p>百分位 0 对应 60 分、50 对应 80 分、100 对应 100 分；越界输入先截断到 0–100。
-     * 分项评分在收缩之后调用本方法换算，总体评分由各分项展示分加权合并。</p>
-     *
-     * @param percentileScore 0–100 百分位制评分
-     * @return 60–100 展示分
-     */
-    public static double displayScore(double percentileScore) {
-        double clamped = Math.max(0.0, Math.min(100.0, percentileScore));
-        return DISPLAY_MIN + (DISPLAY_MAX - DISPLAY_MIN) * clamped / 100.0;
     }
 
     /**
