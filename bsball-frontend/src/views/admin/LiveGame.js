@@ -5843,21 +5843,22 @@ var sg={
       let dpException=!1,wouldScoreWithoutError=null;
       if(e.playType==="E"&&r[1]&&l.outs<2&&!t.some(outcome=>String(outcome).startsWith("out"))){
         const answer=await LgPick([
-          {key:"yes",label:"是：先造成一個出局，之後傳球失誤未完成雙殺"},
-          {key:"no",label:"否：不是此雙殺特例"}
-        ],"雙殺機會失誤","一壘有人且不到兩出局。請確認本球是否實際先造成一個出局，再因傳球失誤未完成雙殺。取消會放棄本次記錄。");
+          {key:"yes",label:"是：先取得 1 出局，随后传球失误未完成双杀（失误照记 E、跑者得分不记打点）"},
+          {key:"no",label:"否：没有先取得出局（按普通失误上垒记录）"}
+        ],"双杀机会失误判定","一垒有人且不足两出局：本球是否先取得一个出局，随后因传球失误未能完成双杀？");
         if(answer==null)return;
         dpException=answer==="yes"&&isDoublePlayThrowingErrorException({
           firstBaseOccupied:Boolean(r[1]),outsBefore:l.outs,outsAdded:1,throwingError:true,doublePlayCompleted:false
         });
+        dpException&&(wouldScoreWithoutError=!1)
       }
       if(e.playType==="E"&&!dpException&&plan.homeRunners.length&&t[0]==="safe"){
         const decision=await askErrorRunRbiDecision(plan.homeRunners[0].runner);
         if(decision==null)return;
         wouldScoreWithoutError=decision.wouldScoreWithoutError
       }
-      pushHitSpray(dpException?"FC":e.playType,0,e.opts);
-      const runCause=e.playType==="E"&&!dpException?"ERROR":dpException?"FC":"HIT";
+      pushHitSpray(e.playType,0,e.opts);
+      const runCause=e.playType==="E"?"ERROR":"HIT";
       applyForcedHomeOutcomes(plan,t,{
         runCause,wouldScoreWithoutError,reasonCn,batter:a,pitcher:s
       }
@@ -5867,7 +5868,7 @@ var sg={
       ),fn.value||Ge(forcePlanAnimation(plan));
       if(dpException){
         for(const base of [1,2,3])if(l.runners[base]===r[1])l.runners[base]=null;
-        Bt(Gt(r[1],"雙殺機會先取得一出局（後續傳球失誤，未完成雙殺）")),is("FC")
+        Bt(Gt(r[1],"双杀机会先取得一出局（后续传球失误，未完成双杀）")),is("E")
       }
       const g=w=>au(w,{
         bipCode:e.opts?.bipCode,sprayZone:e.opts?.sprayZone,sprayFieldPos:e.opts?.sprayFieldPos,sprayX:e.opts?.sprayX,sprayY:e.opts?.sprayY,sprayDepth:e.opts?.sprayDepth
@@ -5885,9 +5886,9 @@ var sg={
       else if(e.playType==="E"){
         const chain=Array.isArray(e.chain)?e.chain:[],chainText=chain.length>1?`${nu(chain)} `:"";
         sacType?sacType==="SF"?(a.stats.batting.sf=(a.stats.batting.sf??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSf=(s.stats.pitching.pitchSf??0)+1)):(a.stats.batting.sh=(a.stats.batting.sh??0)+1,s?.stats?.pitching&&(s.stats.pitching.pitchSh=(s.stats.pitching.pitchSh??0)+1)):a.stats.batting.ab=(a.stats.batting.ab??0)+1;
-        for(const w of dpException?[]:e.fielders)creditFieldingError(Vt(w));
+        for(const w of e.fielders)creditFieldingError(Vt(w));
         if(dpException){
-          applyChainFieldingStats("FC",e.fielders),recordPlayOut(e.fielders,"batterContact"),m="FC",y=`${a.name}: 双杀机会传球失误，实际一出局，按野手选择记录（不计 E）`
+          applyChainFieldingStats("FC",e.fielders),recordPlayOut(e.fielders,"batterContact"),m="E",y=`${a.name}: 双杀机会先取得一出局，后续传球失误上垒 (E)`,y+=errorCreditNote(e.fielders)
         }else{
           creditErrorChain(e.fielders,chain,s);
           m="E",y=g(sacType?`${a.name}: 失误 + 牺牲打 (Error + Sac)`:`${a.name}: ${chainText}${Un("E",e.fielders)||"失误 (E) 上垒"}`),y+=errorCreditNote(e.fielders)
@@ -7167,8 +7168,8 @@ var sg={
       if(e.type==="E"){
         const s=e.steps??[],r=s.length,p=errorCreditNames(s),g=e.errorMode==="foul_error"?"界外球+失误：":ff(e);
         if(e.phase==="chain"){
-          const chain=e.chain??[],chainText=chain.length?`已选传球链 ${nu(chain)}；`:"";
-          return`${g}${chainText}请按传球顺序继续点选（最后一位为接球失误者），无传球链可直接「完成记录」`
+          const chain=e.chain??[],chainText=chain.length?`已选传球链 ${nu(chain)}；`:"",errText=p?`失误责任守备员 ${p} 已选定；`:"";
+          return`${g}${errText}${chainText}请按实际传球顺序点选守备员（无传球链可直接「完成记录」）`
         }
         if(r===0)return`${g}点击失误责任守备员（默认 1 人）`;
         const credit=r>1?"各记 1E":"记 1E",hint=e.multiError?"；多失误模式：可继续点选，再点已选守备员可取消":r>1?"；点其他守备员将替换全部，若要逐个取消请点「再记一名失误」":"；点其他守备员可替换，确有多名失误请点「再记一名失误」",nextHint=e.phase==="pick_error"?"；完成后点「下一步」":"";
@@ -10103,7 +10104,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           }:{})
           ,bipSpray:w
         }
-        ,J("落点已记录：可直接点接球失误者（落点守备员自动作为首传），或按传球顺序点选；无传球链可直接「完成记录」","info");
+        ,J("落点已记录：可按实际传球顺序点选守备员（落点守备员自动作为首传；失误责任守备员已在前一步选定）；无传球链可直接「完成记录」","info");
         return
       }
       if(Yv.has(g)){
