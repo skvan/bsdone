@@ -21,10 +21,34 @@ const teams = [
 
 const moduleCatalog = [
   { key: 'performance', label: '数据表现', defaultWidth: 800, defaultHeight: 500, minWidth: 360, minHeight: 320, maxWidth: 1216, maxHeight: 1600 },
+  { key: 'honors', label: '个人荣誉', defaultWidth: 1216, defaultHeight: 420, minWidth: 600, minHeight: 260, maxWidth: 1216, maxHeight: 1600 },
   { key: 'teams', label: '代表球队', defaultWidth: 400, defaultHeight: 300, minWidth: 280, minHeight: 220, maxWidth: 1216, maxHeight: 1600 },
   { key: 'quickLinks', label: '快捷入口', defaultWidth: 400, defaultHeight: 220, minWidth: 240, minHeight: 180, maxWidth: 1216, maxHeight: 1600 },
   { key: 'schedule', label: '接下来的比赛', defaultWidth: 800, defaultHeight: 560, minWidth: 420, minHeight: 300, maxWidth: 1216, maxHeight: 1600 }
 ];
+
+function honorsPayload() {
+  const base = {
+    eventId: 18,
+    eventName: '2026花城联盟冬季赛',
+    eventEndDate: '2026-12-01',
+    leagueId: 21,
+    gameMode: 'BASEBALL',
+    teamId: 1,
+    teamName: '广州猎豹'
+  };
+  return {
+    playerId: 10,
+    total: 3,
+    bestLineupCount: 1,
+    awardCount: 2,
+    items: [
+      { ...base, category: 'best_lineup', awardType: null, position: 'SS' },
+      { ...base, category: 'award', awardType: 'MVP', position: '' },
+      { ...base, category: 'award', awardType: 'GOLD_GLOVE', position: 'C' }
+    ]
+  };
+}
 
 const stats = {
   batting: { gp: 20, pa: 88, ab: 70, h: 22, avg: '.314', obp: '.402', slg: '.457', ops: '.859', rbi: 18, sb: 6 },
@@ -159,6 +183,14 @@ async function mockShareApi(page, options = {}) {
       await json({ code: 200, data: publicDashboard(options) });
       return;
     }
+    if (path === '/player/10/clubhouse/honors') {
+      if (options.publicUnavailable) {
+        await json({ code: 404, msg: '该主页不存在或已失效' });
+        return;
+      }
+      await json({ code: 200, data: honorsPayload() });
+      return;
+    }
     if (path === '/player/10/clubhouse/player-stats') {
       await json({ code: 200, data: playerStatsPayload() });
       return;
@@ -169,6 +201,10 @@ async function mockShareApi(page, options = {}) {
     }
     if (path === '/account/clubhouse' && method === 'GET') {
       await json({ code: 200, data: ownerDashboard(options) });
+      return;
+    }
+    if (path === '/account/clubhouse/honors') {
+      await json({ code: 200, data: honorsPayload() });
       return;
     }
     if (path === '/account/clubhouse/player-stats') {
@@ -198,7 +234,34 @@ function loginAs(page, user) {
 
 const LOCAL_USER = { id: 1, tenantCode: 'bs-ball', superAdmin: false, username: 'local-e2e' };
 
-test('公开主页全面开放：免登录可看，仅球星卡/个人信息/数据统计，无编辑/设置/其他模块', async ({ page }) => {
+test('/me 与公开主页均展示个人荣誉模块（生涯最佳阵容 + 个人奖项）', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT);
+  const state = await mockShareApi(page);
+
+  await page.goto(`/bs-ball/${TENANT}/players/10/clubhouse`);
+  const publicPanel = page.locator('.public-honors-panel');
+  await expect(publicPanel).toBeVisible({ timeout: 20000 });
+  await expect(publicPanel).toContainText('个人荣誉');
+  await expect(publicPanel).toContainText('最佳阵容 1 · 个人奖项 2');
+  await expect(publicPanel).toContainText('2026花城联盟冬季赛');
+  await expect(publicPanel).toContainText('最佳阵容');
+  await expect(publicPanel).toContainText('游击手');
+  await expect(publicPanel).toContainText('最有价值球员');
+  await expect(publicPanel).toContainText('金手套');
+  await expect(publicPanel).toContainText('捕手');
+  expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse/honors'))).toBe(true);
+
+  await loginAs(page, LOCAL_USER);
+  await page.goto(`/bs-ball/${TENANT}/me`);
+  const ownerPanel = page.locator('[data-module-key="honors"]');
+  await expect(ownerPanel).toBeVisible({ timeout: 20000 });
+  await expect(ownerPanel).toContainText('个人荣誉');
+  await expect(ownerPanel).toContainText('2026花城联盟冬季赛');
+  await expect(ownerPanel).toContainText('最佳阵容');
+  expect(state.publicRequests.some((request) => request.startsWith('GET /account/clubhouse/honors'))).toBe(true);
+});
+
+test('公开主页全面开放：免登录可看，仅球星卡/个人详情/个人荣誉/数据统计，无编辑/设置/其他模块', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
   const state = await mockShareApi(page);
 
@@ -213,7 +276,7 @@ test('公开主页全面开放：免登录可看，仅球星卡/个人信息/数
   await expect(page.locator('.scope-select')).toHaveCount(0);
   await expect(page.locator('.scope-static').first()).toBeVisible();
   await expect(page.locator('.public-badge')).toContainText('公开只读');
-  // 公开视图固定三块：球星卡（hero）/ 个人信息 / 数据统计；其他管理模块不渲染
+  // 公开视图固定四块：球星卡（hero）/ 个人详情 / 个人荣誉 / 数据统计；其他管理模块不渲染
   await expect(page.locator('.hero .pcard')).toHaveCount(3);
   await expect(page.locator('[data-module-key="playerInfo"]')).toBeVisible();
   await expect(page.locator('[data-module-key="playerInfo"]')).toContainText('小公开');
