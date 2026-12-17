@@ -97,7 +97,7 @@ var Je={
       nickname:"",realName:"",gender:0,birthDate:""
     }
     ),te=t=>({
-      name:"PortalPlayerDetail",params:{
+      name:"PortalClubhouseShare",params:{
         tenantCode:x.value,id:t
       }
       

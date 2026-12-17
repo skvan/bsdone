@@ -1,15 +1,21 @@
 package com.bsball.service;
 
 import com.bsball.common.PageResult;
+import com.bsball.core.CurrentUserHolder;
 import com.bsball.utils.StatsFormatUtil;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,8 +26,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>对比池为当前租户、同一运动类型、与顶部筛选一致的球员与赛事范围；无筛选时为全租户生涯，
  * 每个分项取排行榜前 500 名（上限 500 人），不跨租户、不混棒球/垒球。分项按百分位加权，
- * 再按角色权重合并，并按样本量向 50 分收缩；
- * 指标原始值与样本量仍返回给前端，避免只看雷达形状、不看数据。</p>
+ * 并按样本量向 50 分收缩后经金字塔校准曲线换算为 60–100 展示分；总体按角色权重合并各分项
+ * 调整分后再统一换算一次。指标原始值与样本量仍返回给前端，避免只看雷达形状、不看数据。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -59,6 +65,7 @@ public class ClubhouseEvaluationService {
             "pitching", "投球评价", "ERA · WHIP · K/9 · BB/9 · HR/9 · IP");
 
     private final StatsService statsService;
+    private final ClubhouseScoreCalibrationService calibrationService;
 
     /**
      * 构建全租户生涯评价（保持原有调用口径）。
@@ -70,10 +77,10 @@ public class ClubhouseEvaluationService {
     }
 
     /**
-     * 构建当前筛选范围评价。打击、守备卡固定返回，样本不足时标记不可用；
+     * 构建当前筛选范围评价。打击、守备卡固定返回，仅在完全无数据时标记不可用；
      * 投球卡只在本人具备投手资格（主要守位为 P，或范围投球局数 ≥ 5.0）时返回。
      *
-     * <p>仅为可用的分项拉取对比池：无数据、未达展示门槛或不具备投手资格时不再查询该分项排行榜，
+     * <p>仅为有数据的可用分项拉取对比池：无数据或不具备投手资格时不再查询该分项排行榜，
      * 避免驾驶舱首屏为不可用分项付出额外查询。</p>
      *
      * @param playerId        当前球员 ID
@@ -93,23 +100,28 @@ public class ClubhouseEvaluationService {
         String mode = normalizeGameMode(gameMode);
         List<Long> scopeEventIds = eventIds == null || eventIds.isEmpty() ? null : eventIds;
         List<Long> scopeTeamIds = teamIds == null || teamIds.isEmpty() ? null : teamIds;
+        Map<String, double[]> thresholds = thresholdsFor(CurrentUserHolder.getTenantId(), mode);
         Map<String, Object> battingStats = asMap(stats.get("batting"));
         Map<String, Object> pitchingStats = asMap(stats.get("pitching"));
         Map<String, Object> fieldingStats = asMap(stats.get("fielding"));
         boolean primaryPitcher = isPrimaryPitcher(primaryPosition);
         boolean pitcherEligible = primaryPitcher || innings(pitchingStats) >= PITCHER_MIN_IP;
-        List<Map<String, Object>> battingPool = battingReady(battingStats)
+        List<Map<String, Object>> battingPool = hasBatting(battingStats)
                 ? battingPool(mode, scopeEventIds, scopeTeamIds) : List.of();
-        List<Map<String, Object>> pitchingPool = pitcherEligible && pitchingReady(pitchingStats)
+        List<Map<String, Object>> pitchingPool = pitcherEligible && hasPitching(pitchingStats)
                 ? pitchingPool(mode, scopeEventIds, scopeTeamIds) : List.of();
-        List<Map<String, Object>> fieldingPool = fieldingReady(fieldingStats)
+        List<Map<String, Object>> fieldingPool = hasFielding(fieldingStats)
                 ? fieldingPool(mode, scopeEventIds, scopeTeamIds) : List.of();
 
-        CardResult batting = battingCard(playerId, stats, battingPool);
-        CardResult fielding = fieldingCard(playerId, primaryPosition, stats, fieldingPool);
-        CardResult pitching = pitcherEligible ? pitchingCard(playerId, stats, pitchingPool) : null;
+        CardResult batting = battingCard(playerId, stats, battingPool,
+                thresholds.get(ClubhouseScoreCalibrationService.DOMAIN_BATTING));
+        CardResult fielding = fieldingCard(playerId, primaryPosition, stats, fieldingPool,
+                thresholds.get(ClubhouseScoreCalibrationService.DOMAIN_FIELDING));
+        CardResult pitching = pitcherEligible ? pitchingCard(playerId, stats, pitchingPool,
+                thresholds.get(ClubhouseScoreCalibrationService.DOMAIN_PITCHING)) : null;
         Map<String, Object> overall = overall(batting.domain(), fielding.domain(),
-                pitching == null ? null : pitching.domain(), pitcherEligible, primaryPitcher);
+                pitching == null ? null : pitching.domain(), pitcherEligible, primaryPitcher,
+                thresholds.get(ClubhouseScoreCalibrationService.DOMAIN_OVERALL));
 
         List<Map<String, Object>> cards = new ArrayList<>();
         cards.add(batting.card());
@@ -143,16 +155,12 @@ public class ClubhouseEvaluationService {
     }
 
     private CardResult battingCard(Long playerId, Map<String, Object> stats,
-            List<Map<String, Object>> rawPool) {
+            List<Map<String, Object>> rawPool, double[] thresholds) {
         Map<String, Object> batting = asMap(stats.get("batting"));
         if (!hasBatting(batting)) {
             return unavailableCard(BATTING_META, "暂无打击数据");
         }
         double plateAppearances = number(batting.get("pa"));
-        if (plateAppearances < BATTING_DISPLAY_PA) {
-            return unavailableCard(BATTING_META,
-                    "打击样本不足（至少 " + BATTING_DISPLAY_PA + " PA）");
-        }
         List<Map<String, Object>> pool = rawPool.stream()
                 .filter(row -> number(row.get("pa")) >= BATTING_DISPLAY_PA)
                 .toList();
@@ -181,20 +189,16 @@ public class ClubhouseEvaluationService {
         Map<String, Object> meta = new LinkedHashMap<>();
         meta.put("woba", round3(wobaValue));
         return availableCard(BATTING_META, displayAxes, qualityAxes, reliability,
-                pool.size(), plateAppearances, NOTE_WOBA, meta);
+                pool.size(), plateAppearances, NOTE_WOBA, meta, thresholds);
     }
 
     private CardResult pitchingCard(Long playerId, Map<String, Object> stats,
-            List<Map<String, Object>> rawPool) {
+            List<Map<String, Object>> rawPool, double[] thresholds) {
         Map<String, Object> pitching = asMap(stats.get("pitching"));
         if (!hasPitching(pitching)) {
             return unavailableCard(PITCHING_META, "暂无投球数据");
         }
         double innings = innings(pitching);
-        if (innings < PITCHING_DISPLAY_IP) {
-            return unavailableCard(PITCHING_META,
-                    "投球样本不足（至少 " + integer(PITCHING_DISPLAY_IP) + " 局）");
-        }
         List<Map<String, Object>> pool = rawPool.stream()
                 .filter(row -> innings(row) >= PITCHING_DISPLAY_IP)
                 .toList();
@@ -227,20 +231,16 @@ public class ClubhouseEvaluationService {
         meta.put("fip", round2(fipValue));
         meta.put("fipConstant", round2(constant));
         return availableCard(PITCHING_META, displayAxes, qualityAxes, reliability,
-                pool.size(), innings, NOTE_FIP, meta);
+                pool.size(), innings, NOTE_FIP, meta, thresholds);
     }
 
     private CardResult fieldingCard(Long playerId, String primaryPosition, Map<String, Object> stats,
-            List<Map<String, Object>> rawPool) {
+            List<Map<String, Object>> rawPool, double[] thresholds) {
         Map<String, Object> fielding = asMap(stats.get("fielding"));
         if (!hasFielding(fielding)) {
             return unavailableCard(FIELDING_META, "暂无守备数据");
         }
         double innings = innings(fielding);
-        if (innings < FIELDING_DISPLAY_INN) {
-            return unavailableCard(FIELDING_META,
-                    "守备样本不足（至少 " + integer(FIELDING_DISPLAY_INN) + " 局）");
-        }
         List<Map<String, Object>> validPool = rawPool.stream()
                 .filter(row -> innings(row) >= FIELDING_DISPLAY_INN)
                 .toList();
@@ -272,12 +272,35 @@ public class ClubhouseEvaluationService {
                 new WeightedAxis(displayAxes.get(5), 0.15));
         String note = grouped ? null : NOTE_NO_POSITION_GROUP;
         return availableCard(FIELDING_META, displayAxes, qualityAxes, reliability,
-                pool.size(), innings, note, Map.of());
+                pool.size(), innings, note, Map.of(), thresholds);
     }
 
     private Map<String, Object> overall(DomainScore batting, DomainScore fielding,
-            DomainScore pitching, boolean pitcherEligible, boolean primaryPitcher) {
+            DomainScore pitching, boolean pitcherEligible, boolean primaryPitcher,
+            double[] overallThresholds) {
         String role = role(batting, pitching, pitcherEligible, primaryPitcher);
+        OverallMix mix = overallMix(role, batting, fielding, pitching);
+        boolean scored = !mix.weights().isEmpty();
+        int roundedScore = scored
+                ? ClubhouseScoreCalibrationService.score(mix.weightedAdjusted(), overallThresholds) : 0;
+
+        LinkedHashMap<String, Object> out = new LinkedHashMap<>();
+        out.put("score", scored ? roundedScore : null);
+        out.put("grade", scored ? grade(roundedScore) : null);
+        out.put("reliability", round2(mix.reliability()));
+        out.put("confidenceLabel", confidenceLabel(mix.reliability()));
+        out.put("role", role);
+        out.put("weights", mix.weights());
+        out.put("sampleSize", sampleSizes(batting, fielding, pitching));
+        return out;
+    }
+
+    /**
+     * 按角色权重合并各分项调整分：返回归一化后的权重、加权调整分与加权可靠性；
+     * 无可用分项时权重为空。
+     */
+    private OverallMix overallMix(String role, DomainScore batting, DomainScore fielding,
+            DomainScore pitching) {
         Map<String, Double> baseWeights = baseWeights(role, batting);
         List<DomainScore> domains = pitching == null
                 ? List.of(batting, fielding)
@@ -289,34 +312,22 @@ public class ClubhouseEvaluationService {
                 weightSum += weight;
             }
         }
-
-        boolean scored = weightSum > 0.0;
-        double score = 0.0;
+        LinkedHashMap<String, Double> weights = new LinkedHashMap<>();
+        double weightedAdjusted = 0.0;
         double reliability = 0.0;
-        LinkedHashMap<String, Double> normalized = new LinkedHashMap<>();
-        if (scored) {
+        if (weightSum > 0.0) {
             for (DomainScore domain : domains) {
                 Double weight = baseWeights.get(domain.key());
                 if (weight == null || !domain.available()) {
                     continue;
                 }
                 double share = weight / weightSum;
-                normalized.put(domain.key(), round3(share));
-                score += domain.score() * share;
+                weights.put(domain.key(), round3(share));
+                weightedAdjusted += domain.adjusted() * share;
                 reliability += domain.reliability() * share;
             }
         }
-        int roundedScore = scored ? (int) Math.round(score) : 0;
-
-        LinkedHashMap<String, Object> out = new LinkedHashMap<>();
-        out.put("score", scored ? roundedScore : null);
-        out.put("grade", scored ? grade(roundedScore) : null);
-        out.put("reliability", round2(scored ? reliability : 0.0));
-        out.put("confidenceLabel", confidenceLabel(scored ? reliability : 0.0));
-        out.put("role", role);
-        out.put("weights", normalized);
-        out.put("sampleSize", sampleSizes(batting, fielding, pitching));
-        return out;
+        return new OverallMix(weights, weightedAdjusted, reliability);
     }
 
     /**
@@ -371,10 +382,10 @@ public class ClubhouseEvaluationService {
 
     private CardResult availableCard(CardMeta meta, List<Axis> displayAxes,
             List<WeightedAxis> qualityAxes, double reliability, int sampleSize,
-            double ownSample, String note, Map<String, Object> metaExtra) {
+            double ownSample, String note, Map<String, Object> metaExtra, double[] thresholds) {
         double rawScore = weightedPercentile(qualityAxes);
         double adjusted = ClubhouseRatingSupport.shrink(rawScore, reliability);
-        int score = (int) Math.max(0, Math.min(100, Math.round(adjusted)));
+        int score = ClubhouseScoreCalibrationService.score(adjusted, thresholds);
 
         LinkedHashMap<String, Object> card = baseCard(meta);
         card.put("available", true);
@@ -393,7 +404,7 @@ public class ClubhouseEvaluationService {
             card.put("meta", metaExtra);
         }
         return new CardResult(card,
-                new DomainScore(meta.domain(), true, score, reliability, ownSample));
+                new DomainScore(meta.domain(), true, reliability, ownSample, adjusted));
     }
 
     private CardResult unavailableCard(CardMeta meta, String reason) {
@@ -408,7 +419,7 @@ public class ClubhouseEvaluationService {
         card.put("confidenceLabel", SAMPLE_INSUFFICIENT);
         card.put("axes", List.of());
         card.put("reason", reason);
-        return new CardResult(card, new DomainScore(meta.domain(), false, 0.0, 0.0, 0.0));
+        return new CardResult(card, DomainScore.unavailable(meta.domain()));
     }
 
     private LinkedHashMap<String, Object> baseCard(CardMeta meta) {
@@ -565,16 +576,124 @@ public class ClubhouseEvaluationService {
         return number(fielding.get("gp")) > 0 || number(fielding.get("tc")) > 0;
     }
 
-    private boolean battingReady(Map<String, Object> batting) {
-        return hasBatting(batting) && number(batting.get("pa")) >= BATTING_DISPLAY_PA;
+    private Map<String, double[]> thresholdsFor(Long tenantId, String mode) {
+        Map<String, double[]> stored = calibrationService.thresholds(tenantId, mode);
+        return stored != null ? stored : ClubhouseScoreCalibrationService.defaultByDomain();
     }
 
-    private boolean pitchingReady(Map<String, Object> pitching) {
-        return hasPitching(pitching) && innings(pitching) >= PITCHING_DISPLAY_IP;
+    /**
+     * 计算季度校准所需的调整分分布：各分项（打击/投球/守备）与总体。
+     *
+     * <p>遍历当前租户、当前运动类型的全部可评分球员（生涯口径），返回 domain 到调整分列表的映射；
+     * 供季度校准任务取分位阈值，不参与普通评分请求。</p>
+     *
+     * @param gameMode BASEBALL / SOFTBALL；为空或非法时按棒球处理
+     * @return 分项到调整分列表的映射（batting / pitching / fielding / overall）
+     */
+    public Map<String, List<Double>> calibrationDistributions(String gameMode) {
+        String mode = normalizeGameMode(gameMode);
+        List<Map<String, Object>> battingRows = battingPool(mode, null, null);
+        List<Map<String, Object>> pitchingRows = pitchingPool(mode, null, null);
+        List<Map<String, Object>> fieldingRows = fieldingPool(mode, null, null);
+        double[] thresholds = ClubhouseScoreCalibrationService.defaultThresholds();
+        Set<Long> primaryPitchers = primaryPitcherIds(battingRows, pitchingRows);
+
+        Map<Long, DomainScore> battingBy = new HashMap<>();
+        Map<Long, DomainScore> pitchingBy = new HashMap<>();
+        Map<Long, DomainScore> fieldingBy = new HashMap<>();
+        List<Double> battingScores = new ArrayList<>();
+        List<Double> pitchingScores = new ArrayList<>();
+        List<Double> fieldingScores = new ArrayList<>();
+        collectDomainScores(battingRows,
+                (playerId, row) -> battingCard(playerId, Map.of("batting", row), battingRows, thresholds),
+                battingBy, battingScores);
+        List<Map<String, Object>> eligiblePitchingRows = pitchingRows.stream()
+                .filter(row -> isPrimaryPitcherPosition(row.get("position"))
+                        || innings(row) >= PITCHER_MIN_IP)
+                .toList();
+        collectDomainScores(eligiblePitchingRows,
+                (playerId, row) -> pitchingCard(playerId, Map.of("pitching", row), pitchingRows, thresholds),
+                pitchingBy, pitchingScores);
+        collectDomainScores(fieldingRows,
+                (playerId, row) -> fieldingCard(playerId, null, Map.of("fielding", row), fieldingRows, thresholds),
+                fieldingBy, fieldingScores);
+
+        LinkedHashMap<String, List<Double>> out = new LinkedHashMap<>();
+        out.put(ClubhouseScoreCalibrationService.DOMAIN_BATTING, battingScores);
+        out.put(ClubhouseScoreCalibrationService.DOMAIN_PITCHING, pitchingScores);
+        out.put(ClubhouseScoreCalibrationService.DOMAIN_FIELDING, fieldingScores);
+        out.put(ClubhouseScoreCalibrationService.DOMAIN_OVERALL,
+                overallAdjustedScores(battingBy, pitchingBy, fieldingBy, primaryPitchers));
+        return out;
     }
 
-    private boolean fieldingReady(Map<String, Object> fielding) {
-        return hasFielding(fielding) && innings(fielding) >= FIELDING_DISPLAY_INN;
+    /** 遍历分项统计行，计算每个球员该分项的调整分并写入结果映射与分布列表。 */
+    private void collectDomainScores(List<Map<String, Object>> rows,
+            BiFunction<Long, Map<String, Object>, CardResult> cardBuilder,
+            Map<Long, DomainScore> scoresByPlayer, List<Double> adjustedScores) {
+        for (Map<String, Object> row : rows) {
+            Long playerId = asLong(row.get("playerId"));
+            if (playerId == null) {
+                continue;
+            }
+            DomainScore domain = cardBuilder.apply(playerId, row).domain();
+            if (domain.available()) {
+                scoresByPlayer.put(playerId, domain);
+                adjustedScores.add(domain.adjusted());
+            }
+        }
+    }
+
+    /** 汇总打击/投球排行榜中档案守位首项为投手（P）的球员；守备榜 position 为出场守位集合，不用于判定主要守位。 */
+    private Set<Long> primaryPitcherIds(List<Map<String, Object>> battingRows,
+            List<Map<String, Object>> pitchingRows) {
+        Set<Long> ids = new HashSet<>();
+        addPrimaryPitchers(battingRows, this::hasBatting, ids);
+        addPrimaryPitchers(pitchingRows, this::hasPitching, ids);
+        return ids;
+    }
+
+    private void addPrimaryPitchers(List<Map<String, Object>> rows,
+            Predicate<Map<String, Object>> hasData, Set<Long> ids) {
+        for (Map<String, Object> row : rows) {
+            Long playerId = asLong(row.get("playerId"));
+            if (playerId != null && hasData.test(row)
+                    && isPrimaryPitcherPosition(row.get("position"))) {
+                ids.add(playerId);
+            }
+        }
+    }
+
+    /** 按与正常评分相同的角色权重，计算每个球员的总体加权调整分。 */
+    private List<Double> overallAdjustedScores(Map<Long, DomainScore> battingBy,
+            Map<Long, DomainScore> pitchingBy, Map<Long, DomainScore> fieldingBy,
+            Set<Long> primaryPitchers) {
+        Set<Long> playerIds = new HashSet<>();
+        playerIds.addAll(battingBy.keySet());
+        playerIds.addAll(pitchingBy.keySet());
+        playerIds.addAll(fieldingBy.keySet());
+        DomainScore missingBatting = DomainScore.unavailable("batting");
+        DomainScore missingFielding = DomainScore.unavailable("fielding");
+        List<Double> scores = new ArrayList<>();
+        for (Long playerId : playerIds) {
+            DomainScore batting = battingBy.getOrDefault(playerId, missingBatting);
+            DomainScore fielding = fieldingBy.getOrDefault(playerId, missingFielding);
+            DomainScore pitching = pitchingBy.get(playerId);
+            boolean primaryPitcher = primaryPitchers.contains(playerId);
+            boolean pitcherEligible = pitching != null || primaryPitcher;
+            String role = role(batting, pitching, pitcherEligible, primaryPitcher);
+            OverallMix mix = overallMix(role, batting, fielding, pitching);
+            if (!mix.weights().isEmpty()) {
+                scores.add(mix.weightedAdjusted());
+            }
+        }
+        return scores;
+    }
+
+    /** 守位列表首项是否为投手（如 "P、1B" 为 true，"1B、P" 为 false）。 */
+    private static boolean isPrimaryPitcherPosition(Object raw) {
+        List<String> groups = positionGroups(raw == null ? null : String.valueOf(raw));
+        return !groups.isEmpty() && POSITION_PITCHER.equals(groups.get(0));
     }
 
     private Double battingNumber(Map<String, Object> row, String field) {
@@ -726,26 +845,29 @@ public class ClubhouseEvaluationService {
         return positionGroups(position).contains(group);
     }
 
-    private static String grade(int score) {
-        if (score >= 90) {
+    /**
+     * 60–100 分制等级：每 5 分一档，S 为 95–100，D 为 60–64。
+     */
+    static String grade(int score) {
+        if (score >= 95) {
             return "S";
         }
-        if (score >= 85) {
+        if (score >= 90) {
             return "A+";
         }
-        if (score >= 80) {
+        if (score >= 85) {
             return "A";
         }
-        if (score >= 75) {
+        if (score >= 80) {
             return "B+";
         }
-        if (score >= 70) {
+        if (score >= 75) {
             return "B";
         }
-        if (score >= 60) {
+        if (score >= 70) {
             return "C+";
         }
-        if (score >= 50) {
+        if (score >= 65) {
             return "C";
         }
         return "D";
@@ -855,7 +977,14 @@ public class ClubhouseEvaluationService {
     private record CardResult(Map<String, Object> card, DomainScore domain) {
     }
 
-    private record DomainScore(String key, boolean available, double score, double reliability,
-            double ownSample) {
+    private record OverallMix(LinkedHashMap<String, Double> weights, double weightedAdjusted,
+            double reliability) {
+    }
+
+    private record DomainScore(String key, boolean available, double reliability, double ownSample,
+            double adjusted) {
+        static DomainScore unavailable(String key) {
+            return new DomainScore(key, false, 0.0, 0.0, 0.0);
+        }
     }
 }

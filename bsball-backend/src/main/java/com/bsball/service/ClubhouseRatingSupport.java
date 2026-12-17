@@ -98,9 +98,12 @@ public final class ClubhouseRatingSupport {
     /**
      * 向 50 分中位收缩：{@code 50 + (score − 50) × reliability}。
      *
-     * @param score       原始分项评分
+     * <p>收缩在 0–100 百分位制空间内进行，50 为中位基准；展示时按
+     * {@link ClubhouseScoreCalibrationService#score(double, double[])} 的校准曲线换算为 60–100 分。</p>
+     *
+     * @param score       原始分项百分位制评分（0–100）
      * @param reliability 0–1 的可靠性系数
-     * @return 收缩后的评分
+     * @return 收缩后的百分位制评分
      */
     public static double shrink(double score, double reliability) {
         return 50.0 + (score - 50.0) * reliability;

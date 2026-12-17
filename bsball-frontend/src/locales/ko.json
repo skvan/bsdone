@@ -608,6 +608,7 @@
         "colName": "선수",
         "colNumber": "등번호",
         "colPositions": "수비 위치",
+        "colGender": "성별",
         "colStatus": "상태",
         "colActions": "작업",
         "detail": "상세",
@@ -1489,6 +1490,10 @@
   },
   "player": {
     "profile": "프로필",
+    "phonePublicLabel": "전화번호 공개",
+    "emailPublicLabel": "이메일 공개",
+    "phonePublicHint": "끄면 전화번호가 공개되지 않습니다",
+    "emailPublicHint": "끄면 이메일이 공개되지 않습니다",
     "intro": "소개",
     "team": "소속 팀",
     "verified": {

@@ -86,7 +86,7 @@ class PlayerServiceSelfProfileTest {
         service = new PlayerService(playerRepository, teamRepository, playerTeamRepository, statsService,
                 accountScopeService, scopeQuerySupport, resourceGuard, personnelHistoryRecorder,
                 playerTeamService, tenantQueryPolicyService, sysConfigService, playerClaimRepository,
-                gamePlayerStatRepository);
+                gamePlayerStatRepository, null);
     }
 
     @Test
@@ -329,7 +329,7 @@ class PlayerServiceSelfProfileTest {
     }
 
     @Test
-    @DisplayName("白名单一致性：SELF_EDITABLE 全部 20 键均有 switch 分支（逐键生效）")
+    @DisplayName("白名单一致性：SELF_EDITABLE 全部 23 键均有 switch 分支（逐键生效）")
     void updateSelfProfile_whitelistCoversEverySwitchBranch() throws Exception {
         Map<String, Object> samples = new LinkedHashMap<>();
         samples.put("height", "180");
@@ -348,16 +348,19 @@ class PlayerServiceSelfProfileTest {
         samples.put("intro", "简介文本");
         samples.put("contactPhone", "13800000000");
         samples.put("contactEmail", "a@b.com");
+        samples.put("contactPhonePublic", 0);
+        samples.put("contactEmailPublic", 0);
         samples.put("draft", "draft-1");
         samples.put("debut", "debut-1");
         samples.put("name", "李四");
+        samples.put("gender", 1);
         samples.put("profilePositions", List.of("P", "C"));
 
         Field whitelistField = PlayerService.class.getDeclaredField("SELF_EDITABLE");
         whitelistField.setAccessible(true);
         @SuppressWarnings("unchecked")
         Set<String> whitelist = (Set<String>) whitelistField.get(null);
-        assertEquals(20, whitelist.size(), "SELF_EDITABLE 白名单应为 20 个键");
+        assertEquals(23, whitelist.size(), "SELF_EDITABLE 白名单应为 23 个键");
         assertEquals(whitelist, samples.keySet(), "样本键应与 SELF_EDITABLE 完全一致");
 
         final Player[] holder = new Player[1];
@@ -423,9 +426,12 @@ class PlayerServiceSelfProfileTest {
             case "intro" -> "简介文本".equals(p.getIntro());
             case "contactPhone" -> "13800000000".equals(p.getContactPhone());
             case "contactEmail" -> "a@b.com".equals(p.getContactEmail());
+            case "contactPhonePublic" -> Integer.valueOf(0).equals(p.getContactPhonePublic());
+            case "contactEmailPublic" -> Integer.valueOf(0).equals(p.getContactEmailPublic());
             case "draft" -> "draft-1".equals(p.getDraft());
             case "debut" -> "debut-1".equals(p.getDebut());
             case "name" -> "李四".equals(p.getName());
+            case "gender" -> Integer.valueOf(1).equals(p.getGender());
             case "profilePositions" -> List.of("P", "C").equals(p.getProfilePositionsList());
             default -> false;
         };

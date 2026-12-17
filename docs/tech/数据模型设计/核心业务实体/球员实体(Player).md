@@ -86,7 +86,7 @@ API-->>Client : "Result<Map>"
   - 姓名 name、简称 shortName、英文名 nameEn、昵称 nickname
   - 出生日期 birthDate、出生地 birthPlace
   - 身高 height、体重 weight
-  - 性别 gender：当前实体未直接定义 gender 字段；如需支持可在后续扩展
+  - 性别 gender：Integer，非必填；口径 0=未知/未填（默认）、1=男、2=女，NULL 运行态视同未知；实体默认 0，写入路径经钳制将越界值归 0（Issue #532，迁移 `V20261216120000__player_gender.sql` 增加 `bs_player.gender` 列）；个人主页（Clubhouse）仅 1/2 下发 gender 键
 - 职业信息
   - 号码 number：镜像字段，取“主注册”经历（“当前”段按 sort,id 排序取第一段）的背号
   - 守备位置 positions：镜像字段，取“主注册”经历的守位；JSON 字符串存储，通过 getter/setter 转换为 List<String> 供外部使用
@@ -108,6 +108,7 @@ API-->>Client : "Result<Map>"
   - 当前加入记录 currentJoinRecordId：指向最近一次 join/transfer 演进记录（由球队经历流转统一回写）
 - 其他
   - 认证用户 userId、租户 tenantId、联系方式 contactPhone/contactEmail
+  - 联系方式展示开关 contactPhonePublic/contactEmailPublic（Issue #463）：联系电话/邮箱是否对外展示，integer 0/1（1=公开默认，0=隐藏），落库 bs_player.contact_phone_public/contact_email_public（smallint default 1）；本人经 SELF 通道 PUT /account/player-profile/{playerId} 维护（integer 0/1，可选，缺省保留原值），管理台整体保存与批量导入 overwrite 均继承原值；guest 公开的 /player/{id}、/player/list（含 `?deleted=true` 回收站）出口在 flag=0 且查看者非本人/所属球队管理者/本租户成员租管/超管时脱敏对应联系字段（跨租户管理员不豁免；null/非 0 视为公开，隐藏面只收窄不扩大）
 
 ```mermaid
 classDiagram
@@ -132,6 +133,7 @@ class Player {
 +String weight
 +String throwHand
 +String batHand
++Integer gender
 +String draft
 +String debut
 +String education
@@ -139,6 +141,8 @@ class Player {
 +String status
 +String contactPhone
 +String contactEmail
++Integer contactPhonePublic
++Integer contactEmailPublic
 +String intro
 +Integer sort
 +getPositionsList() String[]
@@ -271,7 +275,7 @@ PTSVC --> PTREP["PlayerTeamRepository"]
 - 历史变更未记录：确认是否在更新路径中触发了 afterPlayerUpdate；检查 PersonnelHistoryRecorder 是否启用
 
 ## 结论
-Player 实体提供了完整的球员信息管理模型，涵盖身份、职业、扩展与生命周期字段，并通过 API 与服务层实现了安全的 CRUD、统计查询与批量导入。结合历史变更记录与多维统计数据，可满足运营与数据分析需求。建议在后续版本中按需补充性别、联赛等字段，并完善导出能力以满足更多业务场景。
+Player 实体提供了完整的球员信息管理模型，涵盖身份、职业、扩展与生命周期字段，并通过 API 与服务层实现了安全的 CRUD、统计查询与批量导入。结合历史变更记录与多维统计数据，可满足运营与数据分析需求。建议在后续版本中按需补充联赛等字段，并完善导出能力以满足更多业务场景。
 
 [本节为总结性内容，不直接分析具体文件]
 

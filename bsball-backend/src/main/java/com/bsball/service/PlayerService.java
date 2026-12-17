@@ -55,6 +55,7 @@ import com.bsball.repository.GamePlayerStatRepository;
 import com.bsball.repository.PlayerClaimRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
+import com.bsball.repository.SysUserTenantRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
 import com.bsball.service.query.TeamRegionPredicate;
@@ -107,13 +108,14 @@ public class PlayerService {
     private final SysConfigService sysConfigService;
     private final PlayerClaimRepository playerClaimRepository;
     private final GamePlayerStatRepository gamePlayerStatRepository;
+    private final SysUserTenantRepository sysUserTenantRepository;
     private static final int PLAYER_BG_IMAGES_MAX = 5;
 
     /** 本人档案（SELF 通道）可编辑字段白名单；白名单外的键一律忽略。 */
     private static final Set<String> SELF_EDITABLE = Set.of(
             "height", "weight", "throwHand", "batHand", "avatar", "bgImage", "bgImages", "bgFocusConfig",
             "nickname", "nameEn", "birthDate", "birthPlace", "education", "intro", "contactPhone", "contactEmail",
-            "draft", "debut", "name", "profilePositions");
+            "draft", "debut", "name", "gender", "profilePositions", "contactPhonePublic", "contactEmailPublic");
 
     public List<PlayerOptionDto> listForSelect() {
         if (this.tenantQueryPolicyService.isGlobalQueryMode()) {
@@ -429,6 +431,109 @@ public class PlayerService {
         return p;
     }
 
+    /**
+     * Issue #463：公开出口（guest 可达的 GET /player/{id}、GET /player/list）联系方式脱敏。
+     *
+     * <p><b>仅供公开读出口调用</b>（PlayerApi 的 list/get），本人通道（/account/player-profile）
+     * 与统计出口不走此方法。豁免口径（不脱敏）：认领人本人（uid == player.userId）、
+     * 所属球队管理者（{@link EffectiveScope#canManageTeam}，纯读豁免，不套 ResourceGuard 的
+     * 「已认领不可写」限制）、租户内不受限者（超管/租管，超管另经
+     * {@link ResourceGuard#isCurrentUserSuperAdmin} 提前豁免）。
+     *
+     * <p>隐私开关 flag 为 {@code null} 或非 0 一律视为公开（隐藏面只收窄不扩大：既有数据
+     * 缺列时行为与改动前完全一致）。脱敏仅置空内存对象字段，不落库。
+     *
+     * <p>短路：整页无任何隐藏 flag（phone/email 均非 0）→ 直接返回，不做范围解析与球队
+     * 映射查询、不变异任何字段；匿名（uid == null）无任何豁免口径 → 跳过
+     * {@link PlayerTeamService#currentTeamIdsByPlayerIds} 球队映射查询，直接对 flag==0
+     * 的字段置空。仅「已登录且整页存在隐藏 flag」才走完整豁免判定与球队映射查询。
+     *
+     * <p>性能：登录且存在隐藏 flag 时用 {@link PlayerTeamService#currentTeamIdsByPlayerIds}
+     * 批量取当前球队映射，无逐球员 N+1（分页页容量小）。
+     */
+    public void maskContactForPublicView(List<Player> players) {
+        if (players == null || players.isEmpty()) {
+            return;
+        }
+        // 短路一：整页无任何隐藏 flag（phone/email 均非 0）→ 不查询、不变异直接返回
+        boolean hasHiddenFlag = players.stream().anyMatch(p -> p != null
+                && (Integer.valueOf(0).equals(p.getContactPhonePublic())
+                        || Integer.valueOf(0).equals(p.getContactEmailPublic())));
+        if (!hasHiddenFlag) {
+            return;
+        }
+        Long uid = CurrentUserHolder.get();
+        if (uid != null && this.resourceGuard.isCurrentUserSuperAdmin()) {
+            return;
+        }
+        if (uid == null) {
+            // 短路二：匿名无任何豁免口径，跳过范围/球队映射查询，直接脱敏 flag==0 的字段
+            PlayerService.maskHiddenContactFields(players);
+            return;
+        }
+        EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        if (scope.isUnrestrictedInTenant()) {
+            // 租管豁免须确认查看者确属当前租户成员：/player/* 为 guest 白名单，防跨租户管理员
+            // 借 X-Tenant-Id 沿用 unrestricted 范围读取隐藏联系方式（超管已在上方提前豁免）。
+            if (this.isCurrentUserTenantMember(uid)) {
+                return;
+            }
+            PlayerService.maskHiddenContactFields(players);
+            return;
+        }
+        Map<Long, Set<Long>> currentTeams = this.playerTeamService.currentTeamIdsByPlayerIds(
+                players.stream().map(Player::getId).filter(Objects::nonNull).toList());
+        for (Player p : players) {
+            if (p == null || p.getId() == null) {
+                continue;
+            }
+            // 认领人本人豁免
+            if (uid.equals(p.getUserId())) {
+                continue;
+            }
+            // 所属球队管理者豁免（纯读，不套「已认领不可写」限制）
+            Set<Long> teamIds = currentTeams.get(p.getId());
+            if (teamIds != null) {
+                boolean managedByViewer = false;
+                for (Long teamId : teamIds) {
+                    if (scope.canManageTeam(teamId)) {
+                        managedByViewer = true;
+                        break;
+                    }
+                }
+                if (managedByViewer) {
+                    continue;
+                }
+            }
+            // flag 为 null 或非 0 一律视为公开（隐藏面只收窄不扩大）
+            PlayerService.maskPlayerHiddenContact(p);
+        }
+    }
+
+    private static void maskHiddenContactFields(List<Player> players) {
+        for (Player p : players) {
+            if (p == null || p.getId() == null) {
+                continue;
+            }
+            PlayerService.maskPlayerHiddenContact(p);
+        }
+    }
+
+    private static void maskPlayerHiddenContact(Player p) {
+        if (Integer.valueOf(0).equals(p.getContactPhonePublic())) {
+            p.setContactPhone(null);
+        }
+        if (Integer.valueOf(0).equals(p.getContactEmailPublic())) {
+            p.setContactEmail(null);
+        }
+    }
+
+    private boolean isCurrentUserTenantMember(Long uid) {
+        Long tid = CurrentUserHolder.getTenantId();
+        return this.sysUserTenantRepository != null && uid != null && tid != null
+                && this.sysUserTenantRepository.existsByUserIdAndTenantIdAndDeletedAtIsNull(uid, tid);
+    }
+
     public Map<String, Object> getStats(Long id, String gameMode) {
         if (id == null) {
             return this.statsService.emptyPlayerStats();
@@ -534,6 +639,10 @@ public class PlayerService {
         entity.setCurrentJoinRecordId(existing.getCurrentJoinRecordId());
         // 个人展示守位由本人 SELF 通道维护，管理台整体保存时须继承原值
         entity.setProfilePositions(existing.getProfilePositions());
+        // 联系方式展示开关由本人 SELF 通道维护（Issue #463），管理台整体保存时须继承原值：
+        // 防止编辑表单未提交这两列时全量回传把公开标志清库。
+        entity.setContactPhonePublic(existing.getContactPhonePublic());
+        entity.setContactEmailPublic(existing.getContactEmailPublic());
         if (entity.getName() != null) {
             String n = entity.getName().trim();
             entity.setName(n.isEmpty() ? null : n);
@@ -605,7 +714,7 @@ public class PlayerService {
         draft.setStatus("active");
         // 对齐 admin create() 做法：裁剪客户端可注入字段——
         // 置空 id 以防注入走 update 语义；显式置空 ROSTER 语义字段（自助建档未入队，
-        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。
+        // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。自助/认领建档收 gender，normalize 钳制兜底。
         draft.setId(null);
         draft.setTeamId(null);
         draft.setNumber(null);
@@ -835,9 +944,28 @@ public class PlayerService {
             case "intro" -> PlayerService.applyScalarText(value, p::setIntro);
             case "contactPhone" -> PlayerService.applyScalarText(value, p::setContactPhone);
             case "contactEmail" -> PlayerService.applyScalarText(value, p::setContactEmail);
+            case "contactPhonePublic" -> {
+                Integer flag = PlayerService.normalizePublicFlag(value);
+                if (flag != null) {
+                    p.setContactPhonePublic(flag);
+                }
+            }
+            case "contactEmailPublic" -> {
+                Integer flag = PlayerService.normalizePublicFlag(value);
+                if (flag != null) {
+                    p.setContactEmailPublic(flag);
+                }
+            }
             case "draft" -> PlayerService.applyScalarText(value, p::setDraft);
             case "debut" -> PlayerService.applyScalarText(value, p::setDebut);
             case "name" -> PlayerService.applyScalarText(value, p::setName);
+            case "gender" -> {
+                // 非标量跳过保持原值（同 applyScalarText 的 isNonScalar 防线语义），不写 null；
+                // null 透传允许清空；越界值由 normalize 链统一钳 0。
+                if (!PlayerService.isNonScalar(value)) {
+                    p.setGender(PlayerService.asGender(value));
+                }
+            }
             case "profilePositions" -> p.setProfilePositions(PlayerService.asPositionsStorage(value));
             case "bgImages" -> p.setBgImages(PlayerService.asTextList(value));
             case "bgFocusConfig" -> p.setBgFocusConfig(PlayerService.asTextObjectMap(value));
@@ -860,6 +988,37 @@ public class PlayerService {
     /** 非标量判定：Map / 集合 / 数组等结构值，不可写入标量字段。 */
     private static boolean isNonScalar(Object v) {
         return v instanceof Map || v instanceof Collection || v != null && v.getClass().isArray();
+    }
+
+    /**
+     * 展示开关归一（Issue #463，仿 gender 钳制惯例）：{@code null} → 跳过（保留库值）；
+     * 数值 → 非 0 归 1、0 归 0；非数值类型跳过（隐藏面只收窄不扩大，非法值不改变现状）。
+     */
+    private static Integer normalizePublicFlag(Object value) {
+        if (!(value instanceof Number n)) {
+            return null;
+        }
+        return n.intValue() == 0 ? 0 : 1;
+    }
+
+    /**
+     * 性别值适配（SELF 通道，对齐 AccountProfileService 口径）：Number→intValue；
+     * 字符串 trim 后 parseInt；解析失败归 0（未知）；null 透传（允许清空为未填）。
+     * 非标量由调用方提前跳过；越界值由 normalize 链统一钳 0，此处不重复钳制。
+     */
+    private static Integer asGender(Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            if (value instanceof Number number) {
+                return number.intValue();
+            }
+            return Integer.parseInt(String.valueOf(value).trim());
+        }
+        catch (NumberFormatException e) {
+            return 0;
+        }
     }
     
     /**
@@ -991,6 +1150,22 @@ public class PlayerService {
         }
         if (p.getIntro() != null && p.getIntro().isBlank()) {
             p.setIntro(null);
+        }
+        // gender 钳制（对齐 AccountProfileService 口径）：null 保持不动（DB 可空，运行态视同未知），越界一律归 0
+        PlayerService.normalizeGender(p);
+    }
+
+    /**
+     * 性别钳制（对齐 AccountProfileService 口径）：null 保持不动（DB 可空，运行态视同未知），
+     * 越界一律归 0。create / update / createSelfProfile / updateSelfProfile 经
+     * {@link #normalizeBlankStringsToNull} 调用；batchImport 新增分支显式调用补导入路径缺口。
+     */
+    private static void normalizeGender(Player p) {
+        if (p == null) {
+            return;
+        }
+        if (p.getGender() != null && (p.getGender() < 0 || p.getGender() > 2)) {
+            p.setGender(0);
         }
     }
 
@@ -1265,6 +1440,11 @@ public class PlayerService {
                     p.setCreatedAt(existing.getCreatedAt());
                     // 个人展示守位由本人维护，导入覆盖不得清空
                     p.setProfilePositions(existing.getProfilePositions());
+                    // 联系方式对外展示开关由本人维护，导入覆盖不得把隐藏开关重置为默认公开
+                    p.setContactPhonePublic(existing.getContactPhonePublic());
+                    p.setContactEmailPublic(existing.getContactEmailPublic());
+                    // 批量导入不改性别，防止 overwrite merge 冲掉已填值
+                    p.setGender(existing.getGender());
                     Player savedOverwrite = (Player)this.playerRepository.save(p);
                     this.playerTeamService.syncLegacyEntry(savedOverwrite);
                     ++updated;
@@ -1273,6 +1453,8 @@ public class PlayerService {
                 ++skipped;
                 continue;
             }
+            // 导入路径补 gender 钳制缺口：新增行越界值（如 99）入库前归 0（overwrite/skip 不改性别）。
+            PlayerService.normalizeGender(p);
             Player savedNew = (Player)this.playerRepository.save(p);
             this.playerTeamService.syncLegacyEntry(savedNew);
             // 命中源②：本次导入文件内同键行——建后回填，供后续同键行去重。
@@ -1313,7 +1495,7 @@ public class PlayerService {
     }
 
     @Generated
-    public PlayerService(PlayerRepository playerRepository, TeamRepository teamRepository, PlayerTeamRepository playerTeamRepository, StatsService statsService, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, PersonnelHistoryRecorder personnelHistoryRecorder, PlayerTeamService playerTeamService, TenantQueryPolicyService tenantQueryPolicyService, SysConfigService sysConfigService, PlayerClaimRepository playerClaimRepository, GamePlayerStatRepository gamePlayerStatRepository) {
+    public PlayerService(PlayerRepository playerRepository, TeamRepository teamRepository, PlayerTeamRepository playerTeamRepository, StatsService statsService, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, PersonnelHistoryRecorder personnelHistoryRecorder, PlayerTeamService playerTeamService, TenantQueryPolicyService tenantQueryPolicyService, SysConfigService sysConfigService, PlayerClaimRepository playerClaimRepository, GamePlayerStatRepository gamePlayerStatRepository, SysUserTenantRepository sysUserTenantRepository) {
         this.playerRepository = playerRepository;
         this.teamRepository = teamRepository;
         this.playerTeamRepository = playerTeamRepository;
@@ -1327,6 +1509,7 @@ public class PlayerService {
         this.sysConfigService = sysConfigService;
         this.playerClaimRepository = playerClaimRepository;
         this.gamePlayerStatRepository = gamePlayerStatRepository;
+        this.sysUserTenantRepository = sysUserTenantRepository;
     }
 }
 

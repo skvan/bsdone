@@ -635,6 +635,7 @@
         "colName": "球員",
         "colNumber": "背號",
         "colPositions": "守備位置",
+        "colGender": "性別",
         "colStatus": "狀態",
         "colActions": "操作",
         "detail": "明細",
@@ -1621,6 +1622,10 @@
   },
   "player": {
     "profile": "球員資料",
+    "phonePublicLabel": "對外展示聯絡電話",
+    "emailPublicLabel": "對外展示聯絡郵箱",
+    "phonePublicHint": "關閉後，聯絡電話將不對外展示",
+    "emailPublicHint": "關閉後，聯絡郵箱將不對外展示",
     "intro": "簡介",
     "team": "所屬球隊",
     "verified": {
@@ -2769,6 +2774,11 @@
       "performance": {
         "label": "資料表現"
       },
+      "playerStats": {
+        "label": "數據統計",
+        "loadFailed": "數據統計載入失敗",
+        "drillHint": "點擊指標查看按場明細"
+      },
       "schedule": {
         "label": "接下來的比賽"
       },
@@ -2781,6 +2791,9 @@
       "quickLinks": {
         "label": "快捷入口"
       }
+    },
+    "publicProfile": {
+      "title": "個人詳情"
     },
     "settings": {
       "title": "資料設定",
@@ -2823,7 +2836,7 @@
       "zoomDialogAria": "球星卡放大查看",
       "closeZoomAria": "關閉放大",
       "radarAria": "{title}雷達圖，{axes}",
-      "radarAxis": "{label}{value}，百分位{percentile}",
+      "radarAxis": "{label}{value}",
       "radarAxisSeparator": "；"
     },
     "spray": {
@@ -2930,8 +2943,7 @@
       "settingsSaved": "資料設定已儲存",
       "saveFailed": "儲存失敗",
       "resetDone": "已恢復預設",
-      "resetFailed": "恢復失敗",
-      "unclaimed": "目前帳號未關聯球員資料，已返回門戶"
+      "resetFailed": "恢復失敗"
     },
     "confirm": {
       "resetTitle": "恢復預設",
@@ -2946,15 +2958,14 @@
       "entry": "分享",
       "publicBadge": "公開唯讀",
       "publicLabel": "公開我的主場",
-      "publicOn": "公開中，任何人可憑連結查看",
-      "publicOff": "未公開，連結暫不可用",
-      "publicHint": "開啟後任何人可憑固定連結查看；隊內座標、總體評價也會公開，快捷入口永不公開。",
+      "publicOn": "所有人可見，可憑連結直接查看",
+      "publicHint": "個人主頁對所有訪客公開；僅認領檔案的本人可編輯自己的個人主頁，快捷入口永不公開。",
       "scopeLabel": "本次分享範圍",
       "careerScope": "生涯",
       "cardTitle": "{name} | 我的主場",
       "previewTitle": "球員名 | 我的主場",
       "previewDesc": "球隊 · BSD棒壘球數據平台",
-      "linkPending": "開啟公開後產生分享連結",
+      "linkPending": "分享連結產生中",
       "wechatFriend": "微信好友",
       "timeline": "朋友圈",
       "copyLink": "複製連結",
@@ -2963,18 +2974,9 @@
       "wechatGuideTitle": "點右上角「···」分享",
       "wechatGuide": "選擇傳送給朋友或分享到朋友圈。",
       "outsideWechat": "目前不在微信內；可複製連結後到微信中開啟分享。",
-      "enableFirst": "先開啟上方「公開我的主場」，再分享連結。",
-      "enableConfirm": "開啟後，隊內座標和總體評價將對訪客可見。確定公開嗎？",
-      "disableConfirm": "關閉後，公開連結會立即失效。確定關閉嗎？",
-      "enabledToast": "已開啟公開",
-      "disabledToast": "已關閉公開",
-      "saveFailed": "分享開關儲存失敗",
       "lockedScope": "分享範圍已鎖定",
-      "unavailable": "該主頁未公開或已失效",
-      "emptyModules": "該主頁暫無公開模組",
-      "playerPage": "球員主頁",
+      "unavailable": "該主頁不存在或已失效",
       "imageSection": "圖片分享",
-      "imagePublicOffHint": "公開關閉也可用",
       "imageEntry": "儲存長圖",
       "imageGenerating": "正在產生長圖…",
       "imageHint": "依目前裝置產生：手機單列長圖、電腦整頁寬圖；隱藏設定/帳戶/分享/編輯版面等控制項。",

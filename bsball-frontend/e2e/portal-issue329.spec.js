@@ -89,7 +89,7 @@ test('联盟详情边界：不存在联盟显示空态；无赛事联盟显示�
   await expect(page.getByText('该联盟暂无赛事')).toBeVisible();
 });
 
-test('球队页末位「自由球员」卡进入列表：显示无现属球队球员（含退役）并可进详情', async ({ page }) => {
+test('球队页末位「自由球员」卡进入列表：显示无现属球队球员（含退役）并可进个人主页', async ({ page }) => {
   const captured = [];
   await mockApi(page, captured);
 
@@ -105,5 +105,5 @@ test('球队页末位「自由球员」卡进入列表：显示无现属球队�
   expect(captured.some((entry) => entry.startsWith('GET /player/list') && entry.includes('teamId=0'))).toBe(true);
 
   await page.getByRole('link', { name: /自由人甲/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/${TENANT}/players/21$`));
+  await expect(page).toHaveURL(new RegExp(`/${TENANT}/players/21/clubhouse$`));
 });

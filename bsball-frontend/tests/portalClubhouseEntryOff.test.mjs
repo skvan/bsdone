@@ -82,6 +82,19 @@ test('入口页三态契约：未登入分流／有资格选择页／无资格�
   assert.ok(src.includes("router.push(portalPath(''))") && src.includes('portal.entry.browsePortal'), '缺少「先逛逛门户」次要连结');
 });
 
+test('未关联球员档案：不弹警告，直接返回大区选择页（PortalRegionSelect）', () => {
+  const src = read('views/portal/PortalClubhouse.vue');
+  const start = src.indexOf('async function goUnclaimed()');
+  assert.ok(start >= 0, '找不到 goUnclaimed');
+  const end = src.indexOf('\n}', start);
+  assert.ok(end > start, 'goUnclaimed 代码段不完整');
+  const body = src.slice(start, end);
+  assert.ok(!body.includes('ElMessage'), '未关联仍弹提示（应完全静默）');
+  assert.ok(!body.includes('toast.unclaimed'), '仍在引用已移除的未关联警告文案');
+  assert.ok(body.includes("name: 'PortalRegionSelect'"), '未关联未跳转大区选择页');
+  assert.ok(!body.includes('PortalHome'), '未关联仍返回门户首页');
+});
+
 test('Welcome「进入门户」改软导航：goPortal 用 router.push 落 PortalEntry，无 location.href 硬跳', () => {
   const src = read('views/portal/Welcome.vue');
   const start = src.indexOf('function goPortal()');

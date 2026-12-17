@@ -223,7 +223,7 @@ async function openDetail(playerId) {
 function openDetailPortalPage() {
   if (detailPlayer.value?.id == null) return;
   detailVisible.value = false;
-  router.push(portalPath(`players/${detailPlayer.value.id}`));
+  router.push(portalPath(`players/${detailPlayer.value.id}/clubhouse`));
 }
 
 onMounted(async () => {

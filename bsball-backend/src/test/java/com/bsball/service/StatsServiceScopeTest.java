@@ -1,6 +1,7 @@
 package com.bsball.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -14,10 +15,13 @@ import static org.mockito.Mockito.when;
 import com.bsball.common.PageResult;
 import com.bsball.config.TenantProperties;
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.exception.BusinessException;
 import com.bsball.mapper.PlayerStatsMapper;
 import com.bsball.mapper.StatsLeadersMapper;
+import com.bsball.model.dto.EventStatRow;
 import com.bsball.model.dto.PlayerEventSummaryDTO;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
+import com.bsball.model.dto.PlayerStatsByEventDTO;
 import com.bsball.model.dto.PlayerStatsDTO;
 import com.bsball.repository.TeamRepository;
 import java.util.LinkedHashMap;
@@ -318,6 +322,88 @@ class StatsServiceScopeTest {
         PageResult<Map<String, Object>> nullTeam = statsService.getTeamPlayerStats(
                 null, null, null, null, null, null, 1, 20, null, null);
         assertEquals(0L, nullTeam.getTotal());
+    }
+
+    @Test
+    @DisplayName("范围按赛季：球队与赛事集合透传到三张分域查询，球队名同样按范围聚合")
+    void statsBySeasonByScopePassesScopeFilters() {
+        EventStatRow bat = eventStatRow(11L, "花城联赛", "2026", 4, 3, 2);
+        bat.setDoubles(1);
+        EventStatRow pit = eventStatRow(11L, "花城联赛", "2026", 1, 0, 0);
+        pit.setIp(4.0);
+        pit.setOutsRecorded(12);
+        EventStatRow fld = eventStatRow(11L, "花城联赛", "2026", 2, 0, 0);
+        when(playerStatsMapper.selectBattingStatsByEvent(10L, 1L, "BASEBALL", 2L, List.of(11L)))
+                .thenReturn(List.of(bat));
+        when(playerStatsMapper.selectPitchingStatsByEvent(10L, 1L, "BASEBALL", 2L, List.of(11L)))
+                .thenReturn(List.of(pit));
+        when(playerStatsMapper.selectFieldingStatsByEvent(10L, 1L, "BASEBALL", 2L, List.of(11L)))
+                .thenReturn(List.of(fld));
+        when(playerStatsMapper.selectTeamNamesByPlayerEvents(10L, 1L, List.of(11L), "BASEBALL", 2L))
+                .thenReturn(List.of(Map.of("eventId", 11L, "teamNames", "广州猎豹")));
+
+        List<PlayerStatsByEventDTO> rows = statsService.getPlayerStatsBySeasonByScope(
+                10L, 2L, List.of(11L), "BASEBALL");
+
+        assertEquals(1, rows.size());
+        assertEquals(11L, rows.get(0).getEventId());
+        assertEquals("广州猎豹", rows.get(0).getTeamNames());
+        assertEquals(2, rows.get(0).getBatting().get("h"));
+        assertEquals(4.0, rows.get(0).getPitching().get("ip"));
+        assertTrue(rows.get(0).getFielding().containsKey("tcPct"));
+    }
+
+    @Test
+    @DisplayName("范围钻取：按球队与赛事集合过滤并分页；指标非法返回 400")
+    void drillDownInScopePassesScopeFilters() {
+        when(playerStatsMapper.countBattingDrillDown(10L, 1L, null, null, "BASEBALL", 2L, List.of(11L)))
+                .thenReturn(1L);
+        when(playerStatsMapper.selectBattingDrillDownPage(10L, 1L, null, null,
+                "COALESCE(s.h, 0)", 20, 0L, "BASEBALL", 2L, List.of(11L)))
+                .thenReturn(List.of(Map.of("gameId", 101L, "metricValue", 2)));
+
+        PageResult<Map<String, Object>> page = statsService.drillDownBattingInScope(
+                10L, "h", 1, 20, 2L, List.of(11L), "BASEBALL");
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(101L, page.getList().get(0).get("gameId"));
+        verify(playerStatsMapper).countBattingDrillDown(10L, 1L, null, null, "BASEBALL", 2L, List.of(11L));
+        verify(playerStatsMapper).selectBattingDrillDownPage(10L, 1L, null, null,
+                "COALESCE(s.h, 0)", 20, 0L, "BASEBALL", 2L, List.of(11L));
+
+        assertThrows(BusinessException.class,
+                () -> statsService.drillDownPitchingInScope(10L, "bad-metric", 1, 20, 2L, List.of(11L), "BASEBALL"));
+    }
+
+    @Test
+    @DisplayName("旧球员钻取保持 eventId/season 过滤，teamId 为空且赛事集合为空")
+    void legacyDrillDownKeepsEventAndSeasonFilters() {
+        when(playerStatsMapper.countBattingDrillDown(10L, 1L, 11L, "2026", "BASEBALL", null, List.of()))
+                .thenReturn(1L);
+        when(playerStatsMapper.selectBattingDrillDownPage(10L, 1L, 11L, "2026",
+                "COALESCE(s.h, 0)", 20, 0L, "BASEBALL", null, List.of()))
+                .thenReturn(List.of(Map.of("gameId", 101L)));
+
+        PageResult<Map<String, Object>> page = statsService.drillDownBatting(
+                10L, "h", 1, 20, 11L, "2026", "BASEBALL");
+
+        assertEquals(1L, page.getTotal());
+        verify(playerStatsMapper).countBattingDrillDown(10L, 1L, 11L, "2026", "BASEBALL", null, List.of());
+        verify(playerStatsMapper).selectBattingDrillDownPage(10L, 1L, 11L, "2026",
+                "COALESCE(s.h, 0)", 20, 0L, "BASEBALL", null, List.of());
+    }
+
+    private EventStatRow eventStatRow(Long eventId, String eventName, String season,
+            int gp, int pa, int hits) {
+        EventStatRow row = new EventStatRow();
+        row.setEventId(eventId);
+        row.setEventName(eventName);
+        row.setSeason(season);
+        row.setGp(gp);
+        row.setPa(pa);
+        row.setAb(pa == 0 ? 0 : Math.max(0, pa - 1));
+        row.setH(hits);
+        return row;
     }
 
     private Map<String, Object> gameLogRow(Long gameId, Long eventId, Long teamId, String gameday) {

@@ -22,15 +22,8 @@
       <div v-if="!readonlyView" class="csp-switch-row">
         <div>
           <b>{{ t('clubhouse.share.publicLabel') }}</b>
-          <span>{{ shareEnabled ? t('clubhouse.share.publicOn') : t('clubhouse.share.publicOff') }}</span>
+          <span>{{ t('clubhouse.share.publicOn') }}</span>
         </div>
-        <el-switch
-          :model-value="shareEnabled"
-          :loading="saving"
-          :disabled="saving"
-          :aria-label="t('clubhouse.share.publicLabel')"
-          @change="(value) => emit('toggle', value)"
-        />
       </div>
       <p class="csp-hint">{{ t('clubhouse.share.publicHint') }}</p>
 
@@ -77,13 +70,11 @@
         </button>
       </div>
       <p v-if="!isWechat" class="csp-hint">{{ t('clubhouse.share.outsideWechat') }}</p>
-      <p v-else-if="!shareEnabled && !readonlyView" class="csp-hint">{{ t('clubhouse.share.enableFirst') }}</p>
 
       <template v-if="imageEnabled">
         <div class="csp-divider"></div>
         <div class="csp-row">
           <b>{{ t('clubhouse.share.imageSection') }}</b>
-          <span v-if="!shareEnabled && !readonlyView" class="csp-badge">{{ t('clubhouse.share.imagePublicOffHint') }}</span>
         </div>
         <button
           type="button"
@@ -109,15 +100,13 @@ import { isWechatBrowser } from '../../utils/wechatJssdk';
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   readonlyView: { type: Boolean, default: false },
-  shareEnabled: { type: Boolean, default: false },
-  saving: { type: Boolean, default: false },
   shareUrl: { type: String, default: '' },
   preview: { type: Object, default: () => ({}) },
   scopeChips: { type: Array, default: () => [] },
   imageEnabled: { type: Boolean, default: false },
   imageGenerating: { type: Boolean, default: false }
 });
-const emit = defineEmits(['update:modelValue', 'toggle', 'save-image']);
+const emit = defineEmits(['update:modelValue', 'save-image']);
 const { t } = useI18n();
 
 const visible = computed({
@@ -126,7 +115,7 @@ const visible = computed({
 });
 const guideVisible = ref(false);
 const isWechat = computed(() => isWechatBrowser());
-const canShare = computed(() => Boolean(props.shareEnabled && props.shareUrl && props.preview?.title));
+const canShare = computed(() => Boolean(props.shareUrl && props.preview?.title));
 const wechatActions = computed(() => [
   { icon: '微', label: t('clubhouse.share.wechatFriend') },
   { icon: '圈', label: t('clubhouse.share.timeline') }

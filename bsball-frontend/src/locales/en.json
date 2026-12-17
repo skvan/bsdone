@@ -635,6 +635,7 @@
         "colName": "Player",
         "colNumber": "No.",
         "colPositions": "Positions",
+        "colGender": "Gender",
         "colStatus": "Status",
         "colActions": "Actions",
         "detail": "Detail",
@@ -1615,6 +1616,10 @@
   },
   "player": {
     "profile": "Profile",
+    "phonePublicLabel": "Show phone publicly",
+    "emailPublicLabel": "Show email publicly",
+    "phonePublicHint": "When off, your phone number won't be shown publicly",
+    "emailPublicHint": "When off, your email won't be shown publicly",
     "intro": "Intro",
     "team": "Team",
     "verified": {
@@ -2762,6 +2767,11 @@
       "performance": {
         "label": "Stats"
       },
+      "playerStats": {
+        "label": "Player Stats",
+        "loadFailed": "Failed to load player stats",
+        "drillHint": "Click a stat to view game-by-game details"
+      },
       "schedule": {
         "label": "Upcoming Games"
       },
@@ -2774,6 +2784,9 @@
       "quickLinks": {
         "label": "Shortcuts"
       }
+    },
+    "publicProfile": {
+      "title": "Player Details"
     },
     "settings": {
       "title": "Data settings",
@@ -2816,7 +2829,7 @@
       "zoomDialogAria": "Enlarged player card",
       "closeZoomAria": "Close enlarged view",
       "radarAria": "{title} radar chart, {axes}",
-      "radarAxis": "{label} {value}, percentile {percentile}",
+      "radarAxis": "{label} {value}",
       "radarAxisSeparator": "; "
     },
     "spray": {
@@ -2923,8 +2936,7 @@
       "settingsSaved": "Data settings saved",
       "saveFailed": "Save failed",
       "resetDone": "Defaults restored",
-      "resetFailed": "Reset failed",
-      "unclaimed": "This account isn't linked to a player profile. Returning to the portal."
+      "resetFailed": "Reset failed"
     },
     "confirm": {
       "resetTitle": "Reset to defaults",
@@ -2939,15 +2951,14 @@
       "entry": "Share",
       "publicBadge": "Public read-only",
       "publicLabel": "Make my clubhouse public",
-      "publicOn": "Public: anyone with the link can view",
-      "publicOff": "Private: link is not available",
-      "publicHint": "When enabled, anyone with the fixed link can view it. Team ranks and the overall evaluation are also public; quick links are never public.",
+      "publicOn": "Visible to everyone with the link",
+      "publicHint": "Player homepages are visible to everyone. Only the claimed owner can edit their own homepage; quick links are never public.",
       "scopeLabel": "Shared scope",
       "careerScope": "Career",
       "cardTitle": "{name} | My clubhouse",
       "previewTitle": "Player | My clubhouse",
       "previewDesc": "Team · BSD Baseball & Softball Data Platform",
-      "linkPending": "Enable public sharing to generate a link",
+      "linkPending": "Generating share link",
       "wechatFriend": "WeChat friend",
       "timeline": "Moments",
       "copyLink": "Copy link",
@@ -2956,18 +2967,9 @@
       "wechatGuideTitle": "Tap ··· in the top-right",
       "wechatGuide": "Choose Send to Friend or Share to Moments.",
       "outsideWechat": "You are not in WeChat. Copy the link and open it in WeChat to share the card.",
-      "enableFirst": "Turn on \"Make my clubhouse public\" above before sharing the link.",
-      "enableConfirm": "Team ranks and the overall evaluation will be visible to visitors. Make this clubhouse public?",
-      "disableConfirm": "The public link will stop working immediately. Turn off public sharing?",
-      "enabledToast": "Public sharing enabled",
-      "disabledToast": "Public sharing disabled",
-      "saveFailed": "Failed to save the sharing switch",
       "lockedScope": "Shared scope is locked",
-      "unavailable": "This clubhouse is not public or is no longer available",
-      "emptyModules": "This clubhouse has no public modules",
-      "playerPage": "Player page",
+      "unavailable": "This clubhouse page doesn't exist or is no longer available",
       "imageSection": "Image sharing",
-      "imagePublicOffHint": "Works when public sharing is off",
       "imageEntry": "Save long image",
       "imageGenerating": "Generating long image…",
       "imageHint": "Generated for the current device: a single-column long image on phones and a full-page wide image on desktop. Settings, account, share, and layout controls are hidden.",
