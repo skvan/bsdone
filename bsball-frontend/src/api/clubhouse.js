@@ -38,8 +38,7 @@ export const clubhouseApi = {
       .then((res) => res?.data ?? { list: [], total: 0 });
   },
   saveConfig: (config) => put('/api/account/clubhouse/config', config).then((res) => res?.data ?? null),
-  resetConfig: () => post('/api/account/clubhouse/config/reset', {}).then((res) => res?.data ?? null),
-  saveShare: (enabled) => put('/api/account/clubhouse/share', { enabled }).then((res) => res?.data ?? null)
+  resetConfig: () => post('/api/account/clubhouse/config/reset', {}).then((res) => res?.data ?? null)
 };
 
 // 公开个人主页：免登录只读，按球员 ID 取数；范围参数与 /account/clubhouse 一致。

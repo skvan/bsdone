@@ -1,4 +1,5 @@
-// 个人主场分享：公开只读页锁定范围、无编辑入口；/me 分享入口与公开开关。
+// 个人主页全面开放（Issue #794 PR B）：免登录可看任意球员主页（仅球星卡/个人信息/数据统计）；
+// 旧 /players/:id 重定向到统一个人主页；/me 分享面板不再有公开开关。
 // 运行：npx playwright test e2e/portal-clubhouse-share-public.spec.js
 import { test, expect } from '@playwright/test';
 
@@ -25,20 +26,36 @@ const moduleCatalog = [
   { key: 'schedule', label: '接下来的比赛', defaultWidth: 800, defaultHeight: 560, minWidth: 420, minHeight: 300, maxWidth: 1216, maxHeight: 1600 }
 ];
 
-function baseDashboard(overrides = {}) {
+const stats = {
+  batting: { gp: 20, pa: 88, ab: 70, h: 22, avg: '.314', obp: '.402', slg: '.457', ops: '.859', rbi: 18, sb: 6 },
+  pitching: { ip: 0 },
+  fielding: { gp: 20, inn: 42.3, tc: 55, po: 30, a: 22, e: 3 }
+};
+
+const playerProfile = {
+  id: 10,
+  name: '公开球员',
+  shortName: '公开球员',
+  nameEn: 'PUBLIC PLAYER',
+  nickname: '小公开',
+  number: '27',
+  positions: ['CF'],
+  throwHand: '右投',
+  batHand: '右打',
+  intro: '个人主场分享冒烟',
+  height: 178,
+  weight: 75,
+  birthDate: '1995-05-01',
+  birthPlace: '广州',
+  education: '大学',
+  draft: '2020 第 1 轮',
+  debut: '2021-03-01',
+  claimed: true
+};
+
+function publicDashboard(options = {}) {
   return {
-    player: {
-      id: 10,
-      name: '公开球员',
-      nameEn: 'PUBLIC PLAYER',
-      number: '27',
-      positions: ['CF'],
-      throwHand: '右投',
-      batHand: '右打',
-      intro: '个人主场分享冒烟',
-      height: 178,
-      weight: 75
-    },
+    player: { ...playerProfile, claimed: options.unclaimed ? false : true },
     teams,
     scope: {
       teamId: 1,
@@ -51,6 +68,33 @@ function baseDashboard(overrides = {}) {
       teamAll: false,
       leagueAll: false,
       career: false
+    },
+    events: [{ id: 11, name: '春季联赛', gameMode: 'BASEBALL', status: 'ongoing', leagueId: 11, leagueName: '春季联赛' }],
+    gameModes: ['BASEBALL'],
+    stats,
+    evaluation: { overall: { score: 80, grade: 'B+' } }
+  };
+}
+
+function playerStatsPayload() {
+  return {
+    stats: {
+      batting: stats.batting,
+      pitching: {},
+      fielding: stats.fielding
+    },
+    bySeason: [],
+    gameLog: []
+  };
+}
+
+function ownerDashboard(options = {}) {
+  const data = {
+    player: { ...playerProfile, claimed: true },
+    teams,
+    scope: {
+      teamId: null, teamName: '全部球队', leagueId: null, leagueName: null,
+      eventId: null, eventName: '生涯', gameMode: 'BASEBALL', teamAll: true, leagueAll: true, career: true
     },
     events: [{ id: 11, name: '春季联赛', gameMode: 'BASEBALL', status: 'ongoing', leagueId: 11 }],
     gameModes: ['BASEBALL'],
@@ -66,44 +110,37 @@ function baseDashboard(overrides = {}) {
       performance: { metricKey: 'batting.avg', viz: 'kpi' },
       ranks: []
     },
-    stats: {
-      batting: { gp: 20, pa: 88, ab: 70, h: 22, avg: '.314', obp: '.402', slg: '.457', ops: '.859', rbi: 18, sb: 6 },
-      pitching: { ip: 0 },
-      fielding: { gp: 20, inn: 42.3, tc: 55, po: 30, a: 22, e: 3 }
-    },
+    stats,
     catalog: [],
     moduleCatalog,
     milestoneCatalog: [],
     performance: { available: true, viz: 'kpi', summaryValue: '0.314', label: 'AVG', items: [] },
     ranks: [],
-    evaluation: { available: false, cards: [], overall: {} },
+    evaluation: { available: true, cards: [], overall: { score: 80, grade: 'B+' } },
     nextGame: null,
     schedule: [],
-    recentGames: [],
-    ...overrides
+    recentGames: []
   };
-}
-
-function ownerDashboard() {
-  return baseDashboard({
-    config: {
-      version: 4,
-      layout: 'v4-board',
-      modules: [
-        { key: 'performance', enabled: true, x: 0, y: 0, width: 800, height: 500 },
-        { key: 'teams', enabled: true, x: 816, y: 0, width: 400, height: 300 },
-        { key: 'quickLinks', enabled: true, x: 816, y: 316, width: 400, height: 220 }
-      ],
-      milestones: { metricKeys: [] },
-      performance: { metricKey: 'batting.avg', viz: 'kpi' },
-      ranks: [],
-      share: { enabled: false }
-    }
-  });
+  if (options.lineChart) {
+    data.performance = {
+      available: true,
+      viz: 'line',
+      metricKey: 'batting.avg',
+      label: 'AVG',
+      summaryValue: '0.314',
+      points: [
+        { label: '5/01', value: '0.300', gameday: '2026-05-01' },
+        { label: '5/08', value: '0.312', gameday: '2026-05-08' },
+        { label: '5/15', value: '0.308', gameday: '2026-05-15' },
+        { label: '5/22', value: '0.320', gameday: '2026-05-22' }
+      ]
+    };
+  }
+  return data;
 }
 
 async function mockShareApi(page, options = {}) {
-  const state = { sharePayload: null, publicRequests: [] };
+  const state = { publicRequests: [], claimPayload: null };
   await page.addInitScript(() => {
     localStorage.setItem('bs-ball-locale', 'zh-CN');
   });
@@ -116,45 +153,31 @@ async function mockShareApi(page, options = {}) {
 
     if (path === '/player/10/clubhouse') {
       if (options.publicUnavailable) {
-        await json({ code: 404, msg: '该主页未公开' });
+        await json({ code: 404, msg: '该主页不存在或已失效' });
         return;
       }
-      await json({ code: 200, data: baseDashboard() });
+      await json({ code: 200, data: publicDashboard(options) });
       return;
     }
-    if (path === '/player/10/clubhouse/milestones') {
-      await json({ code: 200, data: {} });
+    if (path === '/player/10/clubhouse/player-stats') {
+      await json({ code: 200, data: playerStatsPayload() });
       return;
     }
-    if (path === '/player/10/clubhouse/sprays') {
-      await json({ code: 200, data: {} });
+    if (path === '/player/10/clubhouse/player-stats/drill-down/batting') {
+      await json({ code: 200, data: { list: [], total: 0 } });
       return;
     }
     if (path === '/account/clubhouse' && method === 'GET') {
-      const data = ownerDashboard();
-      if (options.lineChart) {
-        data.performance = {
-          available: true,
-          viz: 'line',
-          metricKey: 'batting.avg',
-          label: 'AVG',
-          summaryValue: '0.314',
-          points: [
-            { label: '5/01', value: '0.300', gameday: '2026-05-01' },
-            { label: '5/08', value: '0.312', gameday: '2026-05-08' },
-            { label: '5/15', value: '0.308', gameday: '2026-05-15' },
-            { label: '5/22', value: '0.320', gameday: '2026-05-22' }
-          ]
-        };
-      }
-      await json({ code: 200, data });
+      await json({ code: 200, data: ownerDashboard(options) });
       return;
     }
-    if (path === '/account/clubhouse/share' && method === 'PUT') {
-      state.sharePayload = route.request().postDataJSON();
-      const config = ownerDashboard().config;
-      config.share = { enabled: Boolean(state.sharePayload?.enabled) };
-      await json({ code: 200, data: config });
+    if (path === '/account/clubhouse/player-stats') {
+      await json({ code: 200, data: playerStatsPayload() });
+      return;
+    }
+    if (path === '/account/player-claim' && method === 'POST') {
+      state.claimPayload = route.request().postDataJSON();
+      await json({ code: 200, data: {} });
       return;
     }
     if (path === '/portal/visit/record') {
@@ -166,15 +189,23 @@ async function mockShareApi(page, options = {}) {
   return state;
 }
 
-test('公开页：免登录只读、范围锁定、无编辑/设置/快捷入口', async ({ page }) => {
+function loginAs(page, user) {
+  return page.addInitScript((u) => {
+    localStorage.setItem('admin_token::bs-ball', 'local-e2e-token');
+    localStorage.setItem('admin_user::bs-ball', JSON.stringify(u));
+  }, user);
+}
+
+const LOCAL_USER = { id: 1, tenantCode: 'bs-ball', superAdmin: false, username: 'local-e2e' };
+
+test('公开主页全面开放：免登录可看，仅球星卡/个人信息/数据统计，无编辑/设置/其他模块', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
   const state = await mockShareApi(page);
 
   await page.goto(`/bs-ball/${TENANT}/players/10/clubhouse?from=share&teamId=1&leagueId=11&eventId=11&gameMode=BASEBALL`);
 
-  await expect(page.locator('.clubhouse-page')).toBeVisible();
+  await expect(page.locator('.clubhouse-page')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('.page-actions')).toContainText('分享');
-  await expect(page.locator('.page-actions')).toContainText('球员主页');
   await expect(page.locator('.page-actions')).toContainText('返回门户');
   await expect(page.locator('.page-actions')).not.toContainText('设置');
   await expect(page.locator('.page-actions')).not.toContainText('账户');
@@ -182,29 +213,66 @@ test('公开页：免登录只读、范围锁定、无编辑/设置/快捷入口
   await expect(page.locator('.scope-select')).toHaveCount(0);
   await expect(page.locator('.scope-static').first()).toBeVisible();
   await expect(page.locator('.public-badge')).toContainText('公开只读');
+  // 公开视图固定三块：球星卡（hero）/ 个人信息 / 数据统计；其他管理模块不渲染
+  await expect(page.locator('.hero .pcard')).toHaveCount(3);
+  await expect(page.locator('[data-module-key="playerInfo"]')).toBeVisible();
+  await expect(page.locator('[data-module-key="playerInfo"]')).toContainText('小公开');
+  await expect(page.locator('[data-module-key="playerInfo"]')).toContainText('广州猎豹');
+  await expect(page.locator('[data-module-key="playerStats"]')).toBeVisible();
+  await expect(page.locator('[data-module-key="playerStats"]')).toContainText('0.314');
   await expect(page.locator('[data-module-key="quickLinks"]')).toHaveCount(0);
+  await expect(page.locator('[data-module-key="performance"]')).toHaveCount(0);
   await expect(page).toHaveURL(/\/players\/10\/clubhouse/);
   expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse'))).toBe(true);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse/player-stats'))).toBe(true);
+  // 公开页不再请求已下线的里程碑/落点模块
+  expect(state.publicRequests.some((request) => request.includes('/clubhouse/milestones'))).toBe(false);
+  expect(state.publicRequests.some((request) => request.includes('/clubhouse/sprays'))).toBe(false);
 });
 
-test('公开页：未公开时展示空态，不跳登录', async ({ page }) => {
+test('旧个人详情页路径：重定向到统一公开个人主页并保留范围参数', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT);
+  await mockShareApi(page);
+
+  await page.goto(`/bs-ball/${TENANT}/players/10?from=share&teamId=1&eventId=11&gameMode=BASEBALL#career`);
+
+  await expect(page).toHaveURL(/\/players\/10\/clubhouse\?/, { timeout: 20000 });
+  await expect(page).toHaveURL(/from=share/);
+  await expect(page).toHaveURL(/teamId=1/);
+  await expect(page).toHaveURL(/eventId=11/);
+  await expect(page).toHaveURL(/gameMode=BASEBALL/);
+  await expect(page).toHaveURL(/#career$/);
+  await expect(page.locator('.public-badge')).toContainText('公开只读');
+  await expect(page.locator('[data-module-key="playerStats"]')).toBeVisible();
+});
+
+test('公开主页：球员不存在/跨租户时展示空态，不跳登录', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
   await mockShareApi(page, { publicUnavailable: true });
 
   await page.goto(`/bs-ball/${TENANT}/players/10/clubhouse?from=share`);
 
-  await expect(page.getByText('该主页未公开或已失效')).toBeVisible();
+  await expect(page.getByText('该主页不存在或已失效')).toBeVisible();
   await expect(page).not.toHaveURL(/account\/login/);
+});
+
+test('公开主页未认领球员：已登录访客可见认领入口并提交申请', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT);
+  const state = await mockShareApi(page, { unclaimed: true });
+  await loginAs(page, LOCAL_USER);
+
+  await page.goto(`/bs-ball/${TENANT}/players/10/clubhouse`);
+
+  const banner = page.locator('.public-claim-banner');
+  await expect(banner).toBeVisible({ timeout: 20000 });
+  await expect(banner).toContainText('认领该球员');
+  await banner.getByRole('button').click();
+  await expect.poll(() => state.claimPayload).toEqual({ playerId: 10 });
 });
 
 test('/me：保存长图生成预览弹窗', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
-  await page.addInitScript(() => {
-    localStorage.setItem('admin_token::bs-ball', 'local-e2e-token');
-    localStorage.setItem('admin_user::bs-ball', JSON.stringify({
-      id: 1, tenantCode: 'bs-ball', superAdmin: false, username: 'local-e2e'
-    }));
-  });
+  await loginAs(page, LOCAL_USER);
   await mockShareApi(page, { lineChart: true });
 
   await page.goto(`/bs-ball/${TENANT}/me`);
@@ -222,14 +290,9 @@ test('/me：保存长图生成预览弹窗', async ({ page }) => {
   await expect(page.locator('.page-actions')).toBeVisible();
 });
 
-test('/me：顶部分享入口打开面板，公开开关调用保存接口', async ({ page }) => {
+test('/me：分享面板展示公开状态（无开关），不调用分享保存接口', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
-  await page.addInitScript(() => {
-    localStorage.setItem('admin_token::bs-ball', 'local-e2e-token');
-    localStorage.setItem('admin_user::bs-ball', JSON.stringify({
-      id: 1, tenantCode: 'bs-ball', superAdmin: false, username: 'local-e2e'
-    }));
-  });
+  await loginAs(page, LOCAL_USER);
   const state = await mockShareApi(page);
 
   await page.goto(`/bs-ball/${TENANT}/me`);
@@ -238,13 +301,8 @@ test('/me：顶部分享入口打开面板，公开开关调用保存接口', as
 
   await page.locator('.clubhouse-share-entry').click();
   await expect(page.locator('.clubhouse-share-drawer')).toBeVisible();
-  await expect(page.locator('.csp-switch-row')).toContainText('未公开');
-
-  await page.locator('.csp-switch-row .el-switch').click();
-  await expect(page.locator('.el-message-box')).toBeVisible();
-  await page.locator('.el-message-box__btns .el-button--primary').click();
-
-  await expect.poll(() => state.sharePayload).not.toBeNull();
-  expect(state.sharePayload).toEqual({ enabled: true });
-  await expect(page.locator('.csp-switch-row')).toContainText('公开中');
+  await expect(page.locator('.clubhouse-share-drawer')).toContainText('所有人可见');
+  await expect(page.locator('.csp-switch-row .el-switch')).toHaveCount(0);
+  await expect(page.locator('.clubhouse-share-drawer .el-switch')).toHaveCount(0);
+  expect(state.publicRequests.some((request) => request.includes('PUT /account/clubhouse/share'))).toBe(false);
 });

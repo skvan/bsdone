@@ -27,7 +27,7 @@
 
 返回 `Result<Map>`，主要字段：
 
-- `player`：本人档案安全视图（姓名、英文名、背号、守位、头像、身高/体重、投打、简介等；不返回联系方式、userId、tenantId）。
+- `player`：档案安全视图（姓名、简称、英文名、昵称、背号、守位、头像、身高/体重、投打、出生日期/出生地、学历、选秀、首秀、简介、`claimed` 是否已认领等；不返回联系方式、userId、tenantId）。
 - `teams[]`：当前全部代表球队（不按运动类型过滤，前端按 `events[].gameMode` 过滤）；含 `events[]`、`primaryEventId`、`primaryEventName`、`standing`（积分榜名次/胜负/胜率/近况）。前端展示：`全部球队` 时 hero 球队栏与球员卡球队行列出当前运动类型下的全部代表球队（如 `广州猎豹 / 海珠蓝鸟`，用 `/` 连接，徽标显示中性的「全」）；选中具体球队时两处都只显示该队名称与徽标。
 - `events[]`：赛事下拉数据源，返回当前 `gameMode` 下该球员有计入排行的比赛记录的赛事（不要求球队当前仍为该赛事的已确认注册）。
   - `id`、`name`、`status`、`startDate`、`endDate`、`gameMode`、`leagueId`、`leagueName`。
@@ -165,33 +165,33 @@
 
 指标按场钻取，范围参数同上，另需 `metric`（指标名，白名单同 `/api/player/{id}/stats/drill-down/*`）、`page`（默认 1）、`pageSize`（默认 20，上限 100）。`domain` 为 `batting` / `pitching` / `fielding`，其他值返回 400。返回 `Result<PageResult>`，条目字段与 `/api/player/{id}/stats/drill-down/*` 一致（`gameId`、`eventId`、`gameday`、`eventName`、`homeTeamId`、`awayTeamId`、`homeScore`、`awayScore`、`teamId`、`teamName`、`isHome`、`metricValue`）。
 
-## 公开个人主页（免登录只读）
+## 公开个人主页（免登录只读，全面开放）
 
-公开主页按球员 ID 取数，不需要登录；球员未认领、请求租户与球员租户不一致、或主人关闭分享开关时统一返回 404（不区分原因，避免枚举）。响应中的模块数据按主人**当前启用模块**裁剪：`quickLinks` 始终不公开；未启用的 `ranks` / `evaluation` / `performance` / `schedule` / `recentGames` 不下发数据，`config` 中对应的指标选择也会移除。`config.modules` 仍保留完整十项（禁用项 `enabled=false`），以便公开页沿用主人布局。响应统一带 `Cache-Control: no-store`。
+公开主页按球员 ID 取数，不需要登录，**所有球员（含未认领）均对外公开**；仅球员不存在/已删除或请求租户与球员租户不一致时返回 404（统一文案，不区分原因，避免枚举）。非本人固定只读展示三块：球星卡（依赖 `evaluation.overall` 的评分/等级）、个人信息（`player` 资料字段）与数据统计（`player-stats`）；响应不下发其他模块数据与主人配置。响应统一带 `Cache-Control: no-store`。
 
 ### GET /api/player/{playerId}/clubhouse
 
-参数与 `/api/account/clubhouse` 一致（`teamId` / `leagueId` / `eventId` / `gameMode`），返回结构与登录态聚合接口同构。分享链接应携带主人分享时的范围参数；公开页按该范围锁定展示。公开页在全部球队（career）范围不计算队内排名，`ranks` 键省略；前端按 `teamId` 隐藏该模块。未启用模块的 `performance` / `evaluation` / `schedule` / `nextGame` / `recentGames` 同样不计算、不下发。
+参数与 `/api/account/clubhouse` 一致（`teamId` / `leagueId` / `eventId` / `gameMode`）。公开视图仅返回所需字段：`player`（含 `claimed` 与资料字段）、`teams`、`scope`、`events`、`gameModes`、`stats` 与 `evaluation.overall`（仅总览字段，不含 `cards`）；不下发 `config`、`moduleCatalog`、`milestoneCatalog`、`performance`、`ranks`、`schedule`、`nextGame`、`recentGames`。链接可携带范围参数，公开页按该范围锁定展示。旧门户个人详情页 `/players/:id` 重定向到 `/players/:id/clubhouse` 并保留查询参数与 hash。
 
 ### GET /api/player/{playerId}/clubhouse/milestones
 
-仅当主人启用 `milestones` 模块且分享开关开启时返回，结构同 `/api/account/clubhouse/milestones`；否则 404。
+兼容保留：已认领球员按主人配置、未认领球员按默认配置，启用 `milestones` 模块时返回，结构同 `/api/account/clubhouse/milestones`；否则 404。公开主页当前不调用该接口。
 
 ### GET /api/player/{playerId}/clubhouse/sprays
 
-仅当主人启用 `spray` 模块且分享开关开启时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/sprays`；否则 404。
+兼容保留：配置口径同上，启用 `spray` 模块时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/sprays`；否则 404。公开主页当前不调用该接口。
 
 ### GET /api/player/{playerId}/clubhouse/player-stats
 
-仅当主人启用 `playerStats` 模块且分享开关开启时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/player-stats`；否则 404。
+全面开放：任意球员（含未认领）均可读取，不再校验分享开关或模块开关；范围参数同聚合接口，结构同 `/api/account/clubhouse/player-stats`。
 
 ### GET /api/player/{playerId}/clubhouse/player-stats/drill-down/{domain}
 
-仅当主人启用 `playerStats` 模块且分享开关开启时返回，参数与结构同 `/api/account/clubhouse/player-stats/drill-down/{domain}`；否则 404。
+全面开放：任意球员（含未认领）均可读取，参数与结构同 `/api/account/clubhouse/player-stats/drill-down/{domain}`。
 
 ## PUT /api/account/clubhouse/share
 
-只修改公开分享开关，避免与布局保存互相覆盖。请求体：
+兼容保留：保存 `share.enabled` 开关，但个人主页已全面开放，**该开关不再控制公开可见性**，关闭也不会使公开链接失效。请求体：
 
 ```json
 { "enabled": true }
@@ -199,7 +199,6 @@
 
 - `enabled` 必须为布尔值，否则 400。
 - 返回规范化后的完整 `config`（含 `share.enabled`）。
-- 关闭后公开链接立即失效（公开接口下一次请求返回 404）。
 
 ## PUT /api/account/clubhouse/config
 
@@ -217,10 +216,11 @@
     { "key": "spray", "enabled": true, "x": 0, "y": 952, "width": 1216, "height": 520 },
     { "key": "milestones", "enabled": true, "x": 0, "y": 1488, "width": 1216, "height": 500 },
     { "key": "performance", "enabled": true, "x": 0, "y": 2004, "width": 800, "height": 500 },
-    { "key": "teams", "enabled": true, "x": 816, "y": 2004, "width": 400, "height": 300 },
-    { "key": "schedule", "enabled": true, "x": 0, "y": 2520, "width": 800, "height": 560 },
-    { "key": "recentGames", "enabled": true, "x": 0, "y": 3096, "width": 800, "height": 320 },
-    { "key": "quickLinks", "enabled": true, "x": 816, "y": 3096, "width": 400, "height": 220 }
+    { "key": "playerStats", "enabled": true, "x": 0, "y": 2520, "width": 1216, "height": 720 },
+    { "key": "teams", "enabled": true, "x": 0, "y": 3256, "width": 400, "height": 300 },
+    { "key": "schedule", "enabled": true, "x": 416, "y": 3256, "width": 800, "height": 560 },
+    { "key": "recentGames", "enabled": true, "x": 0, "y": 3832, "width": 800, "height": 320 },
+    { "key": "quickLinks", "enabled": true, "x": 816, "y": 3832, "width": 400, "height": 220 }
   ],
   "milestones": {
     "metricKeys": ["batting.h", "batting.rbi", "batting.sb", "batting.gp", "pitching.ip", "pitching.so"]
@@ -267,7 +267,7 @@
 |---|---|
 | 未登录/Token 无效（登录态接口） | 401 |
 | 当前账号未关联球员档案 | 404（前端不弹警告，直接跳转 `/:tenantCode/region` 大区选择页） |
-| 公开主页未认领、跨租户或分享已关闭 | 404（统一文案，不区分原因） |
+| 公开主页球员不存在、已删除或跨租户 | 404（统一文案，不区分原因；未认领与分享开关关闭不再返回 404） |
 | 指标、图表、排名数量或重复项非法 | 400 |
 | 未知或重复的模块 key、非布尔 enabled | 400 |
 | 模块坐标/尺寸越界、低于最小宽高、超过 1216×1600、负坐标或非整数 | 400 |

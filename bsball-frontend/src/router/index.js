@@ -47,7 +47,6 @@ import PortalTeams from '../views/portal/PortalTeams.js';
 import PortalFreeAgents from '../views/portal/PortalFreeAgents.js';
 import PortalTeamDetail from '../views/portal/PortalTeamDetail.js';
 import StarPlayers from '../views/portal/StarPlayers.js';
-import PortalPlayerDetail from '../views/portal/PortalPlayerDetail.js';
 import PortalStats from '../views/portal/PortalStats.js';
 import PortalGameDetail from '../views/portal/PortalGameDetail.js';
 import PortalStadiumDetail from '../views/portal/PortalStadiumDetail.js';
@@ -154,7 +153,16 @@ const routes = [
         { path: 'teams/:id', name: 'PortalTeamDetail', component: PortalTeamDetail },
         { path: 'stadiums/:id', name: 'PortalStadiumDetail', component: PortalStadiumDetail },
         { path: 'players/:id/clubhouse', name: 'PortalClubhouseShare', component: PortalClubhouse, meta: { title: '个人主页', readonly: true } },
-        { path: 'players/:id', name: 'PortalPlayerDetail', component: PortalPlayerDetail },
+        {
+          path: 'players/:id',
+          name: 'PortalPlayerDetail',
+          redirect: (to) => ({
+            name: 'PortalClubhouseShare',
+            params: { tenantCode: to.params.tenantCode, id: to.params.id },
+            query: to.query,
+            hash: to.hash
+          })
+        },
         { path: 'stats', name: 'PortalStats', component: PortalStats },
         { path: 'docs/:id', name: 'PortalAnnouncementDoc', component: AnnouncementDoc },
         { path: 'me', name: 'PortalClubhouse', component: PortalClubhouse, meta: { title: '我的主场', requiresPortalAuth: true } },
