@@ -1,10 +1,12 @@
 package com.bsball.service;
 
+import com.bsball.common.PageResult;
 import com.bsball.common.json.PositionsJsonUtil;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.PlayerEventSummaryDTO;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
+import com.bsball.model.dto.PlayerStatsByEventDTO;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
 import com.bsball.model.entity.Game;
@@ -48,6 +50,7 @@ public class ClubhouseService {
     private static final int PERFORMANCE_LOG_WINDOW = 30;
     private static final int MAX_SCHEDULE = 6;
     private static final int MAX_RECENT = 3;
+    private static final int PLAYER_STATS_GAME_LOG_LIMIT = 30;
     private static final List<String> UPCOMING_STATUSES = List.of("scheduled", "live");
 
     private final PlayerRepository playerRepository;
@@ -185,33 +188,106 @@ public class ClubhouseService {
     }
 
     /**
-     * 公开主页聚合：按球员 ID 取数，不依赖当前登录用户；未认领、跨租户或主人未开启分享统一 404。
-     * 返回前按主人启用模块裁剪数据，避免前端隐藏而接口仍下发私有模块。
+     * 公开主页聚合（全面开放）：按球员 ID 取数，不依赖当前登录用户，任意球员（含未认领）均可查看；
+     * 球员不存在/已删除或跨租户时 404。非本人只返回球星卡（evaluation.overall）、个人信息与数据统计模块
+     * 所需基础字段，不下发其他模块数据与主人配置。
      */
     public Map<String, Object> getPublicDashboard(Long playerId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        Map<String, Object> config = requireShareEnabled(player);
-        Set<String> modules = enabledModuleKeys(config);
-        return filterPublicDashboard(buildDashboard(player, player.getUserId(), config, modules,
-                teamId, leagueId, eventId, requestedGameMode));
+        Map<String, Object> config = publicConfig(player);
+        Map<String, Object> dashboard = buildDashboard(player, player.getUserId(), config,
+                Set.of("evaluation"), teamId, leagueId, eventId, requestedGameMode);
+        return publicDashboardView(dashboard);
     }
 
-    /** 公开生涯里程碑：分享开关与里程碑模块都开启时才返回。 */
+    /** 公开生涯里程碑：里程碑模块启用时返回（未认领球员用默认配置）。 */
     public Map<String, Object> getPublicMilestones(Long playerId) {
         Player player = resolvePublicPlayer(playerId);
-        Map<String, Object> config = requireShareEnabled(player);
+        Map<String, Object> config = publicConfig(player);
         requirePublicModule(config, "milestones");
         return milestoneService.build(player.getId(), null, config);
     }
 
-    /** 公开打击落点：分享开关与打击落点模块都开启时才返回。 */
+    /** 公开打击落点：打击落点模块启用时返回（未认领球员用默认配置）。 */
     public Map<String, Object> getPublicSprays(Long playerId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        Map<String, Object> config = requireShareEnabled(player);
+        Map<String, Object> config = publicConfig(player);
         requirePublicModule(config, "spray");
         return buildSprays(player, teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 个人主页「数据统计」模块（本人）：当前范围内生涯合计、按赛季与范围比赛日志。 */
+    public Map<String, Object> getPlayerStatsDetail(Long userId, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        return buildPlayerStatsDetail(findPlayer(userId), teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 公开个人主页「数据统计」模块：全面开放，任意球员均可查看（含未认领）。 */
+    public Map<String, Object> getPublicPlayerStatsDetail(Long playerId, Long teamId, Long leagueId,
+            Long eventId, String requestedGameMode) {
+        Player player = resolvePublicPlayer(playerId);
+        return buildPlayerStatsDetail(player, teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 个人主页按场钻取：domain=batting/pitching/fielding，在当前范围内分页。 */
+    public PageResult<Map<String, Object>> getPlayerStatsDrillDown(Long userId, String domain, String metric,
+            Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        Player player = findPlayer(userId);
+        Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
+        return playerStatsDrillDown(player, domain, metric, page, pageSize, scope);
+    }
+
+    /** 公开个人主页按场钻取：全面开放，任意球员均可查看（含未认领）。 */
+    public PageResult<Map<String, Object>> getPublicPlayerStatsDrillDown(Long playerId, String domain,
+            String metric, Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        Player player = resolvePublicPlayer(playerId);
+        Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
+        return playerStatsDrillDown(player, domain, metric, page, pageSize, scope);
+    }
+
+    private Map<String, Object> buildPlayerStatsDetail(Player player, Long teamId, Long leagueId,
+            Long eventId, String requestedGameMode) {
+        Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
+        String gameMode = scope.gameMode();
+        LinkedHashMap<String, Object> out = new LinkedHashMap<>();
+        out.put("stats", loadStats(player.getId(), scope.teamId(), scope.eventIds(), gameMode));
+        out.put("bySeason", statsService.getPlayerStatsBySeasonByScope(
+                player.getId(), scope.teamId(), scope.eventIds(), gameMode));
+        out.put("gameLog", statsService.getPlayerGameLogForScope(
+                player.getId(), scope.teamId(), scope.eventIds(), PLAYER_STATS_GAME_LOG_LIMIT,
+                gameMode, false));
+        return out;
+    }
+
+    private PageResult<Map<String, Object>> playerStatsDrillDown(Player player, String domain, String metric,
+            Integer page, Integer pageSize, Scope scope) {
+        String key = domain == null ? "" : domain.trim().toLowerCase(Locale.ROOT);
+        return switch (key) {
+            case "batting" -> statsService.drillDownBattingInScope(
+                    player.getId(), metric, page, pageSize, scope.teamId(), scope.eventIds(), scope.gameMode());
+            case "pitching" -> statsService.drillDownPitchingInScope(
+                    player.getId(), metric, page, pageSize, scope.teamId(), scope.eventIds(), scope.gameMode());
+            case "fielding" -> statsService.drillDownFieldingInScope(
+                    player.getId(), metric, page, pageSize, scope.teamId(), scope.eventIds(), scope.gameMode());
+            default -> throw new BusinessException(400, "不支持的数据统计类型: " + domain);
+        };
+    }
+
+    /** 范围解析（与驾驶舱聚合同口径）：球队/联盟/赛事/运动类型；无效或不属于本人时按约定回落。 */
+    private Scope resolveRequestScope(Player player, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
+        Long tenantId = player.getTenantId();
+        List<PlayerTeam> entries = currentEntries(player.getId());
+        List<Map<String, Object>> teams = buildTeams(entries, tenantId);
+        Map<String, Object> requestedTeam = findTeam(teams, teamId);
+        List<PlayerEventSummaryDTO> playedSummaries =
+                statsService.getPlayerEventSummaries(player.getId(), teamIdOf(requestedTeam), null);
+        return resolveScope(tenantId, requestedTeam, playedSummaries, leagueId, eventId,
+                requestedGameMode);
     }
 
     private Player resolvePublicPlayer(Long playerId) {
@@ -223,20 +299,15 @@ public class ClubhouseService {
         if (requestTenantId == null || !Objects.equals(requestTenantId, player.getTenantId())) {
             throw publicNotFound();
         }
-        if (player.getUserId() == null) {
-            throw publicNotFound();
-        }
         return player;
     }
 
-    /** 公开请求每轮只读一次主人配置；同时校验分享开关。 */
-    private Map<String, Object> requireShareEnabled(Player player) {
-        Map<String, Object> config = configService.getOrCreate(player.getUserId(), player.getTenantId());
-        Object share = config.get("share");
-        if (!(share instanceof Map<?, ?> map) || !Boolean.TRUE.equals(map.get("enabled"))) {
-            throw publicNotFound();
+    /** 公开主页配置：已认领用主人配置，未认领（无主人账号）用内存中的默认配置（不写库）。 */
+    private Map<String, Object> publicConfig(Player player) {
+        if (player.getUserId() == null) {
+            return ClubhouseMetricCatalog.defaultConfig();
         }
-        return config;
+        return configService.getOrCreate(player.getUserId(), player.getTenantId());
     }
 
     private void requirePublicModule(Map<String, Object> config, String moduleKey) {
@@ -246,50 +317,28 @@ public class ClubhouseService {
     }
 
     private BusinessException publicNotFound() {
-        return new BusinessException(404, "该主页未公开");
+        return new BusinessException(404, "该主页不存在或已失效");
     }
 
     /**
-     * 公开响应裁剪：模块数据只保留启用项；快捷入口强制关闭；分享配置不对外下发。
-     * 基础球员统计与球队/赛事范围仍保留：公开球员页本就公开统计，分享卡摘要也依赖 stats；
-     * 球队/赛事/运动类型用于展示锁定的分享范围。
+     * 公开个人主页固定展示口径（非本人）：仅保留球星卡（evaluation.overall 的评分/等级）、
+     * 个人信息与数据统计模块所需基础字段；不下发其他模块数据与主人配置（模块/分享开关）。
      */
-    private Map<String, Object> filterPublicDashboard(Map<String, Object> dashboard) {
-        Object rawConfig = dashboard.get("config");
-        if (!(rawConfig instanceof Map<?, ?>)) {
-            return dashboard;
+    private Map<String, Object> publicDashboardView(Map<String, Object> dashboard) {
+        LinkedHashMap<String, Object> out = new LinkedHashMap<>();
+        out.put("player", dashboard.get("player"));
+        out.put("teams", dashboard.get("teams"));
+        out.put("scope", dashboard.get("scope"));
+        out.put("events", dashboard.get("events"));
+        out.put("gameModes", dashboard.get("gameModes"));
+        out.put("stats", dashboard.get("stats"));
+        Object evaluation = dashboard.get("evaluation");
+        if (evaluation instanceof Map<?, ?> map) {
+            LinkedHashMap<String, Object> overallOnly = new LinkedHashMap<>();
+            overallOnly.put("overall", map.get("overall"));
+            out.put("evaluation", overallOnly);
         }
-        @SuppressWarnings("unchecked")
-        Map<String, Object> config = (Map<String, Object>) rawConfig;
-        Set<String> enabled = enabledModuleKeys(config);
-        if (!enabled.contains("ranks")) {
-            dashboard.remove("ranks");
-        }
-        if (!enabled.contains("evaluation")) {
-            dashboard.remove("evaluation");
-        }
-        if (!enabled.contains("performance")) {
-            dashboard.remove("performance");
-        }
-        if (!enabled.contains("schedule")) {
-            dashboard.remove("schedule");
-            dashboard.remove("nextGame");
-        }
-        if (!enabled.contains("recentGames")) {
-            dashboard.remove("recentGames");
-        }
-        disableQuickLinks(config);
-        config.remove("share");
-        if (!enabled.contains("performance")) {
-            config.remove("performance");
-        }
-        if (!enabled.contains("ranks")) {
-            config.remove("ranks");
-        }
-        if (!enabled.contains("milestones")) {
-            config.remove("milestones");
-        }
-        return dashboard;
+        return out;
     }
 
     private Set<String> enabledModuleKeys(Map<String, Object> config) {
@@ -312,20 +361,6 @@ public class ClubhouseService {
         }
         keys.remove("quickLinks");
         return keys;
-    }
-
-    private void disableQuickLinks(Map<String, Object> config) {
-        Object rawModules = config.get("modules");
-        if (!(rawModules instanceof List<?> modules)) {
-            return;
-        }
-        for (Object item : modules) {
-            if (item instanceof Map<?, ?> row && "quickLinks".equals(row.get("key"))) {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> mutable = (Map<String, Object>) row;
-                mutable.put("enabled", false);
-            }
-        }
     }
 
     private Player findPlayer(Long userId) {
@@ -1162,7 +1197,15 @@ public class ClubhouseService {
         out.put("weight", player.getWeight());
         out.put("throwHand", player.getThrowHand());
         out.put("batHand", player.getBatHand());
+        // 性别公开口径：未知（null/0）及越界值不下发，仅 1=男 / 2=女 展示（Issue #532）
+        Integer gender = player.getGender();
+        if (Integer.valueOf(1).equals(gender) || Integer.valueOf(2).equals(gender)) out.put("gender", gender);
+        out.put("birthDate", player.getBirthDate());
         out.put("birthPlace", player.getBirthPlace());
+        out.put("education", player.getEducation());
+        out.put("draft", player.getDraft());
+        out.put("debut", player.getDebut());
+        out.put("claimed", player.getUserId() != null);
         out.put("intro", player.getIntro());
         out.put("teamEntries", teamEntries);
         return out;

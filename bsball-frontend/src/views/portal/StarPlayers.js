@@ -494,7 +494,7 @@ var Ce={
         src:B.value.get(Number(x(a).playerId))||i(C),alt:String(x(a).playerName||""),class:"champion-photo"
       }
       ,null,8,Xe),l(Y,{
-        to:i(O)(`players/${x(a).playerId}`),class:"champion-name"
+        to:i(O)(`players/${x(a).playerId}/clubhouse`),class:"champion-name"
       }
       ,{
         default:v(()=>[P(w(x(a).playerName),1)]),_:2
@@ -514,7 +514,7 @@ var Ce={
             row:A
           }
           )=>[l(Y,{
-            to:i(O)(`players/${A.playerId}`),class:"portal-entity-link"
+            to:i(O)(`players/${A.playerId}/clubhouse`),class:"portal-entity-link"
           }
           ,{
             default:v(()=>[P(w(A.playerName),1)]),_:2

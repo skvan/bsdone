@@ -52,7 +52,7 @@ class UserClubhouseConfigServiceTest {
         assertEquals("v4-board", config.get("layout"));
         assertNotNull(config.get("performance"));
         assertEquals(4, ((List<?>) config.get("ranks")).size());
-        assertEquals(9, ((List<?>) config.get("modules")).size());
+        assertEquals(10, ((List<?>) config.get("modules")).size());
         Map<String, Object> ranks = moduleRow(config, "ranks");
         assertEquals(0, ranks.get("x"));
         assertEquals(0, ranks.get("y"));
@@ -63,10 +63,15 @@ class UserClubhouseConfigServiceTest {
         assertEquals(800, performance.get("width"));
         assertEquals(500, performance.get("height"));
         Map<String, Object> teams = moduleRow(config, "teams");
-        assertEquals(816, teams.get("x"));
-        assertEquals(2004, teams.get("y"));
+        assertEquals(0, teams.get("x"));
+        assertEquals(3256, teams.get("y"));
         assertEquals(400, teams.get("width"));
         assertEquals(300, teams.get("height"));
+        Map<String, Object> playerStats = moduleRow(config, "playerStats");
+        assertEquals(0, playerStats.get("x"));
+        assertEquals(2520, playerStats.get("y"));
+        assertEquals(1216, playerStats.get("width"));
+        assertEquals(720, playerStats.get("height"));
         @SuppressWarnings("unchecked")
         Map<String, Object> milestones = (Map<String, Object>) config.get("milestones");
         assertEquals(ClubhouseMilestoneCatalog.defaultKeys(), milestones.get("metricKeys"));
@@ -155,7 +160,7 @@ class UserClubhouseConfigServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> modules = (List<Map<String, Object>>) saved.get("modules");
 
-        assertEquals(9, modules.size());
+        assertEquals(10, modules.size());
         assertEquals("evaluation", modules.get(0).get("key"));
         assertEquals(false, modules.get(0).get("enabled"));
         assertEquals("ranks", modules.get(1).get("key"));
@@ -181,7 +186,7 @@ class UserClubhouseConfigServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rows = (List<Map<String, Object>>) saved.get("modules");
 
-        assertEquals(9, rows.size());
+        assertEquals(10, rows.size());
         assertTrue(rows.stream().noneMatch(row -> Boolean.TRUE.equals(row.get("enabled"))));
     }
 
@@ -196,7 +201,7 @@ class UserClubhouseConfigServiceTest {
         Map<String, Object> saved = service.save(7L, 1L, body);
 
         assertEquals("v4-board", saved.get("layout"));
-        assertEquals(9, ((List<?>) saved.get("modules")).size());
+        assertEquals(10, ((List<?>) saved.get("modules")).size());
     }
 
     @Test
@@ -216,7 +221,7 @@ class UserClubhouseConfigServiceTest {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rows = (List<Map<String, Object>>) loaded.get("modules");
 
-        assertEquals(9, rows.size());
+        assertEquals(10, rows.size());
         assertTrue(rows.stream().noneMatch(row -> Boolean.TRUE.equals(row.get("enabled"))));
     }
 
@@ -325,7 +330,7 @@ class UserClubhouseConfigServiceTest {
         assertEquals(0, performance.get("y"));
         assertEquals(800, performance.get("width"));
         assertEquals(500, performance.get("height"));
-        assertEquals(9, ((List<?>) saved.get("modules")).size());
+        assertEquals(10, ((List<?>) saved.get("modules")).size());
     }
 
     @Test
@@ -397,13 +402,14 @@ class UserClubhouseConfigServiceTest {
         Map<String, Object> saved = service.save(7L, 1L, boardBody(List.of(
                 module("ranks", true, 0, 0, 1216, 220))));
 
-        assertEquals(9, ((List<?>) saved.get("modules")).size());
+        assertEquals(10, ((List<?>) saved.get("modules")).size());
         assertEquals(0, moduleRow(saved, "ranks").get("y"));
         assertEquals(236, moduleRow(saved, "evaluation").get("y"));
         assertEquals(952, moduleRow(saved, "spray").get("y"));
         assertEquals(1488, moduleRow(saved, "milestones").get("y"));
         assertEquals(2004, moduleRow(saved, "performance").get("y"));
-        assertEquals(2520, moduleRow(saved, "teams").get("y"));
+        assertEquals(2520, moduleRow(saved, "playerStats").get("y"));
+        assertEquals(3256, moduleRow(saved, "teams").get("y"));
         assertNoOverlap(saved);
     }
 
@@ -421,7 +427,7 @@ class UserClubhouseConfigServiceTest {
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> modules = (List<Map<String, Object>>) saved.get("modules");
-        assertEquals(9, modules.size());
+        assertEquals(10, modules.size());
         assertTrue(modules.stream().noneMatch(row -> "about".equals(row.get("key"))));
     }
 
@@ -454,7 +460,7 @@ class UserClubhouseConfigServiceTest {
         assertEquals(300, teams.get("height"));
         assertEquals(821, teams.get("x"));
         assertEquals(0, teams.get("y"));
-        assertEquals(9, ((List<?>) config.get("modules")).size());
+        assertEquals(10, ((List<?>) config.get("modules")).size());
         verify(configRepository, never()).save(any(UserClubhouseConfig.class));
     }
 
@@ -507,7 +513,7 @@ class UserClubhouseConfigServiceTest {
 
         assertEquals(4, saved.get("version"));
         assertEquals("v4-board", saved.get("layout"));
-        assertEquals(9, ((List<?>) saved.get("modules")).size());
+        assertEquals(10, ((List<?>) saved.get("modules")).size());
         @SuppressWarnings("unchecked")
         Map<String, Object> savedPerformance = (Map<String, Object>) saved.get("performance");
         assertEquals("batting.h", savedPerformance.get("metricKey"));
@@ -536,7 +542,7 @@ class UserClubhouseConfigServiceTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> performance = (Map<String, Object>) config.get("performance");
         assertEquals("batting.h", performance.get("metricKey"));
-        assertEquals(9, ((List<?>) config.get("modules")).size());
+        assertEquals(10, ((List<?>) config.get("modules")).size());
         verify(configRepository, never()).save(any(UserClubhouseConfig.class));
     }
 
@@ -551,7 +557,7 @@ class UserClubhouseConfigServiceTest {
         Map<String, Object> config = service.getOrCreate(7L, 1L);
 
         assertEquals("v4-board", config.get("layout"));
-        assertEquals(9, ((List<?>) config.get("modules")).size());
+        assertEquals(10, ((List<?>) config.get("modules")).size());
         assertEquals(4, ((List<?>) config.get("ranks")).size());
         verify(configRepository, never()).save(any(UserClubhouseConfig.class));
     }

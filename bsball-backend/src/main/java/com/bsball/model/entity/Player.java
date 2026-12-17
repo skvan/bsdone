@@ -85,6 +85,8 @@ extends BaseEntity {
     private String throwHand;
     @Comment(value="\u6253\u51fb\u624b")
     private String batHand;
+    @Comment(value="\u6027\u522b")
+    private Integer gender = 0;
     @Comment(value="\u9009\u79c0")
     private String draft;
     @Comment(value="\u9996\u79c0")
@@ -99,6 +101,10 @@ extends BaseEntity {
     private String contactPhone;
     @Comment(value="\u8054\u7cfb\u90ae\u7bb1")
     private String contactEmail;
+    @Comment(value="联系电话是否对外展示：1=公开（默认），0=隐藏")
+    private Integer contactPhonePublic = 1;
+    @Comment(value="联系邮箱是否对外展示：1=公开（默认），0=隐藏")
+    private Integer contactEmailPublic = 1;
     @Column(length=2000)
     @Size(max=2000, message="\u7b80\u4ecb\u4e0d\u80fd\u8d85\u8fc72000\u5b57")
     @Comment(value="\u7b80\u4ecb")
@@ -247,6 +253,11 @@ extends BaseEntity {
     }
 
     @Generated
+    public Integer getGender() {
+        return this.gender;
+    }
+
+    @Generated
     public String getDraft() {
         return this.draft;
     }
@@ -279,6 +290,16 @@ extends BaseEntity {
     @Generated
     public String getContactEmail() {
         return this.contactEmail;
+    }
+
+    @Generated
+    public Integer getContactPhonePublic() {
+        return this.contactPhonePublic;
+    }
+
+    @Generated
+    public Integer getContactEmailPublic() {
+        return this.contactEmailPublic;
     }
 
     @Generated
@@ -387,6 +408,11 @@ extends BaseEntity {
     }
 
     @Generated
+    public void setGender(Integer gender) {
+        this.gender = gender;
+    }
+
+    @Generated
     public void setDraft(String draft) {
         this.draft = draft;
     }
@@ -422,6 +448,16 @@ extends BaseEntity {
     }
 
     @Generated
+    public void setContactPhonePublic(Integer contactPhonePublic) {
+        this.contactPhonePublic = contactPhonePublic;
+    }
+
+    @Generated
+    public void setContactEmailPublic(Integer contactEmailPublic) {
+        this.contactEmailPublic = contactEmailPublic;
+    }
+
+    @Generated
     public void setIntro(String intro) {
         this.intro = intro;
     }
@@ -446,7 +482,7 @@ extends BaseEntity {
 
     @Generated
     public String toString() {
-        return "Player(userId=" + this.getUserId() + ", teamId=" + this.getTeamId() + ", tenantId=" + this.getTenantId() + ", name=" + this.getName() + ", shortName=" + this.getShortName() + ", nameEn=" + this.getNameEn() + ", nickname=" + this.getNickname() + ", number=" + this.getNumber() + ", positions=" + this.getPositions() + ", avatar=" + this.getAvatar() + ", bgImage=" + this.getBgImage() + ", bgFocusConfig=" + String.valueOf(this.getBgFocusConfig()) + ", bgImages=" + String.valueOf(this.getBgImages()) + ", birthDate=" + this.getBirthDate() + ", birthPlace=" + this.getBirthPlace() + ", height=" + this.getHeight() + ", weight=" + this.getWeight() + ", throwHand=" + this.getThrowHand() + ", batHand=" + this.getBatHand() + ", draft=" + this.getDraft() + ", debut=" + this.getDebut() + ", education=" + this.getEducation() + ", currentJoinRecordId=" + this.getCurrentJoinRecordId() + ", status=" + this.getStatus() + ", contactPhone=" + this.getContactPhone() + ", contactEmail=" + this.getContactEmail() + ", intro=" + this.getIntro() + ", sort=" + this.getSort() + ")";
+        return "Player(userId=" + this.getUserId() + ", teamId=" + this.getTeamId() + ", tenantId=" + this.getTenantId() + ", name=" + this.getName() + ", shortName=" + this.getShortName() + ", nameEn=" + this.getNameEn() + ", nickname=" + this.getNickname() + ", number=" + this.getNumber() + ", positions=" + this.getPositions() + ", avatar=" + this.getAvatar() + ", bgImage=" + this.getBgImage() + ", bgFocusConfig=" + String.valueOf(this.getBgFocusConfig()) + ", bgImages=" + String.valueOf(this.getBgImages()) + ", birthDate=" + this.getBirthDate() + ", birthPlace=" + this.getBirthPlace() + ", height=" + this.getHeight() + ", weight=" + this.getWeight() + ", throwHand=" + this.getThrowHand() + ", batHand=" + this.getBatHand() + ", gender=" + this.getGender() + ", draft=" + this.getDraft() + ", debut=" + this.getDebut() + ", education=" + this.getEducation() + ", currentJoinRecordId=" + this.getCurrentJoinRecordId() + ", status=" + this.getStatus() + ", contactPhone=" + this.getContactPhone() + ", contactEmail=" + this.getContactEmail() + ", intro=" + this.getIntro() + ", sort=" + this.getSort() + ")";
     }
 
     @Generated
@@ -569,6 +605,11 @@ extends BaseEntity {
         if (this$batHand == null ? other$batHand != null : !this$batHand.equals(other$batHand)) {
             return false;
         }
+        Integer this$gender = this.getGender();
+        Integer other$gender = other.getGender();
+        if (this$gender == null ? other$gender != null : !((Object)this$gender).equals(other$gender)) {
+            return false;
+        }
         String this$draft = this.getDraft();
         String other$draft = other.getDraft();
         if (this$draft == null ? other$draft != null : !this$draft.equals(other$draft)) {
@@ -655,6 +696,8 @@ extends BaseEntity {
         result = result * 59 + ($throwHand == null ? 43 : $throwHand.hashCode());
         String $batHand = this.getBatHand();
         result = result * 59 + ($batHand == null ? 43 : $batHand.hashCode());
+        Integer $gender = this.getGender();
+        result = result * 59 + ($gender == null ? 43 : ((Object)$gender).hashCode());
         String $draft = this.getDraft();
         result = result * 59 + ($draft == null ? 43 : $draft.hashCode());
         String $debut = this.getDebut();

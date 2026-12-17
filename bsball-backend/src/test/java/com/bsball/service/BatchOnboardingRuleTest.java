@@ -140,7 +140,7 @@ class BatchOnboardingRuleTest {
                 apiPermissionService, gameRepository, playerTeamRepository, playerRepository, playerTeamService);
         playerService = new PlayerService(playerRepository, teamRepository, playerTeamRepository, statsService,
                 accountScopeService, scopeQuerySupport, guard, personnelHistoryRecorder, playerTeamService,
-                tenantQueryPolicyService, sysConfigService, playerClaimRepository, gamePlayerStatRepository);
+                tenantQueryPolicyService, sysConfigService, playerClaimRepository, gamePlayerStatRepository, null);
         gameService = new GameService(gameRepository, gamePlayerStatRepository, gameSubstitutionEventRepository, eventRepository, stadiumRepository,
                 accountScopeService, scopeQuerySupport, guard, tenantQueryPolicyService, earnedRunReconstructionService,
                 eventRegistrationService, gameFieldingPosStatRepository,

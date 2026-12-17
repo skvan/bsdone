@@ -1,6 +1,7 @@
 package com.bsball.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,6 +21,7 @@ import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.PlayerEventSummaryDTO;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
+import com.bsball.model.dto.PlayerStatsByEventDTO;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
 import com.bsball.model.entity.Game;
@@ -34,6 +36,7 @@ import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.ClubhouseService.Scope;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -95,6 +98,28 @@ class ClubhouseServiceTest {
     }
 
     @Test
+    @DisplayName("公开档案性别门控：仅 gender=1/2 下发 gender 键，null/0/越界不下发（Issue #532）")
+    @SuppressWarnings("unchecked")
+    void playerViewGenderGate() throws Exception {
+        Method m = ClubhouseService.class.getDeclaredMethod("playerView", Player.class, List.class);
+        m.setAccessible(true);
+        for (Integer value : new Integer[]{null, 0, 3, -1}) {
+            Player p = new Player();
+            p.setId(10L);
+            p.setGender(value);
+            Map<String, Object> out = (Map<String, Object>) m.invoke(service, p, List.of());
+            assertFalse(out.containsKey("gender"), "gender=" + value + " 不应下发 gender 键");
+        }
+        for (Integer value : new Integer[]{1, 2}) {
+            Player p = new Player();
+            p.setId(10L);
+            p.setGender(value);
+            Map<String, Object> out = (Map<String, Object>) m.invoke(service, p, List.of());
+            assertEquals(value, out.get("gender"), "gender=" + value + " 应下发");
+        }
+    }
+
+    @Test
     @DisplayName("里程碑按需加载，使用当前用户配置")
     void milestonesLoadOnDemand() {
         CurrentUserHolder.set(7L, 1L);
@@ -152,13 +177,20 @@ class ClubhouseServiceTest {
         assertNotNull(result.get("catalog"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> moduleCatalog = (List<Map<String, Object>>) result.get("moduleCatalog");
-        assertEquals(9, moduleCatalog.size());
+        assertEquals(10, moduleCatalog.size());
         assertEquals("ranks", moduleCatalog.get(0).get("key"));
         assertEquals("evaluation", moduleCatalog.get(1).get("key"));
         assertEquals("spray", moduleCatalog.get(2).get("key"));
         assertEquals("milestones", moduleCatalog.get(3).get("key"));
         assertEquals(1216, moduleCatalog.get(3).get("defaultWidth"));
         assertEquals(500, moduleCatalog.get(3).get("defaultHeight"));
+        Map<String, Object> playerStatsModule = moduleCatalog.stream()
+                .filter(row -> "playerStats".equals(row.get("key")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("数据统计", playerStatsModule.get("label"));
+        assertEquals(1216, playerStatsModule.get("defaultWidth"));
+        assertEquals(720, playerStatsModule.get("defaultHeight"));
         assertEquals(11, ((List<?>) result.get("milestoneCatalog")).size());
         assertTrue(result.containsKey("evaluation"));
         assertTrue(!result.containsKey("milestones"));
@@ -938,76 +970,59 @@ class ClubhouseServiceTest {
         return game;
     }
 
-    /** 两支代表球队都报名同一赛事，用于多球队赛事口径。 */
     @Test
-    @DisplayName("公开主页：未公开、未认领、跨租户都返回 404")
-    void publicDashboardRejectsInvisiblePlayers() {
+    @DisplayName("公开主页全面开放：未认领与关闭分享均可访问，仅返回球星卡/个人信息/数据所需基础字段")
+    void publicDashboardOpenToEveryoneAndMinimalView() {
         CurrentUserHolder.set(7L, 1L);
         Player player = new Player();
         player.setId(10L);
         player.setTenantId(1L);
-        player.setUserId(7L);
-        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
-        when(configService.getOrCreate(7L, 1L)).thenReturn(ClubhouseMetricCatalog.defaultConfig());
-
-        assertThrows(BusinessException.class,
-                () -> service.getPublicDashboard(10L, null, null, null, null));
-
         player.setUserId(null);
-        assertThrows(BusinessException.class,
-                () -> service.getPublicDashboard(10L, null, null, null, null));
-
-        player.setUserId(7L);
-        CurrentUserHolder.set(9L, 2L);
-        assertThrows(BusinessException.class,
-                () -> service.getPublicDashboard(10L, null, null, null, null));
-    }
-
-    @Test
-    @DisplayName("公开主页：关闭的模块不下发数据，快捷入口强制关闭")
-    void publicDashboardFiltersDisabledModules() {
-        CurrentUserHolder.set(7L, 1L);
-        Player player = new Player();
-        player.setId(10L);
-        player.setTenantId(1L);
-        player.setUserId(7L);
         player.setName("公开球员");
         when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
         when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(10L))
                 .thenReturn(List.of());
-        when(teamRepository.findAllById(any())).thenReturn(List.of());
-        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
-        config.put("share", Map.of("enabled", true));
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> modules = (List<Map<String, Object>>) config.get("modules");
-        modules.stream()
-                .filter(row -> "evaluation".equals(row.get("key")))
-                .forEach(row -> row.put("enabled", false));
-        when(configService.getOrCreate(7L, 1L)).thenReturn(config);
-        Map<String, Object> emptyStats = new LinkedHashMap<>();
-        emptyStats.put("batting", new LinkedHashMap<>());
-        emptyStats.put("pitching", new LinkedHashMap<>());
-        emptyStats.put("fielding", new LinkedHashMap<>());
+        when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of());
+        Map<String, Object> emptyStats = emptyStats();
         when(statsService.getPlayerStats(10L, "BASEBALL")).thenReturn(emptyStats);
-        when(statsService.getPlayerGameLogForScope(10L, null, List.of(), 3, "BASEBALL", false))
-                .thenReturn(List.of());
+        Map<String, Object> evaluation = new LinkedHashMap<>();
+        evaluation.put("overall", Map.of("score", 80, "grade", "B+", "role", "POSITION_PLAYER"));
+        evaluation.put("cards", List.of(Map.of("domain", "batting")));
+        when(evaluationService.buildScoped(10L, "BASEBALL", emptyStats, null, List.of(), List.of(), "全租户生涯"))
+                .thenReturn(evaluation);
 
-        Map<String, Object> result = service.getPublicDashboard(10L, null, null, null, null);
+        Map<String, Object> unclaimed = service.getPublicDashboard(10L, null, null, null, null);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> unclaimedPlayer = (Map<String, Object>) unclaimed.get("player");
+        assertEquals("公开球员", unclaimedPlayer.get("name"));
+        assertEquals(false, unclaimedPlayer.get("claimed"));
+        assertEquals(false, unclaimedPlayer.containsKey("userId"));
+        assertEquals(false, unclaimedPlayer.containsKey("tenantId"));
+        assertEquals(false, unclaimedPlayer.containsKey("contactPhone"));
+        assertEquals(false, unclaimedPlayer.containsKey("contactEmail"));
+        assertEquals(false, unclaimed.containsKey("config"));
+        assertEquals(false, unclaimed.containsKey("moduleCatalog"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> unclaimedEval = (Map<String, Object>) unclaimed.get("evaluation");
+        assertTrue(unclaimedEval.containsKey("overall"));
+        assertEquals(false, unclaimedEval.containsKey("cards"));
 
-        // 全部球队范围不计算队内排名；未启用总体评价也不下发，且不触发评价查询
-        assertTrue(!result.containsKey("ranks"));
-        assertTrue(!result.containsKey("evaluation"));
-        verifyNoInteractions(evaluationService);
+        player.setUserId(7L);
+        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
+        when(configService.getOrCreate(7L, 1L)).thenReturn(config);
+        Map<String, Object> claimed = service.getPublicDashboard(10L, null, null, null, null);
         @SuppressWarnings("unchecked")
-        Map<String, Object> publicConfig = (Map<String, Object>) result.get("config");
-        assertTrue(!publicConfig.containsKey("share"));
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> publicModules = (List<Map<String, Object>>) publicConfig.get("modules");
-        Map<String, Object> quickLinks = publicModules.stream()
-                .filter(row -> "quickLinks".equals(row.get("key")))
-                .findFirst()
-                .orElseThrow();
-        assertEquals(false, quickLinks.get("enabled"));
+        Map<String, Object> claimedPlayer = (Map<String, Object>) claimed.get("player");
+        assertEquals(true, claimedPlayer.get("claimed"));
+        assertEquals(false, claimed.containsKey("config"));
+        assertEquals(false, claimed.containsKey("ranks"));
+        assertEquals(false, claimed.containsKey("performance"));
+        assertEquals(false, claimed.containsKey("schedule"));
+        assertEquals(false, claimed.containsKey("recentGames"));
+
+        assertThrows(BusinessException.class, () -> service.getPublicDashboard(99L, null, null, null, null));
+        CurrentUserHolder.set(9L, 2L);
+        assertThrows(BusinessException.class, () -> service.getPublicDashboard(10L, null, null, null, null));
     }
 
     @Test
@@ -1098,6 +1113,98 @@ class ClubhouseServiceTest {
         assertTrue(result.containsKey("scope"));
         assertTrue(result.containsKey("summary"));
         assertTrue(!result.containsKey("config"));
+    }
+
+    @Test
+    @DisplayName("数据统计模块：按当前球队+赛事范围返回生涯合计、范围按赛季与范围比赛日志")
+    void playerStatsDetailFollowsScope() {
+        stubSingleTeam("BASEBALL");
+        when(statsService.getPlayerEventSummaries(10L, 1L, null))
+                .thenReturn(List.of(eventSummary(11L, "花城联赛", "BASEBALL")));
+        Map<String, Object> scopedStats = emptyStats();
+        when(statsService.getPlayerStatsByScope(10L, 1L, List.of(11L), "BASEBALL")).thenReturn(scopedStats);
+        List<PlayerStatsByEventDTO> bySeason = List.of(new PlayerStatsByEventDTO());
+        List<PlayerGameLogEntryDTO> logs = List.of(new PlayerGameLogEntryDTO());
+        when(statsService.getPlayerStatsBySeasonByScope(10L, 1L, List.of(11L), "BASEBALL")).thenReturn(bySeason);
+        when(statsService.getPlayerGameLogForScope(10L, 1L, List.of(11L), 30, "BASEBALL", false)).thenReturn(logs);
+
+        Map<String, Object> result = service.getPlayerStatsDetail(7L, 1L, null, 11L, "BASEBALL");
+
+        assertEquals(scopedStats, result.get("stats"));
+        assertEquals(bySeason, result.get("bySeason"));
+        assertEquals(logs, result.get("gameLog"));
+        verify(statsService).getPlayerStatsByScope(10L, 1L, List.of(11L), "BASEBALL");
+        verify(statsService).getPlayerStatsBySeasonByScope(10L, 1L, List.of(11L), "BASEBALL");
+        verify(statsService).getPlayerGameLogForScope(10L, 1L, List.of(11L), 30, "BASEBALL", false);
+    }
+
+    @Test
+    @DisplayName("数据统计钻取：按当前范围调用对应域的范围钻取，未知域返回 400")
+    void playerStatsDrillDownRoutesByDomain() {
+        stubSingleTeam("BASEBALL");
+        when(statsService.getPlayerEventSummaries(10L, null, null))
+                .thenReturn(List.of(eventSummary(11L, "花城联赛", "BASEBALL")));
+        PageResult<Map<String, Object>> page = PageResult.of(List.of(Map.of("gameId", 101L)), 1L);
+        when(statsService.drillDownBattingInScope(10L, "avg", 1, 20, null, List.of(11L), "BASEBALL"))
+                .thenReturn(page);
+        when(statsService.drillDownPitchingInScope(10L, "era", 1, 20, null, List.of(11L), "BASEBALL"))
+                .thenReturn(page);
+        when(statsService.drillDownFieldingInScope(10L, "tc", 1, 20, null, List.of(11L), "BASEBALL"))
+                .thenReturn(page);
+
+        assertEquals(page, service.getPlayerStatsDrillDown(7L, "batting", "avg", 1, 20, null, null, 11L, "BASEBALL"));
+        assertEquals(page, service.getPlayerStatsDrillDown(7L, "pitching", "era", 1, 20, null, null, 11L, "BASEBALL"));
+        assertEquals(page, service.getPlayerStatsDrillDown(7L, "fielding", "tc", 1, 20, null, null, 11L, "BASEBALL"));
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.getPlayerStatsDrillDown(7L, "unknown", "avg", 1, 20, null, null, 11L, "BASEBALL"));
+        assertEquals(400, error.getCode());
+        verify(statsService).drillDownBattingInScope(10L, "avg", 1, 20, null, List.of(11L), "BASEBALL");
+        verify(statsService).drillDownPitchingInScope(10L, "era", 1, 20, null, List.of(11L), "BASEBALL");
+        verify(statsService).drillDownFieldingInScope(10L, "tc", 1, 20, null, List.of(11L), "BASEBALL");
+    }
+
+    @Test
+    @DisplayName("公开数据统计：全面开放，未认领/关闭分享均可读取，跨租户 404")
+    void publicPlayerStatsOpenToAll() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(10L)).thenReturn(List.of());
+        when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of());
+        Map<String, Object> empty = emptyStats();
+        when(statsService.getPlayerStats(10L, "BASEBALL")).thenReturn(empty);
+        when(statsService.getPlayerStatsBySeasonByScope(10L, null, List.of(), "BASEBALL")).thenReturn(List.of());
+        when(statsService.getPlayerGameLogForScope(10L, null, List.of(), 30, "BASEBALL", false)).thenReturn(List.of());
+
+        Map<String, Object> result = service.getPublicPlayerStatsDetail(10L, null, null, null, null);
+
+        assertEquals(empty, result.get("stats"));
+        assertTrue(result.containsKey("bySeason"));
+        assertTrue(result.containsKey("gameLog"));
+
+        CurrentUserHolder.set(9L, 2L);
+        assertThrows(BusinessException.class,
+                () -> service.getPublicPlayerStatsDetail(10L, null, null, null, null));
+    }
+
+    @Test
+    @DisplayName("公开数据统计钻取：全面开放，未认领也可按范围转发")
+    void publicPlayerStatsDrillDownOpenToAll() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(10L)).thenReturn(List.of());
+        when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of());
+        PageResult<Map<String, Object>> page = PageResult.of(List.of(Map.of("gameId", 101L)), 1L);
+        when(statsService.drillDownBattingInScope(10L, "avg", 1, 20, null, List.of(), "BASEBALL"))
+                .thenReturn(page);
+
+        assertEquals(page, service.getPublicPlayerStatsDrillDown(
+                10L, "batting", "avg", 1, 20, null, null, null, null));
     }
 
     private void stubTwoTeamsSameEvent() {

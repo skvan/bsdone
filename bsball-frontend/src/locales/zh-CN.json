@@ -635,6 +635,7 @@
         "colName": "球员",
         "colNumber": "背号",
         "colPositions": "守备位置",
+        "colGender": "性别",
         "colStatus": "状态",
         "colActions": "操作",
         "detail": "明细",
@@ -1621,6 +1622,10 @@
   },
   "player": {
     "profile": "球员资料",
+    "phonePublicLabel": "对外展示联系电话",
+    "emailPublicLabel": "对外展示联系邮箱",
+    "phonePublicHint": "关闭后，联系电话将不对外展示",
+    "emailPublicHint": "关闭后，联系邮箱将不对外展示",
     "intro": "简介",
     "team": "所属球队",
     "verified": {
@@ -2769,6 +2774,11 @@
       "performance": {
         "label": "数据表现"
       },
+      "playerStats": {
+        "label": "数据统计",
+        "loadFailed": "数据统计加载失败",
+        "drillHint": "点击指标查看按场明细"
+      },
       "schedule": {
         "label": "接下来的比赛"
       },
@@ -2781,6 +2791,9 @@
       "quickLinks": {
         "label": "快捷入口"
       }
+    },
+    "publicProfile": {
+      "title": "个人详情"
     },
     "settings": {
       "title": "数据设置",
@@ -2823,7 +2836,7 @@
       "zoomDialogAria": "球星卡放大查看",
       "closeZoomAria": "关闭放大",
       "radarAria": "{title}雷达图，{axes}",
-      "radarAxis": "{label}{value}，百分位{percentile}",
+      "radarAxis": "{label}{value}",
       "radarAxisSeparator": "；"
     },
     "spray": {
@@ -2930,8 +2943,7 @@
       "settingsSaved": "数据设置已保存",
       "saveFailed": "保存失败",
       "resetDone": "已恢复默认",
-      "resetFailed": "恢复失败",
-      "unclaimed": "当前账号未关联球员档案，已返回门户"
+      "resetFailed": "恢复失败"
     },
     "confirm": {
       "resetTitle": "恢复默认",
@@ -2946,15 +2958,14 @@
       "entry": "分享",
       "publicBadge": "公开只读",
       "publicLabel": "公开我的主场",
-      "publicOn": "公开中，任何人可凭链接查看",
-      "publicOff": "未公开，链接暂不可用",
-      "publicHint": "开启后任何人可凭固定链接查看；队内坐标、总体评价也会公开，快捷入口永不公开。",
+      "publicOn": "所有人可见，可凭链接直接查看",
+      "publicHint": "个人主页对所有访客公开；仅认领档案的本人可编辑自己的个人主页，快捷入口永不公开。",
       "scopeLabel": "本次分享范围",
       "careerScope": "生涯",
       "cardTitle": "{name} | 我的主场",
       "previewTitle": "球员名 | 我的主场",
       "previewDesc": "球队 · BSD棒垒球数据平台",
-      "linkPending": "开启公开后生成分享链接",
+      "linkPending": "分享链接生成中",
       "wechatFriend": "微信好友",
       "timeline": "朋友圈",
       "copyLink": "复制链接",
@@ -2963,18 +2974,9 @@
       "wechatGuideTitle": "点右上角「···」分享",
       "wechatGuide": "选择发送给朋友或分享到朋友圈。",
       "outsideWechat": "当前不在微信内；可复制链接后到微信中打开分享。",
-      "enableFirst": "先打开上方「公开我的主场」，再分享链接。",
-      "enableConfirm": "开启后，队内坐标和总体评价将对访客可见。确定公开吗？",
-      "disableConfirm": "关闭后，公开链接会立即失效。确定关闭吗？",
-      "enabledToast": "已开启公开",
-      "disabledToast": "已关闭公开",
-      "saveFailed": "分享开关保存失败",
       "lockedScope": "分享范围已锁定",
-      "unavailable": "该主页未公开或已失效",
-      "emptyModules": "该主页暂无公开模块",
-      "playerPage": "球员主页",
+      "unavailable": "该主页不存在或已失效",
       "imageSection": "图片分享",
-      "imagePublicOffHint": "公开关闭也可用",
       "imageEntry": "保存长图",
       "imageGenerating": "正在生成长图…",
       "imageHint": "按当前设备生成：手机单列长图、电脑整页宽图；隐藏设置/账户/分享/编辑布局等控件。",

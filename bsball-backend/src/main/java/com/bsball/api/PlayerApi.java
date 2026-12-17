@@ -64,13 +64,18 @@ public class PlayerApi {
     public Result<PageResult<Player>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String ids, @RequestParam(required=false) String keyword, @RequestParam(required=false) String number, @RequestParam(required=false) String position, @RequestParam(required=false) String throwHand, @RequestParam(required=false) String batHand, @RequestParam(required=false) String status, @RequestParam(required=false) String joinDateFrom, @RequestParam(required=false) String joinDateTo, @RequestParam(required=false) Boolean deleted, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
         if (Boolean.TRUE.equals(deleted)) {
             // Review M2（#751 P1）：已删除列表与区划过滤显式互斥，参数校验后仍有实际过滤则 400
-            return Result.ok(this.playerService.listDeleted(page, pageSize, keyword, region, provinceAdcode));
+            PageResult deletedData = this.playerService.listDeleted(page, pageSize, keyword, region, provinceAdcode);
+            // Issue #463：回收站同属公开读端点（仅 admin/租管可达），同样按豁免口径脱敏
+            this.playerService.maskContactForPublicView(deletedData.getList());
+            return Result.ok(deletedData);
         }
         List idList = null;
         if (ids != null && !ids.isBlank()) {
             idList = Arrays.stream(ids.split(",")).map(String::trim).filter(s -> !s.isEmpty()).map(Long::parseLong).toList();
         }
         PageResult data = this.playerService.list(page, pageSize, sortProp, sortOrder, teamId, idList, keyword, number, position, throwHand, batHand, status, joinDateFrom, joinDateTo, region, provinceAdcode);
+        // Issue #463：公开出口联系方式脱敏（本人/所属球队管理者/租管/超管豁免）
+        this.playerService.maskContactForPublicView(data.getList());
         return Result.ok(data);
     }
 
@@ -88,6 +93,8 @@ public class PlayerApi {
     @GetMapping(value={"/{id}"})
     public Result<Player> get(@PathVariable Long id) {
         Player data = this.playerService.get(id);
+        // Issue #463：公开出口联系方式脱敏（单元素列表复用同一豁免口径）
+        this.playerService.maskContactForPublicView(data == null ? List.of() : List.of(data));
         return Result.ok(data);
     }
 

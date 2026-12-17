@@ -1,5 +1,6 @@
 package com.bsball.api;
 
+import com.bsball.common.PageResult;
 import com.bsball.common.Result;
 import com.bsball.exception.BusinessException;
 import com.bsball.exception.UnauthorizedException;
@@ -9,6 +10,7 @@ import com.bsball.service.UserClubhouseConfigService;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -61,6 +63,34 @@ public class ClubhouseApi {
             @RequestParam(required = false) Long eventId,
             @RequestParam(required = false) String gameMode) {
         return Result.ok(clubhouseService.getSprays(requireUserId(auth), teamId, leagueId, eventId, gameMode));
+    }
+
+    /** 数据统计模块：当前范围内生涯合计、按赛季与比赛日志（按需加载）。 */
+    @GetMapping(value = {"/player-stats"})
+    public Result<Map<String, Object>> playerStats(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestParam(required = false) Long teamId,
+            @RequestParam(required = false) Long leagueId,
+            @RequestParam(required = false) Long eventId,
+            @RequestParam(required = false) String gameMode) {
+        return Result.ok(clubhouseService.getPlayerStatsDetail(
+                requireUserId(auth), teamId, leagueId, eventId, gameMode));
+    }
+
+    /** 数据统计按场钻取：domain=batting/pitching/fielding，范围与驾驶舱顶部筛选一致。 */
+    @GetMapping(value = {"/player-stats/drill-down/{domain}"})
+    public Result<PageResult<Map<String, Object>>> playerStatsDrillDown(
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @PathVariable String domain,
+            @RequestParam String metric,
+            @RequestParam(required = false, defaultValue = "1") Integer page,
+            @RequestParam(required = false, defaultValue = "20") Integer pageSize,
+            @RequestParam(required = false) Long teamId,
+            @RequestParam(required = false) Long leagueId,
+            @RequestParam(required = false) Long eventId,
+            @RequestParam(required = false) String gameMode) {
+        return Result.ok(clubhouseService.getPlayerStatsDrillDown(requireUserId(auth), domain, metric,
+                page, pageSize, teamId, leagueId, eventId, gameMode));
     }
 
     @PutMapping(value = {"/config"})

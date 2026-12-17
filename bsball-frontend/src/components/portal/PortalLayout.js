@@ -743,7 +743,7 @@ var oa={
     =We(),v=st(),D=qt(),{
       portalPath:l,adminPath:S,tenantCode:P
     }
-    =aa(),A=F(()=>(v.path.replace(/\/+$/,"")||"/")===(l("").replace(/\/+$/,"")||"/")),$=F(()=>v.name==="PortalArticleList"||v.name==="PortalArticleDetail"),B=F(()=>["PortalTeamDetail","PortalPlayerDetail","PortalStadiumDetail"].includes(String(v.name))),w=Jt(),b=p(!1),ne=p(null),ee=p(null);
+    =aa(),A=F(()=>(v.path.replace(/\/+$/,"")||"/")===(l("").replace(/\/+$/,"")||"/")),$=F(()=>v.name==="PortalArticleList"||v.name==="PortalArticleDetail"),B=F(()=>["PortalTeamDetail","PortalClubhouseShare","PortalStadiumDetail"].includes(String(v.name))),w=Jt(),b=p(!1),ne=p(null),ee=p(null);
     const{eligible:mtEligible,refresh:mtRefresh}=useMyTeamAccess();
     function X(){
       const e=getComputedStyle(document.documentElement).getPropertyValue("--header-height").trim(),a=Number.parseFloat(e);
