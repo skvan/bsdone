@@ -2616,8 +2616,8 @@
     "ruleBatting": "타자 기준: PA ≥ {minPa}",
     "rulePitching": "투수 기준: IP ≥ {minIp}",
     "ruleLineupScope": "대회 전체 기록, 각 선수는 한 포지션에만 배치, 출전 자격을 충족한 선수만 집계",
-    "ruleAwards": "대회 전체 기록 기준, 한 선수가 여러 상을 동시에 받을 수 있습니다",
-    "ruleGoldGlove": "골드글러브 기준: 수비 이닝 ≥ {minInnings}",
+    "ruleAwards": "대회 전체 기록 기준. 같은 선수는 골드글러브/실버슬러거 각 상에서 한 포지션만 가능하며, 다른 상은 동시 수상 가능",
+    "ruleGoldGlove": "골드글러브 기준: 수비 이닝 ≥ {minInnings}, 출전 ≥ {minGames}경기, 수비 기회 ≥ 출전 경기 수. 기준 충족자는 종합 점수(수비율 + 2 × 경기당 평균 수비 이닝) 순",
     "ruleSilver": "실버슬러거는 투수(P)를 제외하고 지명타자(DH)를 포함합니다",
     "noPlayer": "선정 없음",
     "sampleSmall": "표본 부족",
@@ -2660,6 +2660,7 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "수비율",
+      "ggScore": "종합 점수",
       "record": "승-패"
     },
     "pos": {
@@ -2682,6 +2683,7 @@
       "searchPlaceholder": "이름 또는 팀으로 검색",
       "groupPosition": "이 포지션 출전 선수({metric} 순)",
       "groupAward": "이 상의 후보 선수({metric} 순)",
+      "groupAwardGoldGlove": "이 상의 후보 선수(기준 충족자를 종합 점수 순)",
       "groupOthers": "기타 출전 선수(검색 가능)",
       "noCandidates": "선택 가능한 선수가 없습니다",
       "empty": "선수를 선택하세요",
@@ -2695,6 +2697,7 @@
       "conflict": "이 선수는 이미 {position}에 선정되어 있습니다. 한 선수가 여러 포지션을 차지할 수 없습니다",
       "saveForbidden": "대회 영예를 저장할 권한이 없습니다",
       "saveInvalid": "저장 내용이 선정 규칙에 맞지 않습니다. 확인 후 다시 시도하세요",
+      "awardConflict": "같은 선수를 같은 상의 여러 포지션에 배치할 수 없습니다. 먼저 추천 복원 또는 중복 선수를 교체하세요",
       "staleSave": "다른 사용자가 대회 영예를 수정했습니다. 새로 고치면 최신 내용이 표시됩니다."
     }
   },

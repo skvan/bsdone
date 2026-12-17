@@ -3847,8 +3847,8 @@
     "ruleBatting": "打者门槛：PA ≥ {minPa}",
     "rulePitching": "投手门槛：IP ≥ {minIp}",
     "ruleLineupScope": "赛事整体数据；每名球员只进入一个位置，仅统计符合出场资格的球员",
-    "ruleAwards": "按赛事整体统计，每名球员可同时获得多个奖项",
-    "ruleGoldGlove": "金手套门槛：守备局数 ≥ {minInnings}",
+    "ruleAwards": "按赛事整体统计；同一球员在金手套/银棒奖内只能占一个守位，不同奖项类型可兼得",
+    "ruleGoldGlove": "金手套门槛：守备局数 ≥ {minInnings} 局、出场 ≥ {minGames} 场、守备机会 ≥ 出场场次；达标者按综合分（守备率 + 2 × 场均守备局数）排序",
     "ruleSilver": "银棒奖不含投手（P），含指定打击（DH）",
     "noPlayer": "暂无",
     "sampleSmall": "样本较少",
@@ -3891,6 +3891,7 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "守备率",
+      "ggScore": "综合分",
       "record": "胜-负"
     },
     "pos": {
@@ -3913,6 +3914,7 @@
       "searchPlaceholder": "输入姓名或球队搜索",
       "groupPosition": "该位置出赛球员（按 {metric} 排序）",
       "groupAward": "该奖项候选球员（按 {metric} 排序）",
+      "groupAwardGoldGlove": "该奖项候选球员（达标者按综合分排序）",
       "groupOthers": "其他出场球员（可搜索）",
       "noCandidates": "暂无可选球员",
       "empty": "请选择一名球员",
@@ -3926,6 +3928,7 @@
       "conflict": "该球员已在 {position}，同一球员不能占据多个位置",
       "saveForbidden": "没有保存赛事荣誉的权限",
       "saveInvalid": "保存内容不符合评选规则，请检查后重试",
+      "awardConflict": "同一球员不能在同一奖项中占据多个位置，请先恢复推荐或替换重复球员",
       "staleSave": "赛事荣誉已被他人修改，刷新后将展示最新内容"
     }
   },
