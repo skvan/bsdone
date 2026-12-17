@@ -259,17 +259,16 @@
                 <g v-for="(label, index) in card.radar.labels" :key="`label-${index}`">
                   <text class="radar-axis-name" :x="label.x" :y="label.nameY" :text-anchor="label.anchor">{{ label.abbr }}</text>
                   <text class="radar-axis-value" :x="label.x" :y="label.valueY" :text-anchor="label.anchor">{{ label.value }}</text>
-                  <text class="radar-axis-pct" :x="label.x" :y="label.pctY" :text-anchor="label.anchor">P{{ label.percentile }}</text>
                 </g>
               </svg>
               <div class="radar-metrics">
                 <div v-for="axis in card.axes" :key="axis.key" class="radar-metric">
-                  <i></i><b>{{ axis.label }}<small>{{ axis.abbr }}</small></b><em>{{ axis.value }}</em><span>{{ axis.percentile }}</span>
+                  <i></i><b>{{ axis.label }}<small>{{ axis.abbr }}</small></b><em>{{ axis.value }}</em>
                 </div>
               </div>
               <div class="radar-highlights">
-                <span>{{ translate('clubhouse.modules.evaluation.strength') }}<b>{{ card.strongest.label }}</b><em>{{ card.strongest.percentile }}</em></span>
-                <span>{{ translate('clubhouse.modules.evaluation.improve') }}<b>{{ card.weakest.label }}</b><em>{{ card.weakest.percentile }}</em></span>
+                <span>{{ translate('clubhouse.modules.evaluation.strength') }}<b>{{ card.strongest.label }}</b></span>
+                <span>{{ translate('clubhouse.modules.evaluation.improve') }}<b>{{ card.weakest.label }}</b></span>
               </div>
             </template>
             <div v-else class="radar-empty">
@@ -2425,8 +2424,8 @@ function prepareEvaluationCard(card) {
   return {
     ...card,
     radar: axes.length ? buildRadar(axes) : null,
-    strongest: ranked[0] || { label: '—', percentile: 0 },
-    weakest: ranked[ranked.length - 1] || { label: '—', percentile: 0 }
+    strongest: ranked[0] || { label: '—' },
+    weakest: ranked[ranked.length - 1] || { label: '—' }
   };
 }
 
@@ -2498,11 +2497,9 @@ function radarLabels(axes, geometry) {
       x: x.toFixed(1),
       nameY: (y - 5).toFixed(1),
       valueY: (y + 8).toFixed(1),
-      pctY: (y + 20).toFixed(1),
       anchor,
       abbr: axis.abbr,
-      value: axis.value,
-      percentile: axis.percentile
+      value: axis.value
     };
   });
 }
@@ -2621,8 +2618,7 @@ function radarAria(card) {
   const separator = translate('clubhouse.card.radarAxisSeparator');
   const axes = (card.axes || []).map((axis) => translate('clubhouse.card.radarAxis', {
     label: axis.label,
-    value: axis.value,
-    percentile: axis.percentile
+    value: axis.value
   })).join(separator);
   return translate('clubhouse.card.radarAria', { title: card.title, axes });
 }
@@ -3440,19 +3436,16 @@ onBeforeUnmount(() => {
 .radar-dot { fill: var(--bs-surface); stroke: var(--radar-color); stroke-width: 2; }
 .radar-axis-name { fill: var(--bs-text); font-family: var(--bs-font-sans); font-size: 12px; font-weight: 700; }
 .radar-axis-value { fill: var(--bs-text-muted); font-family: var(--bs-font-num); font-size: 11px; }
-.radar-axis-pct { fill: var(--bs-text-muted); font-family: var(--bs-font-num); font-size: 10px; }
 .radar-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--bs-hairline-soft); }
-.radar-metric { display: grid; grid-template-columns: 6px 1fr auto 22px; align-items: center; gap: 5px; padding: 6px 0; border-bottom: 1px solid var(--bs-hairline-soft); }
+.radar-metric { display: grid; grid-template-columns: 6px 1fr auto; align-items: center; gap: 5px; padding: 6px 0; border-bottom: 1px solid var(--bs-hairline-soft); }
 .radar-metric:nth-last-child(-n+2) { border-bottom: 0; }
 .radar-metric i { width: 5px; height: 5px; border-radius: 50%; background: var(--radar-color); }
 .radar-metric b { font-size: 10px; font-weight: 600; color: var(--bs-text); white-space: nowrap; }
 .radar-metric b small { margin-left: 4px; font-family: var(--bs-font-num); font-size: 10px; color: var(--bs-text-muted); letter-spacing: .03em; }
 .radar-metric em { font-style: normal; font-family: var(--bs-font-num); font-size: 12px; font-weight: 700; color: var(--bs-ink); }
-.radar-metric > span { font-family: var(--bs-font-num); font-size: 10px; font-weight: 600; text-align: right; color: var(--bs-text-muted); }
 .radar-highlights { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px; padding: 8px 9px; border-radius: 7px; background: var(--bs-surface-soft); }
 .radar-highlights span { font-size: 10px; color: var(--bs-text-muted); }
 .radar-highlights b { margin-left: 3px; font-size: 10px; color: var(--bs-text); }
-.radar-highlights em { margin-left: 3px; font-style: normal; font-family: var(--bs-font-num); font-size: 10px; color: var(--bs-text-muted); }
 .spray-summary { display: flex; align-items: baseline; gap: 14px; font-size: 11px; color: var(--bs-text-muted); }
 .spray-summary b { margin-right: 3px; font-family: var(--bs-font-num); font-size: 16px; color: var(--bs-ink); }
 .spray-head-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }

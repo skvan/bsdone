@@ -2828,7 +2828,7 @@
       "zoomDialogAria": "球星卡放大查看",
       "closeZoomAria": "关闭放大",
       "radarAria": "{title}雷达图，{axes}",
-      "radarAxis": "{label}{value}，百分位{percentile}",
+      "radarAxis": "{label}{value}",
       "radarAxisSeparator": "；"
     },
     "spray": {
