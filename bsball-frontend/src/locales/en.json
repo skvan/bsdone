@@ -2821,7 +2821,7 @@
       "zoomDialogAria": "Enlarged player card",
       "closeZoomAria": "Close enlarged view",
       "radarAria": "{title} radar chart, {axes}",
-      "radarAxis": "{label} {value}, percentile {percentile}",
+      "radarAxis": "{label} {value}",
       "radarAxisSeparator": "; "
     },
     "spray": {

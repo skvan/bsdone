@@ -147,6 +147,25 @@ test('驾驶舱 clubhouse.* 三语齐全、源码引用与词条一一对应', (
   assert.match(clubhouse, /\.page-actions\s*\{[^}]*flex-wrap:\s*wrap/, '头部按钮未允许换行');
 });
 
+test('个人主场评价隐藏分位数数字：模板不输出 percentile，雷达 aria 不播报百分位', () => {
+  // Issue #792：百分位数字仅在接口与雷达几何计算中保留，界面先隐藏（预留后续 VIP 功能）
+  assert.ok(!clubhouse.includes('radar-axis-pct'), '雷达轴仍渲染 P 分位标签');
+  assert.ok(!clubhouse.includes('label.pctY'), '雷达标签仍预留分位行坐标');
+  assert.ok(!clubhouse.includes('{{ axis.percentile }}'), '指标矩阵仍输出分位数字');
+  assert.ok(!clubhouse.includes('card.strongest.percentile') && !clubhouse.includes('card.weakest.percentile'),
+    '强项/提升仍输出分位数字');
+  const ariaStart = clubhouse.indexOf('function radarAria(card)');
+  assert.ok(ariaStart >= 0, '找不到 radarAria');
+  const ariaBody = clubhouse.slice(ariaStart, clubhouse.indexOf('\n}', ariaStart));
+  assert.ok(!ariaBody.includes('percentile'), '雷达 aria-label 仍播报百分位');
+  for (const [lang, expected] of [['zh-CN', '{label}{value}'], ['zh-TW', '{label}{value}'], ['en', '{label} {value}']]) {
+    assert.equal(locales[lang].clubhouse.card.radarAxis, expected, `${lang} radarAxis 仍含百分位口播`);
+  }
+  // 雷达几何与强项/提升排序仍使用百分位（数据保留，便于后续恢复展示）
+  assert.ok(clubhouse.includes('clampPercentile(axis.percentile)'), '雷达几何不应移除百分位');
+  assert.ok(clubhouse.includes('Number(right.percentile) - Number(left.percentile)'), '强项/提升排序不应移除百分位');
+});
+
 test('公告、球队 Logo、球员卡与守备表剩余文案走 i18n', () => {
   for (const key of ['notice.contentNotFound', 'notice.parseFailed', 'notice.emptyBody', 'notice.originalLink', 'notice.attachment']) {
     assert.ok(noticeDetail.includes(key), `公告详情未使用 ${key}`);

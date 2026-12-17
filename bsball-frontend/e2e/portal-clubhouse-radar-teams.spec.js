@@ -218,3 +218,26 @@ test('野手：不渲染投球雷达卡，也不展示公式说明', async ({ pa
   await expect(page.locator('.evaluation-panel')).not.toContainText('上限 500 人');
   await expect(page.getByLabel('评价口径')).toHaveCount(0);
 });
+
+test('评价雷达隐藏分位数：不显示 P 标签/指标分位/强项提升分位，原始值与名称保留', async ({ page }) => {
+  await mockClubhouse(page);
+  await page.goto(`/bs-ball/${TENANT}/me`);
+
+  const panel = page.locator('.evaluation-panel');
+  const batting = panel.locator('.radar-card.batting');
+  await expect(batting).toBeVisible();
+
+  // 分位数（P 数字与裸分位数字）均不再展示（Issue #792，预留后续 VIP 功能）
+  await expect(panel.locator('.radar-axis-pct')).toHaveCount(0);
+  await expect(panel.locator('.radar-metric span')).toHaveCount(0);
+  await expect(panel.locator('.radar-highlights em')).toHaveCount(0);
+  // 每个轴标签组只剩「指标缩写 + 原始值」两行文本，不再有第三行 P 分位
+  await expect(batting.locator('.radar-chart g')).toHaveCount(6);
+  await expect(batting.locator('.radar-chart g').first().locator('text')).toHaveCount(2);
+  await expect(batting.locator('.radar-chart')).not.toHaveAttribute('aria-label', /百分位/);
+
+  // 原始指标值与强项 / 提升名称仍保留
+  await expect(batting.locator('.radar-axis-value')).toHaveCount(6);
+  await expect(batting.locator('.radar-metric em').first()).toHaveText('0.300');
+  await expect(batting.locator('.radar-highlights b')).toHaveCount(2);
+});
