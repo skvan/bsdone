@@ -65,6 +65,18 @@
          局限：库表无持久人工标记，人工值若恰好等于旧公式且存在 SH/SF，会被此处修正，无法完全区分 -->
     <sql id="pitchAbEffectiveCol">CASE WHEN s.pitch_ab IS NULL THEN <include refid="pitchAbFromBfCol"/> WHEN s.pitch_ab = 0 AND <include refid="pitchAbFromBfCol"/> &gt; 0 THEN <include refid="pitchAbFromBfCol"/> WHEN s.pitch_ab = <include refid="pitchAbLegacyFromBfCol"/> AND (COALESCE(s.pitch_sh,0) &lt;&gt; 0 OR COALESCE(s.pitch_sf,0) &lt;&gt; 0) THEN <include refid="pitchAbFromBfCol"/> ELSE s.pitch_ab END</sql>
 
+    <!-- 仅「计入排行」过滤：驾驶舱赛事下拉内层子查询专用（该子查询未 JOIN 赛事表，event_scope 在外层过滤） -->
+    <sql id="rankingOnlyFilter">
+        AND COALESCE(g.include_stats_in_ranking, true) = true
+    </sql>
+
+    <!-- 排行口径收口（任务 #67 数据边界一期）：不计排行的比赛与私人赛事（team_private）不进公开统计；
+         各生涯聚合/范围聚合/按赛事聚合/钻取共用，避免多处散写 -->
+    <sql id="rankingScopeFilter">
+        AND COALESCE(g.include_stats_in_ranking, true) = true
+        AND COALESCE(e.event_scope, 'official') = 'official'
+    </sql>
+
     <select id="selectBattingStats" resultType="com.bsball.model.dto.PlayerStatsDTO$Batting">
         SELECT
             COUNT(DISTINCT s.game_id) AS gp,
@@ -96,7 +108,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <include refid="battingRowWhereCareerLeaders"/>
     </select>
@@ -149,7 +161,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
           AND s.is_pitcher = 1
           AND s.ip IS NOT NULL AND s.ip > 0
@@ -210,7 +222,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
           AND <include refid="fieldingCountedPlayerRow"/>
     </select>
@@ -248,7 +260,7 @@
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <include refid="eventIdsFilter"/>
         <include refid="battingRowWhereCareerLeaders"/>
@@ -303,7 +315,7 @@
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <include refid="eventIdsFilter"/>
           AND s.is_pitcher = 1
@@ -332,7 +344,7 @@
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <include refid="eventIdsFilter"/>
           AND <include refid="fieldingCountedPlayerRow"/>
@@ -373,7 +385,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
         <include refid="eventIdsFilter"/>
@@ -433,7 +445,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
         <include refid="eventIdsFilter"/>
@@ -467,7 +479,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
         <include refid="eventIdsFilter"/>
@@ -520,7 +532,7 @@
             LEFT JOIN bs_team t ON t.id = s.team_id
             WHERE s.player_id = #{playerId}
               AND g.deleted_at IS NULL
-              AND COALESCE(g.include_stats_in_ranking, true) = true
+              <include refid="rankingOnlyFilter"/>
             <if test="teamId != null">AND s.team_id = #{teamId}</if>
             GROUP BY g.event_id, s.team_id
         ) ts
@@ -528,6 +540,7 @@
         LEFT JOIN bs_league l ON l.id = e.league_id AND l.deleted_at IS NULL
         WHERE e.tenant_id = #{tenantId}
           AND e.deleted_at IS NULL
+          AND COALESCE(e.event_scope, 'official') = 'official'
         <include refid="gameModeFilter"/>
         GROUP BY e.id, e.name, e.status, e.start_date, e.end_date, e.game_mode, e.league_id, l.name
         ORDER BY MAX(ts.last_gameday) DESC NULLS LAST, e.name ASC
@@ -545,7 +558,7 @@
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
           AND e.tenant_id = #{tenantId}
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
         <include refid="eventIdsFilter"/>
         <include refid="gameModeFilter"/>
@@ -623,7 +636,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <include refid="battingRowWhereCareerLeaders"/>
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
@@ -664,7 +677,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
         <include refid="eventIdsFilter"/>
@@ -706,7 +719,7 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND COALESCE(g.include_stats_in_ranking, true) = true
+          <include refid="rankingScopeFilter"/>
         <include refid="gameModeFilter"/>
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
         <include refid="eventIdsFilter"/>
