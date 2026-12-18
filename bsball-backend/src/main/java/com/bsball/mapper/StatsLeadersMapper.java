@@ -57,8 +57,10 @@ public interface StatsLeadersMapper {
 
     // 任務 #37：名冊全體球員數據（bs_player_team 當前段），不套排行資格線；含完全無逐場紀錄者。
     // 任務 #67：internalView=true 管理上下文（看全部，含私人賽事與不計排行比賽）；false 門戶上下文（僅正式賽事且計入排行）。
-    public long countTeamPlayerStats(@Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="eventId") Long eventId, @Param(value="eventIds") List<Long> eventIds, @Param(value="years") List<String> years, @Param(value="gameMode") String gameMode, @Param(value="internalView") boolean internalView);
+    // 任務 #806：statsScope 三態——僅 "private" 傳入（僅私人賽事；API 層校驗僅管理上下文可達），
+    // 其他（null/official）傳 null 走 internalView/門戶既有分流。
+    public long countTeamPlayerStats(@Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="eventId") Long eventId, @Param(value="eventIds") List<Long> eventIds, @Param(value="years") List<String> years, @Param(value="gameMode") String gameMode, @Param(value="internalView") boolean internalView, @Param(value="statsScope") String statsScope);
 
-    public List<Map<String, Object>> selectTeamPlayerStatsPage(@Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="eventId") Long eventId, @Param(value="eventIds") List<Long> eventIds, @Param(value="years") List<String> years, @Param(value="gameMode") String gameMode, @Param(value="internalView") boolean internalView, @Param(value="orderBySql") String orderBySql, @Param(value="limit") int limit, @Param(value="offset") long offset);
+    public List<Map<String, Object>> selectTeamPlayerStatsPage(@Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="eventId") Long eventId, @Param(value="eventIds") List<Long> eventIds, @Param(value="years") List<String> years, @Param(value="gameMode") String gameMode, @Param(value="internalView") boolean internalView, @Param(value="statsScope") String statsScope, @Param(value="orderBySql") String orderBySql, @Param(value="limit") int limit, @Param(value="offset") long offset);
 }
 

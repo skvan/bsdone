@@ -634,6 +634,15 @@ EventService --> EventRepository
 - 响应（任务 #73 M3，D-1 拍板=聚合）：`{eventId, privateEventName, games[], opponentOptions[]}`——两路聚合：本队为 owner 的私人赛事 ∨ 本队 confirmed 登记派生的私人赛事（含客队参赛场次，方案 A 建赛补登行派生），按 eventId 去重后合并比赛，按 `gameTime` 升序（nullsLast）＋ id 次序排序。`eventId`/`privateEventName` 仅指向本队 owner 赛事（新建私人比赛的挂载点，未建过时 null，不指向他队赛事）；`games` 每项自带 `eventId`（跳转按项取）；`opponentOptions` 仍为本租户未删球队宽投影（已滤本队；对手名由前端主/客判断后按 id→name 映射，契约最小改动未新增映射结构）。本队无 owner 赛事且无 confirmed 登记时 `games=[]`。
 - 参考：`TeamApi.java:122-169`
 
+### GET /team/{teamId}/official-games（MY TEAM 联盟口径逐场比赛列表，任务 #806）
+
+- 用途：MY TEAM 数据页联盟口径视图的逐场比赛列表（戰績卡复用 `/stats/standings` 零后端改动，本端点仅承载逐场列表）。
+- 守卫：`assertCanManageTeam(teamId)`（与 private-games 同模式，显式 `X-Scope-Context: manage` 头）；租户口径取 `requiredTenantId()`。
+- 查询参数：`eventId`（可选）、`years`（可选，重复参数或逗号分隔；按比赛年份 `gameday` 优先、`gameTime` 前缀回退，Java 层过滤）、`page`（默认 1）、`size`（默认 20）。
+- 口径：本租户 + 未软删（比赛与赛事）+ `event_scope='official'`（空回退 official，JPQL `join Event e on g.eventId = e.id`）+ 主/客队＝teamId；**含全部状态**（scheduled/live/final/…，前端列表显示状态标签）；按 `gameTime` 降序（ISO 字符串降序＝时间降序，null 后置）＋ id 降序。
+- 返回：`PageResult`（`list/total`），行字段：`id/eventId/eventName/gameTime/gameday/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName`——`eventName` 由 eventId→Event.name 映射；对手名含已解散球队（`findByIdInIncludingDissolved`，历史对手仍可读，照 standings 队名口径）；`isHome` 由主/客判断后端算好。总数 0 时返回 `code=1000, msg=no_data` 与空分页。
+- 参考：`TeamApi.java` officialGames/officialGameRow、`GameRepository.findOfficialGamesForTeam`
+
 ### 归属校验与可见性
 
 - 写入守卫（`ResourceGuard.hasQuickRecordGrantForGame`）：比赛所属赛事 `event_scope=team_private` 时，quick_record 通道要求操作者绑定球队含**主队**才可写（save-live / live-snapshot / lineup-snapshot 全走此守卫）；正式比赛沿用既有「或」口径不变；不受限 admin 直通。读取同口径：私人比赛详情/快照限主队∨客队∨admin（客队绑定账号可读参赛上下文，管理上下文名册/球员统计由既有 manage 域查询天然包含）。

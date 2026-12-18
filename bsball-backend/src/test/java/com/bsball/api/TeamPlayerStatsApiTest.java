@@ -60,18 +60,18 @@ class TeamPlayerStatsApiTest {
     @DisplayName("eventIds 重复参数与逗号分隔混合解析；years 逗号分隔解析")
     void parsesRepeatedAndCommaSeparatedParams() {
         stubScope(EffectiveScope.unrestricted(), null);
-        when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(),
+        when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(), isNull(),
                 eq(List.of(1L, 2L, 3L)), eq(List.of("2025", "2026")), eq("BASEBALL"),
                 eq(1), eq(20), eq("hr"), eq("desc")))
                 .thenReturn(PageResult.of(List.of(Map.of("playerId", 10L)), 1L));
 
         Result<PageResult<Map<String, Object>>> result = api.playerStats(
-                2L, null, List.of("1,2", "3"), List.of("2025,2026"), "BASEBALL",
+                2L, null, List.of("1,2", "3"), List.of("2025,2026"), "BASEBALL", null,
                 1, 20, "hr", "desc");
 
         assertEquals(200, result.getCode());
         assertEquals(1L, result.getData().getTotal());
-        verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(),
+        verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(), isNull(),
                 eq(List.of(1L, 2L, 3L)), eq(List.of("2025", "2026")), eq("BASEBALL"),
                 eq(1), eq(20), eq("hr"), eq("desc"));
     }
@@ -80,15 +80,15 @@ class TeamPlayerStatsApiTest {
     @DisplayName("eventId 单值与 eventIds 并存时各自透传")
     void singleEventIdPassedAlongsideEventIds() {
         stubScope(EffectiveScope.unrestricted(), null);
-        when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(false), eq(5L),
+        when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(), eq(5L),
                 eq(List.of(6L)), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
                 .thenReturn(PageResult.of(List.of(), 0L));
 
         Result<PageResult<Map<String, Object>>> result = api.playerStats(
-                2L, 5L, List.of("6"), null, null, 1, 20, null, null);
+                2L, 5L, List.of("6"), null, null, null, 1, 20, null, null);
 
         assertEquals(1000, result.getCode());
-        verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(false), eq(5L),
+        verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(), eq(5L),
                 eq(List.of(6L)), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
     }
 
@@ -96,7 +96,7 @@ class TeamPlayerStatsApiTest {
     @DisplayName("非法 eventIds 抛 400")
     void invalidEventIdsRejected() {
         BusinessException ex = assertThrows(BusinessException.class, () -> api.playerStats(
-                2L, null, List.of("1,abc"), null, null, 1, 20, null, null));
+                2L, null, List.of("1,abc"), null, null, null, 1, 20, null, null));
         assertEquals(400, ex.getCode());
     }
 
@@ -107,17 +107,17 @@ class TeamPlayerStatsApiTest {
         stubScope(scope, List.of(9L));
         ScopeContextHolder.setManage(true);
         when(statsService.getTeamPlayerStats(eq(2L), eq(List.of(9L)), eq(true), isNull(),
-                isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
                 .thenReturn(PageResult.of(List.of(), 0L, Map.of("statsScope", "all")));
 
         Result<PageResult<Map<String, Object>>> result = api.playerStats(
-                2L, null, null, null, null, 1, 20, null, null);
+                2L, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(1000, result.getCode());
         assertEquals(0L, result.getData().getTotal());
         assertEquals("all", result.getData().getMeta().get("statsScope"));
         verify(statsService).getTeamPlayerStats(eq(2L), eq(List.of(9L)), eq(true), isNull(),
-                isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
     }
 
     @Test
@@ -126,17 +126,17 @@ class TeamPlayerStatsApiTest {
         EffectiveScope scope = EffectiveScope.restricted(true, Set.of(), Set.of());
         stubScope(scope, null);
         when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(),
-                isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
                 .thenReturn(PageResult.of(List.of(Map.of("playerId", 10L)), 1L,
                         Map.of("statsScope", "official")));
 
         Result<PageResult<Map<String, Object>>> result = api.playerStats(
-                2L, null, null, null, null, 1, 20, null, null);
+                2L, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(200, result.getCode());
         assertEquals("official", result.getData().getMeta().get("statsScope"));
         verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(false), isNull(),
-                isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
     }
 
     @Test
@@ -144,11 +144,11 @@ class TeamPlayerStatsApiTest {
     void emptyResultUsesOkEmpty() {
         stubScope(EffectiveScope.unrestricted(), null);
         when(statsService.getTeamPlayerStats(any(), any(), anyBoolean(), any(), any(), any(), any(),
-                anyInt(), anyInt(), any(), any()))
+                any(), anyInt(), anyInt(), any(), any()))
                 .thenReturn(PageResult.of(List.of(), 0L));
 
         Result<PageResult<Map<String, Object>>> result = api.playerStats(
-                2L, null, null, null, null, 1, 20, null, null);
+                2L, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(1000, result.getCode());
         assertEquals("no_data", result.getMsg());
@@ -161,17 +161,67 @@ class TeamPlayerStatsApiTest {
         stubScope(EffectiveScope.unrestricted(), null);
         ScopeContextHolder.setManage(true);
         when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(true), isNull(),
-                isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
                 .thenReturn(PageResult.of(List.of(Map.of("playerId", 10L)), 1L,
                         Map.of("statsScope", "all")));
 
         Result<PageResult<Map<String, Object>>> result = api.playerStats(
-                2L, null, null, null, null, 1, 20, null, null);
+                2L, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(200, result.getCode());
         assertEquals("all", result.getData().getMeta().get("statsScope"));
         verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(true), isNull(),
-                isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
+    }
+
+    @Test
+    @DisplayName("任务 #806：显式 statsScope=official（manage 上下文）→ internalView=false，透传 official")
+    void explicitOfficialScopeOverridesManageDefault() {
+        stubScope(EffectiveScope.unrestricted(), null);
+        ScopeContextHolder.setManage(true);
+        when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(false), eq("official"),
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
+                .thenReturn(PageResult.of(List.of(), 0L, Map.of("statsScope", "official")));
+
+        Result<PageResult<Map<String, Object>>> result = api.playerStats(
+                2L, null, null, null, null, "official", 1, 20, null, null);
+
+        assertEquals(1000, result.getCode());
+        verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(false), eq("official"),
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
+    }
+
+    @Test
+    @DisplayName("任务 #806：显式 statsScope=private（manage 上下文）→ internalView=false，透传 private")
+    void explicitPrivateScopePassesThroughForManage() {
+        stubScope(EffectiveScope.unrestricted(), null);
+        ScopeContextHolder.setManage(true);
+        when(statsService.getTeamPlayerStats(eq(2L), isNull(), eq(false), eq("private"),
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull()))
+                .thenReturn(PageResult.of(List.of(), 0L, Map.of("statsScope", "private")));
+
+        Result<PageResult<Map<String, Object>>> result = api.playerStats(
+                2L, null, null, null, null, "private", 1, 20, null, null);
+
+        assertEquals(1000, result.getCode());
+        verify(statsService).getTeamPlayerStats(eq(2L), isNull(), eq(false), eq("private"),
+                isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), isNull(), isNull());
+    }
+
+    @Test
+    @DisplayName("任务 #806：门户上下文传 private → 400（私人比赛为球队内部数据）")
+    void portalPrivateScopeRejected() {
+        BusinessException ex = assertThrows(BusinessException.class, () -> api.playerStats(
+                2L, null, null, null, null, "private", 1, 20, null, null));
+        assertEquals(400, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("任务 #806：非法 statsScope → 400")
+    void invalidStatsScopeRejected() {
+        BusinessException ex = assertThrows(BusinessException.class, () -> api.playerStats(
+                2L, null, null, null, null, "all", 1, 20, null, null));
+        assertEquals(400, ex.getCode());
     }
 }
 

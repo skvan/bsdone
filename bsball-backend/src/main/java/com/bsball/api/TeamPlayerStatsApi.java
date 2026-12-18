@@ -32,6 +32,11 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>任務 #67（数据边界一期）：數據範圍按上下文分流——管理上下文（X-Scope-Context: manage）
  * 看全部（含私人賽事與不計排行比賽）；門戶上下文僅正式賽事且計入排行；
  * 響應 meta.statsScope（all/official）供前端來源標籤。</p>
+ *
+ * <p>任務 #806（口徑切換）：可選 statsScope 顯式覆蓋默認分流——空（默認按上下文）/ official
+ * （仅正式赛事，含管理上下文）/ private（仅私人赛事 team_private，仅管理上下文可查：
+ * 私人比赛为球队内部数据，门户传 private 拒 400）；非法值 400。
+ * meta.statsScope 升三态：private（显式 private）/ all（管理默认）/ official（显式 official 或门户）。</p>
  */
 @RestController
 @RequestMapping(value = {"/team"})
@@ -48,16 +53,28 @@ public class TeamPlayerStatsApi {
             @RequestParam(required = false) List<String> eventIds,
             @RequestParam(required = false) List<String> years,
             @RequestParam(required = false) String gameMode,
+            @RequestParam(required = false) String statsScope,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize,
             @RequestParam(required = false) String sortProp,
             @RequestParam(required = false) String sortOrder) {
         List<Long> eids = parseLongList(eventIds, "eventIds");
         List<String> yrs = parseStringList(years);
+        // 任務 #806：statsScope 值域校验（空/official/private，非法 400）；private 仅管理上下文（门户 400）。
+        boolean explicitScope = statsScope != null && !statsScope.isEmpty();
+        if (explicitScope && !"official".equals(statsScope) && !"private".equals(statsScope)) {
+            throw new BusinessException(400, "statsScope 仅支持 official 或 private");
+        }
+        if ("private".equals(statsScope) && !ScopeContextHolder.isManage()) {
+            throw new BusinessException(400, "私人赛事统计仅管理上下文可查");
+        }
         // 任務 #67：上下文分流信号＝X-Scope-Context（manage→看全部；否則門戶語義僅正式賽事）。
-        boolean internalView = ScopeContextHolder.isManage();
+        // 任務 #806：显式 statsScope 覆盖默认分流——official/private 均 internalView=false，
+        // private 由 mapper choose 优先命中 team_private 过滤。
+        boolean internalView = ScopeContextHolder.isManage() && !explicitScope;
         PageResult<Map<String, Object>> pr = this.statsService.getTeamPlayerStats(
-                teamId, this.resolveVisibleTeamIds(), internalView, eventId, eids, yrs, gameMode,
+                teamId, this.resolveVisibleTeamIds(), internalView, explicitScope ? statsScope : null,
+                eventId, eids, yrs, gameMode,
                 page, pageSize, sortProp, sortOrder);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
