@@ -2619,8 +2619,8 @@
     "ruleBatting": "打者基準：PA ≥ {minPa}",
     "rulePitching": "投手基準：IP ≥ {minIp}",
     "ruleLineupScope": "大会全体の成績。各選手は 1 ポジションのみ。出場資格を満たす選手のみ集計",
-    "ruleAwards": "大会全体の成績で集計。1 人の選手が複数の賞を同時受賞できます",
-    "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}",
+    "ruleAwards": "大会全体の成績で集計。同一選手はゴールドグラブ／シルバースラッガー各賞で 1 ポジションのみ。異なる賞の同時受賞は可能",
+    "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}、出場 ≥ {minGames} 試合、守備機会 ≥ 出場試合数。基準達成者は総合スコア（守備率 + 2 × 1試合平均守備イニング）順",
     "ruleSilver": "シルバースラッガーは投手（P）を除き、指名打者（DH）を含みます",
     "noPlayer": "該当なし",
     "sampleSmall": "サンプル不足",
@@ -2663,6 +2663,7 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "守備率",
+      "ggScore": "総合スコア",
       "record": "勝-敗"
     },
     "pos": {
@@ -2685,6 +2686,7 @@
       "searchPlaceholder": "名前またはチームで検索",
       "groupPosition": "このポジションの出場選手（{metric} 順）",
       "groupAward": "この賞の候補選手（{metric} 順）",
+      "groupAwardGoldGlove": "この賞の候補選手（基準達成者を総合スコア順）",
       "groupOthers": "その他の出場選手（検索可）",
       "noCandidates": "選択できる選手がいません",
       "empty": "選手を選択してください",
@@ -2698,6 +2700,7 @@
       "conflict": "この選手はすでに {position} に選出されています。同一選手を複数ポジションに配置できません",
       "saveForbidden": "大会栄誉を保存する権限がありません",
       "saveInvalid": "保存内容が選考ルールに違反しています。確認して再試行してください",
+      "awardConflict": "同一選手を同じ賞の複数ポジションに配置できません。先に推薦に戻すか重複選手を交代してください",
       "staleSave": "大会栄誉は他のユーザーによって変更されました。更新後、最新の内容が表示されます。"
     }
   },
