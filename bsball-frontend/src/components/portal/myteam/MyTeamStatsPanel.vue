@@ -413,9 +413,11 @@ async function loadPrivateGames() {
   }
 }
 
-// GameResponseDTO 无队名：对手名从 opponentOptions（id→name）映射
+// GameResponseDTO 无队名：对手名从 opponentOptions（id→name）映射；
+// 任务 #73（M3 聚合）：本队可为客队（对手=主队）或主队（对手=客队），按主客判断取对手
 function opponentName(g) {
-  const hit = (pgOpponents.value ?? []).find((o) => o.id === g?.awayTeamId);
+  const oppId = g?.homeTeamId === props.team.id ? g?.awayTeamId : g?.homeTeamId;
+  const hit = (pgOpponents.value ?? []).find((o) => o.id === oppId);
   return hit?.name ?? '—';
 }
 
@@ -478,22 +480,23 @@ async function submitPrivateGame() {
 }
 
 function goQuickRecord(g) {
-  if (pgEventId.value == null || g?.id == null) return;
+  // 任务 #73（M3 聚合）：games 含客队参赛场次，每场 eventId 可能不同——按项取，不用全局 pgEventId
+  if (g?.eventId == null || g?.id == null) return;
   if (!canQuickRecord.value) {
     ElMessage.warning(t('portal.myTeam.privateGames.noQuickAccess'));
     return;
   }
-  router.push(adminPath(`events/${pgEventId.value}/games/${g.id}/quick`));
+  router.push(adminPath(`events/${g.eventId}/games/${g.id}/quick`));
 }
 
 function goRecordSheet(g) {
-  if (pgEventId.value == null || g?.id == null) return;
+  if (g?.eventId == null || g?.id == null) return;
   // 防死路预判（与 PortalMyTeam.goQuickRecord 同款）：AdminGameDetail 无 meta.feature，走菜单 canAccess
   if (!auth.canAccess(adminPath('events'))) {
     ElMessage.warning(t('portal.myTeam.privateGames.noMenuAccess'));
     return;
   }
-  router.push(adminPath(`events/${pgEventId.value}/games/${g.id}`));
+  router.push(adminPath(`events/${g.eventId}/games/${g.id}`));
 }
 
 function onFilterChange() {

@@ -662,7 +662,7 @@
         "empty": "비공개 경기가 없습니다",
         "loadFailed": "비공개 기록을 불러오지 못했습니다",
         "loadDenied": "비공개 기록을 볼 권한이 없습니다",
-        "vs": "상대",
+        "vs": "vs",
         "statusScheduled": "시작 전",
         "statusLive": "진행 중",
         "statusFinal": "종료",

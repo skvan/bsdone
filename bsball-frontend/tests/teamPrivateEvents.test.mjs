@@ -34,24 +34,31 @@ test('MY TEAM 私人纪录列表项：状态/比分/按钮分流（live|schedule
     "g.status === 'final'",
     'pgStatusLabel(g.status)',
     'pgScore(g)',
-    'opponentName(g)'
+    'opponentName(g)',
+    // 任务 #73（M3 聚合）：本队可为客队，对手名按主/客判断取
+    'g?.homeTeamId === props.team.id ? g?.awayTeamId : g?.homeTeamId'
   ]) {
     assert.ok(src.includes(need), `缺少列表项接线：${need}`);
   }
 });
 
-test('跳转契约：快录/记录表均为 eventId+gameId 双参管理域路径，且带防死路预判', () => {
+test('跳转契约（M3 聚合）：每场自带 eventId——快录/记录表按项取 eventId+gameId 双参管理域路径，且带防死路预判', () => {
   const src = read('../src/components/portal/myteam/MyTeamStatsPanel.vue');
   // 快录路由 events/:eventId/games/:gameId/quick（meta.feature=quick_record 走 hasQuickRecordGate）
+  // M3：games 含客队参赛场次，每场 eventId 可能不同——按项取，不用全局 pgEventId
   assert.ok(
-    src.includes("adminPath(`events/${pgEventId.value}/games/${g.id}/quick`)"),
-    '缺少继续记录跳转（双参 quick 路由）'
+    src.includes('if (g?.eventId == null || g?.id == null) return;'),
+    '缺少按项 eventId 空值预判（防死路）'
+  );
+  assert.ok(
+    src.includes("adminPath(`events/${g.eventId}/games/${g.id}/quick`)"),
+    '缺少继续记录跳转（双参 quick 路由，按项取 eventId）'
   );
   assert.ok(src.includes('canQuickRecord.value'), '缺少快录防死路预判（hasQuickRecordGate）');
   // 记录表 AdminGameDetail：无 meta.feature → 走菜单 canAccess（与 PortalMyTeam.goQuickRecord 同款预判）
   assert.ok(
-    src.includes("adminPath(`events/${pgEventId.value}/games/${g.id}`)"),
-    '缺少查看记录表跳转'
+    src.includes("adminPath(`events/${g.eventId}/games/${g.id}`)"),
+    '缺少查看记录表跳转（按项取 eventId）'
   );
   assert.ok(src.includes("auth.canAccess(adminPath('events'))"), '缺少记录表菜单权限预判');
   // 建赛成功直跳快录（带 gameId）
@@ -124,6 +131,9 @@ test('i18n 五语同步：privateGames 命名空间（简体基准文案「私�
     assert.ok(zhCn.includes(need), `zh-CN 缺少：${need}`);
   }
   assert.ok(!zhCn.includes('私有比赛'), '命名统一「私人」，不得用「私有」');
+  // 任务 #73（m4）：vs 渲染为「A vs B」，统一用中性分隔符，不得译为「对手」
+  assert.ok(zhCn.includes('"vs": "vs"'), 'zh-CN privateGames.vs 应为中性 "vs"');
+  assert.ok(!zhCn.includes('"vs": "对手"'), 'zh-CN 不得将 vs 译为「对手」');
   const keys = ['title', 'desc', 'create', 'empty', 'loadFailed', 'vs', 'statusScheduled', 'statusLive',
     'statusFinal', 'statusCancelled', 'continueRecord', 'viewRecordSheet', 'dialogTitle',
     'opponentLabel', 'opponentPlaceholder', 'timeLabel', 'venueLabel', 'submit', 'cancel',
@@ -134,5 +144,6 @@ test('i18n 五语同步：privateGames 命名空间（简体基准文案「私�
       assert.ok(src.includes(`"${key}":`), `${lang} 缺少 privateGames.${key}`);
     }
     assert.ok(src.includes('"officialSection"'), `${lang} 缺少 officialSection`);
+    assert.ok(src.includes('"vs": "vs"'), `${lang} privateGames.vs 应为中性 "vs"`);
   }
 });

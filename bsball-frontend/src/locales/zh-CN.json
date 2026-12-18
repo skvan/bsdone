@@ -689,7 +689,7 @@
         "empty": "暂无私人比赛",
         "loadFailed": "私人纪录加载失败",
         "loadDenied": "无权查看私人纪录",
-        "vs": "对手",
+        "vs": "vs",
         "statusScheduled": "未开始",
         "statusLive": "进行中",
         "statusFinal": "已结束",

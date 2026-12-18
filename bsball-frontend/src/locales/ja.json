@@ -663,7 +663,7 @@
         "empty": "プライベート試合はありません",
         "loadFailed": "プライベート記録の読み込みに失敗しました",
         "loadDenied": "プライベート記録を閲覧する権限がありません",
-        "vs": "対戦相手",
+        "vs": "vs",
         "statusScheduled": "未開始",
         "statusLive": "試合中",
         "statusFinal": "終了",
