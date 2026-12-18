@@ -1,6 +1,7 @@
 package com.bsball.service;
 
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EventRosterPlayerDto;
 import com.bsball.model.dto.EventTeamDto;
@@ -254,7 +255,13 @@ public class EventRegistrationService {
     /** 赛事侧参赛列表（含球队名/徽与名单人数）。 */
     public List<EventTeamDto> listEventTeams(Long eventId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // 任务 #73（M2）：匿名/门户直达私人赛事的参赛队列表 → 404（与 EventService.get D1 同款，
+        // 隐藏存在性，文案一致）；管理上下文（manage）不收口。roster 端点不在此列
+        // （私人赛事情景选人池为空，无实质泄露）。
+        if (!ScopeContextHolder.isManage() && Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(404, "赛事不存在");
+        }
         List<EventTeam> regs = this.eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(eventId);
         if (regs.isEmpty()) {
             return List.of();
@@ -311,6 +318,11 @@ public class EventRegistrationService {
         for (EventTeam r : regs) {
             Event ev = events.get(r.getEventId());
             if (ev == null || ev.getDeletedAt() != null) {
+                continue;
+            }
+            // 任务 #73（m3，D-2 拍板=过滤）：报名列表语义不含私人赛事（实为快录纪录容器，
+            // 已在 MY TEAM 私人纪录区块展示；方案 A 自动补登的 confirmed 行不再混入报名列表）
+            if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
                 continue;
             }
             long count = this.eventRosterPlayerRepository.countByEventIdAndTeamIdAndDeletedAtIsNull(r.getEventId(), teamId);
@@ -425,7 +437,17 @@ public class EventRegistrationService {
 
     /** 阵容限制启用判定：赛事存在任意有效参赛记录（含仅邀请）即启用（Issue #310 决策 5）。 */
     public boolean eventRestricted(Long eventId) {
-        return eventId != null && this.eventTeamRepository.existsByEventIdAndDeletedAtIsNull(eventId);
+        if (eventId == null) {
+            return false;
+        }
+        if (!this.eventTeamRepository.existsByEventIdAndDeletedAtIsNull(eventId)) {
+            return false;
+        }
+        // 任务 #73（B1）：私人赛事的 bs_event_team 行为快录建赛自动补登（方案 A），不构成报名制
+        // 阵容门槛——否则 restricted=true 会锁死私人比赛快录链路（选人池空/阵容 400/统计首记 400）。
+        // 查询顺序：先 exists（无登记行零附加开销），仅已判 restricted 的赛事情景再多一次主键查。
+        Event ev = this.eventRepository.findById(eventId).orElse(null);
+        return ev == null || !Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope());
     }
 
     /**

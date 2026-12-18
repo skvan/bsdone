@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EventRosterPlayerDto;
 import com.bsball.model.dto.EventTeamDto;
@@ -106,6 +107,7 @@ class EventRegistrationServiceTest {
     @AfterEach
     void tearDown() {
         CurrentUserHolder.clear();
+        ScopeContextHolder.clear();
     }
 
     @Test
@@ -1205,5 +1207,85 @@ class EventRegistrationServiceTest {
         service.ensureConfirmedRegistration(TENANT_ID, EVENT_ID, null);
 
         verifyNoInteractions(eventTeamRepository);
+    }
+
+    // ===== 任务 #73：B1 阵容门槛 / M2 门户参赛列表收口 / m3 报名列表过滤 =====
+
+    @Test
+    @DisplayName("B1：私人赛事存在登记行（方案 A 补登）→ eventRestricted=false（快录链路不锁死）")
+    void eventRestricted_privateEventWithRegistrations_false() {
+        when(eventTeamRepository.existsByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(true);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+
+        assertFalse(service.eventRestricted(EVENT_ID));
+    }
+
+    @Test
+    @DisplayName("B1 对照：正式赛事存在登记行 → eventRestricted=true（既有口径不变）")
+    void eventRestricted_officialEventWithRegistrations_true() {
+        when(eventTeamRepository.existsByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(true);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EVENT_ID)));
+
+        assertTrue(service.eventRestricted(EVENT_ID));
+    }
+
+    @Test
+    @DisplayName("B1 对照：无登记行 → eventRestricted=false（零附加查询，不查赛事）")
+    void eventRestricted_noRegistrations_false_noEventLookup() {
+        when(eventTeamRepository.existsByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(false);
+
+        assertFalse(service.eventRestricted(EVENT_ID));
+        verifyNoInteractions(eventRepository);
+    }
+
+    @Test
+    @DisplayName("M2：门户上下文直达私人赛事参赛列表 → 404（不触登记查询，隐藏存在性）")
+    void listEventTeams_portalContext_privateEvent_404() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.listEventTeams(EVENT_ID));
+
+        assertEquals(404, ex.getCode());
+        verifyNoInteractions(eventTeamRepository);
+    }
+
+    @Test
+    @DisplayName("M2：管理上下文查私人赛事参赛列表 → 正常返回（admin 控制权不受限）")
+    void listEventTeams_manageContext_privateEvent_allowed() {
+        ScopeContextHolder.setManage(true);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        when(eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(EVENT_ID)).thenReturn(List.of());
+
+        assertTrue(service.listEventTeams(EVENT_ID).isEmpty());
+    }
+
+    @Test
+    @DisplayName("m3（D-2 拍板=过滤）：报名列表不含私人赛事（方案 A 补登的 confirmed 行不混入）")
+    void listTeamRegistrations_filtersOutPrivateEvents() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
+        EventTeam officialReg = reg(EVENT_ID, TEAM_ID, EventTeam.STATUS_CONFIRMED);
+        EventTeam privateReg = reg(701L, TEAM_ID, EventTeam.STATUS_CONFIRMED);
+        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(TEAM_ID))
+                .thenReturn(List.of(privateReg, officialReg));
+        Event privateEv = event(701L);
+        privateEv.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findAllById(List.of(701L, EVENT_ID))).thenReturn(List.of(privateEv, event(EVENT_ID)));
+        when(gameRepository.findStartedEventIdsByEventIdsAndTeamId(List.of(701L, EVENT_ID), TEAM_ID))
+                .thenReturn(List.of());
+        when(eventRosterPlayerRepository.countByEventIdAndTeamIdAndDeletedAtIsNull(EVENT_ID, TEAM_ID)).thenReturn(0L);
+
+        List<EventTeamDto> out = service.listTeamRegistrations(TEAM_ID);
+
+        assertEquals(1, out.size());
+        assertEquals(Long.valueOf(EVENT_ID), out.get(0).eventId());
     }
 }

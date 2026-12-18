@@ -505,6 +505,61 @@ class ResourceGuardTest {
         verifyNoInteractions(eventTeamRepository);
     }
 
+    // ------------------------------------------------------------------ assertCanManageGame：私人比赛仅主队负责人（任务 #73 B2）
+
+    @Test
+    @DisplayName("管理守卫（私人比赛）：客队负责人 ∈ 自有球队＋登记行存在 → 403（方案 A 登记行不构成客队写权）")
+    void manageGame_privateGame_awayTeamManager_rejected() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(200L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(200L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        Event ev = event(5L, null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
+
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> guard.assertCanManageGame(7L)).getCode());
+        // B2：私人比赛 team 分支 sides 收窄为主队——客队（唯一自有队）不进迭代，登记查询不触
+        verifyNoInteractions(eventTeamRepository);
+    }
+
+    @Test
+    @DisplayName("管理守卫（私人比赛）：主队负责人（登记行存在）→ 放行（主队可写规格）")
+    void manageGame_privateGame_homeTeamManager_allowed() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(200L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        Event ev = event(5L, null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 100L))
+                .thenReturn(Optional.of(eventTeam(5L, 100L)));
+
+        assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
+    }
+
+    @Test
+    @DisplayName("管理守卫（正式比赛对照）：客队负责人 → 放行（主/客任一队既有口径不变）")
+    void manageGame_officialGame_awayTeamManager_allowed() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(200L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(200L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(event(5L, 3L)));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 200L))
+                .thenReturn(Optional.of(eventTeam(5L, 200L)));
+
+        assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
+    }
+
     // ------------------------------------------------------------------ assertCanCreateUnclaimedPlayer（Issue #318 起口径）
 
     @Test

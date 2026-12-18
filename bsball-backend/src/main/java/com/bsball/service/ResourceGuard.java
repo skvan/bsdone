@@ -96,10 +96,14 @@ public class ResourceGuard {
      * team 维度分支（任务 #36）：仅当 home/away teamId 命中自有球队集合，
      * 且 bs_event_team 存在同赛事同球队的未软删参赛登记时才放行。
      * <p>双重核对缺一不可：光命中 teamIds 不足以证明该队参与该赛事（防跨赛事越权）。</p>
+     * <p>任务 #73（B2）：私人比赛（eventScope=team_private）仅主队负责人放行——客队负责人
+     * 借 team 分支＋登记行（方案 A 建赛时自动补登）越权写私人比赛，须拦（主队可写、客队只读规格）。</p>
      */
     private boolean canManageGameByTeam(EffectiveScope s, Game g, Event ev) {
         if (eventTeamRepository == null || ev.getId() == null) return false;
-        Long[] sides = new Long[]{g.getHomeTeamId(), g.getAwayTeamId()};
+        Long[] sides = Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())
+                ? new Long[]{g.getHomeTeamId()}
+                : new Long[]{g.getHomeTeamId(), g.getAwayTeamId()};
         for (Long teamId : sides) {
             if (teamId == null || !s.canManageTeam(teamId)) continue;
             if (eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(ev.getId(), teamId).isPresent()) return true;
