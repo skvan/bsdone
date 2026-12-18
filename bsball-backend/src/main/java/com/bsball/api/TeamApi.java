@@ -24,13 +24,22 @@ package com.bsball.api;
 
 import com.bsball.common.PageResult;
 import com.bsball.common.Result;
+import com.bsball.model.dto.GameResponseDTO;
 import com.bsball.model.dto.ManagedTeamDto;
 import com.bsball.model.dto.TeamOptionDto;
+import com.bsball.model.entity.Event;
 import com.bsball.model.entity.Team;
+import com.bsball.repository.EventRepository;
+import com.bsball.repository.GameRepository;
+import com.bsball.repository.TeamRepository;
+import com.bsball.service.ResourceGuard;
 import com.bsball.service.TeamService;
+import com.bsball.service.TenantQueryPolicyService;
 import jakarta.validation.Valid;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.Generated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,6 +55,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping(value={"/team"})
 public class TeamApi {
     private final TeamService teamService;
+    private final EventRepository eventRepository;
+    private final GameRepository gameRepository;
+    private final TeamRepository teamRepository;
+    private final ResourceGuard resourceGuard;
+    private final TenantQueryPolicyService tenantQueryPolicyService;
 
     @GetMapping(value={"/select-options"})
     public Result<List<TeamOptionDto>> selectOptions() {
@@ -99,9 +113,43 @@ public class TeamApi {
         return Result.ok(Map.of());
     }
 
+    /**
+     * 任务 #70（数据边界二期）：MY TEAM 私人纪录分区数据（门户页显式带 X-Scope-Context: manage 调用）。
+     * <p>编排说明：TeamService 与 EventService 无既有耦合，端点薄编排（本构造器扩注入，零测试改动）。
+     * 私人赛事 lazy 创建只在 POST /game/private 首次建赛触发；本端点只读——未建过时 eventId=null、
+     * games 空，避免浏览即建赛事。</p>
+     * <p>权限：assertCanManageTeam（unrestricted 直通；受限须 teamIds 命中本队）。</p>
+     * <p>返回：{eventId, privateEventName, games[], opponentOptions[]}——games 为私人赛事全部未删比赛
+     * （id 升序，GameResponseDTO）；opponentOptions 为本租户全量未删球队（排除本队；
+     * 宽读投影查询，供「新建私人比赛」对手下拉——受限身份对 /team/list 窄读看不到他队，故内嵌下发）。</p>
+     */
+    @GetMapping(value={"/{teamId}/private-games"})
+    public Result<Map<String, Object>> privateGames(@PathVariable Long teamId) {
+        this.resourceGuard.assertCanManageTeam(teamId);
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        Event ev = this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE).orElse(null);
+        List<GameResponseDTO> games = ev == null ? List.of()
+                : this.gameRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(ev.getId()).stream()
+                        .map(GameResponseDTO::from).collect(Collectors.toList());
+        List<TeamOptionDto> opponents = this.teamRepository.findForSelectByTenantId(Long.valueOf(tid)).stream()
+                .filter(o -> !teamId.equals(o.id()))
+                .collect(Collectors.toList());
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("eventId", ev != null ? ev.getId() : null);
+        data.put("privateEventName", ev != null ? ev.getName() : null);
+        data.put("games", games);
+        data.put("opponentOptions", opponents);
+        return Result.ok(data);
+    }
+
     @Generated
-    public TeamApi(TeamService teamService) {
+    public TeamApi(TeamService teamService, EventRepository eventRepository, GameRepository gameRepository, TeamRepository teamRepository, ResourceGuard resourceGuard, TenantQueryPolicyService tenantQueryPolicyService) {
         this.teamService = teamService;
+        this.eventRepository = eventRepository;
+        this.gameRepository = gameRepository;
+        this.teamRepository = teamRepository;
+        this.resourceGuard = resourceGuard;
+        this.tenantQueryPolicyService = tenantQueryPolicyService;
     }
 }
 

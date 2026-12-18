@@ -31,9 +31,11 @@ import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.League;
+import com.bsball.model.entity.Team;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.LeagueRepository;
+import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -42,6 +44,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.springframework.dao.DataIntegrityViolationException;
 import lombok.Generated;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -68,6 +71,7 @@ public class EventService {
     private final GameRepository gameRepository;
     private final LeagueSpecialRuleService leagueSpecialRuleService;
     private final EventSpecialRuleService eventSpecialRuleService;
+    private final TeamRepository teamRepository;
 
     public PageResult<Event> list(Integer page, Integer pageSize, String sortProp, String sortOrder, String eventScope) {
         Page result;
@@ -114,6 +118,12 @@ public class EventService {
         if (!Objects.equals(entity.getTenantId(), tid)) {
             return null;
         }
+        // 任务 #70（数据边界二期，D1 收口）：门户上下文（非 manage）对私人赛事一律回 null（API 层 404，
+        // 文案与「赛事不存在」一致，隐藏存在性）；管理上下文沿用可见赛事判定（任务 #36），
+        // 受限身份经 bs_event_team 参赛派生可见本队私人赛事（方案 A：建赛时维护主客两队登记行）。
+        if (!ScopeContextHolder.isManage() && Event.SCOPE_TEAM_PRIVATE.equals(entity.getEventScope())) {
+            return null;
+        }
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
         // 任务 #36：改以「可见赛事」判定（联盟派生 ∪ 自有球队参赛派生），使球队负责人可读自己球队参与的赛事；
         // 非管理上下文（宽读）与不受限身份仍回 null，行为不变。
@@ -136,6 +146,48 @@ public class EventService {
         specialRules.put("softballReentry", Boolean.TRUE.equals(eventRules.get("softballReentry")));
         entity.setSpecialRules(specialRules);
         return entity;
+    }
+
+    /**
+     * 任务 #70（数据边界二期）：球队私人赛事 lazy 创建（首次使用时建，不批量补历史）。
+     * <p>查找锚点 owner_team_id＋event_scope=team_private（name 可被 admin 改，不作匹配依据）；
+     * leagueId 恒为 null——ResourceGuard.assertCanManageEvent 的受限分支因此天然不放行联盟管理员，
+     * 私人赛事仅租户内不受限 admin 可编辑（admin 控制权）。</p>
+     * <p>幂等：先查后建；并发首建由部分唯一索引 uq_event_owner_team_active 兜底，
+     * 冲突时重查返回既有行。</p>
+     * <p>球队软删/解散不级联删除私人赛事（最小做法，规格拍板）：私人赛事与比赛记录保留，
+     * admin 控制权管辖不变；球队解散前须先处理未结束比赛（含私人比赛，既有解散守卫自然拦隔）。</p>
+     */
+    @Transactional(rollbackFor={Exception.class})
+    public Event getOrCreateTeamPrivateEvent(long tenantId, Long teamId) {
+        if (teamId == null) {
+            throw new BusinessException(400, "球队不能为空");
+        }
+        Event existing = this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE).orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+        Team team = this.teamRepository.findById(teamId).orElse(null);
+        if (team == null || team.getDeletedAt() != null || !Objects.equals(team.getTenantId(), Long.valueOf(tenantId))) {
+            throw new BusinessException(400, "球队不存在或无权使用");
+        }
+        Event ev = new Event();
+        ev.setTenantId(Long.valueOf(tenantId));
+        // 查找锚点：ownerTeamId 专列（name 可被 admin 改，不作匹配依据）
+        ev.setOwnerTeamId(teamId);
+        ev.setName(team.getName() + "私人纪录");
+        ev.setLeagueId(null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        ev.setStatus("draft");
+        // 报名制关闭：私人比赛不走报名名单门槛（快录阵容选人自然回落全量在役行）
+        ev.setRequireRoster(Boolean.FALSE);
+        try {
+            return this.eventRepository.save(ev);
+        } catch (DataIntegrityViolationException e) {
+            // 并发首建：唯一索引兜底后重查既有行（幂等语义）
+            return this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE)
+                    .orElseThrow(() -> e);
+        }
     }
 
     @Transactional(rollbackFor={Exception.class})
@@ -360,7 +412,7 @@ public class EventService {
     }
 
     @Generated
-    public EventService(EventRepository eventRepository, LeagueRepository leagueRepository, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, TenantQueryPolicyService tenantQueryPolicyService, GameRepository gameRepository, LeagueSpecialRuleService leagueSpecialRuleService, EventSpecialRuleService eventSpecialRuleService) {
+    public EventService(EventRepository eventRepository, LeagueRepository leagueRepository, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, TenantQueryPolicyService tenantQueryPolicyService, GameRepository gameRepository, LeagueSpecialRuleService leagueSpecialRuleService, EventSpecialRuleService eventSpecialRuleService, TeamRepository teamRepository) {
         this.eventRepository = eventRepository;
         this.leagueRepository = leagueRepository;
         this.accountScopeService = accountScopeService;
@@ -370,6 +422,7 @@ public class EventService {
         this.gameRepository = gameRepository;
         this.leagueSpecialRuleService = leagueSpecialRuleService;
         this.eventSpecialRuleService = eventSpecialRuleService;
+        this.teamRepository = teamRepository;
     }
 }
 

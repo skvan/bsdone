@@ -63,6 +63,8 @@ public class EventRegistrationService {
     private final PlayerService playerService;
     private final ResourceGuard resourceGuard;
     private final TenantQueryPolicyService tenantQueryPolicyService;
+    /** 任务 #70（数据边界二期）：球队私人赛事 lazy 创建的真实实现在 EventService；本服务转发供 GameService 消费。 */
+    private final EventService eventService;
 
     public EventRegistrationService(EventRepository eventRepository,
             TeamRepository teamRepository,
@@ -75,7 +77,8 @@ public class EventRegistrationService {
             GameLineupSubmissionRepository gameLineupSubmissionRepository,
             PlayerService playerService,
             ResourceGuard resourceGuard,
-            TenantQueryPolicyService tenantQueryPolicyService) {
+            TenantQueryPolicyService tenantQueryPolicyService,
+            EventService eventService) {
         this.eventRepository = eventRepository;
         this.teamRepository = teamRepository;
         this.playerRepository = playerRepository;
@@ -88,11 +91,62 @@ public class EventRegistrationService {
         this.playerService = playerService;
         this.resourceGuard = resourceGuard;
         this.tenantQueryPolicyService = tenantQueryPolicyService;
+        this.eventService = eventService;
     }
 
     /**
+     * 任务 #70（数据边界二期）：球队私人赛事 lazy 创建——转发 {@link EventService#getOrCreateTeamPrivateEvent}。
+     * <p>GameService 已注入本服务；转发避免 GameService 新增对 EventService 的耦合。</p>
+     */
+    public Event getOrCreateTeamPrivateEvent(long tenantId, Long teamId) {
+        return this.eventService.getOrCreateTeamPrivateEvent(tenantId, teamId);
+    }
+    
+    /**
+     * 任务 #70（数据边界二期）：私人比赛主/客队校验——本租户、未软删、互异；
+     * 客队可为任意本租户他队（不要求操作者对客队的管理权）。
+     */
+    public void assertPrivateGameTeams(long tenantId, Long homeTeamId, Long awayTeamId) {
+        if (homeTeamId == null || awayTeamId == null) {
+            throw new BusinessException(400, "主队与对手球队均必选");
+        }
+        if (homeTeamId.equals(awayTeamId)) {
+            throw new BusinessException(400, "对手球队不能与本队相同");
+        }
+        for (Long teamId : new Long[]{homeTeamId, awayTeamId}) {
+            Team t = this.teamRepository.findById(teamId).orElse(null);
+            if (t == null || t.getDeletedAt() != null || !Objects.equals(t.getTenantId(), Long.valueOf(tenantId))) {
+                throw new BusinessException(400, "球队不存在或无权使用");
+            }
+        }
+    }
+    
+    /**
+     * 任务 #70（数据边界二期）：私人比赛登记行幂等维护（建赛时为主客两队落 confirmed 行）。
+     * <p>方案 A：bs_event_team 参赛登记是可见赛事的球队派生源（ScopeQuerySupport.visibleEventIds）——
+     * 主队与客队负责人由此天然可见本队私人赛事与比赛；既有登记行（invited/confirmed）一律跳过不写。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void ensureConfirmedRegistration(long tenantId, Long eventId, Long teamId) {
+        if (eventId == null || teamId == null) {
+            return;
+        }
+        EventTeam existing = this.eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(eventId, teamId).orElse(null);
+        if (existing != null) {
+            return;
+        }
+        EventTeam row = new EventTeam();
+        row.setTenantId(Long.valueOf(tenantId));
+        row.setEventId(eventId);
+        row.setTeamId(teamId);
+        row.setStatus(EventTeam.STATUS_CONFIRMED);
+        row.setConfirmedAt(LocalDateTime.now());
+        this.eventTeamRepository.save(row);
+    }
+    
+    /**
      * 邀请球队参赛（幂等）：不存在→新建 invited；declined→重邀重置（清空确认/谢绝/提交时间）；
-     * invited/confirmed→跳过不写。被邀球队须与本赛事同租户。赛事行悲观锁串行化并发邀请。
+     * invited/confirmed→跳过不写。被邀球队须与本赛事同租户。赛事行悲观锁串行化 并发邀请。
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> inviteTeams(Long eventId, List<Long> teamIds, String remark) {
