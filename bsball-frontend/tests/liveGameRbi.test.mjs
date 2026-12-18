@@ -36,7 +36,7 @@ test('非失誤造成的正常打席得分依一般原則給 RBI', () => {
   assert.equal(decideRbiForRun({ runCause: 'SACRIFICE' }), true);
 });
 
-test('雙殺機會的一出局傳球失誤符合不記 E 特例', () => {
+test('双杀机会的一出局传球失误属于双杀特例情形（#797：仍记 E 且不记 RBI）', () => {
   assert.equal(isDoublePlayThrowingErrorException({
     firstBaseOccupied: true,
     outsBefore: 1,
@@ -64,7 +64,7 @@ test('LiveGame 要求記分員判定錯誤得分，並將 RBI 判定隨得分跑
   assert.match(liveGame, /失誤得分 RBI 判定/);
   assert.ok(!liveGame.includes('askErrorRunRbiDecision(l.runners[3]).then('), 'E 预弹窗答案会被 dp 重问或跳过，已移除');
   assert.match(liveGame, /await askErrorRunRbiDecision\(plan\.homeRunners\[0\]\.runner\)/);
-  assert.match(liveGame, /pushHitSpray\(dpException\?"FC":e\.playType,0,e\.opts\)/);
+  assert.match(liveGame, /pushHitSpray\(e\.playType,0,e\.opts\);\r?\n\s+const runCause=e\.playType==="E"\?"ERROR":"HIT";/);
   assert.match(liveGame, /async function fcApply/);
   assert.match(liveGame, /askErrorRunRbiDecision\(safeHome\.runner\)/);
   assert.match(liveGame, /function startForceQueue\(plan,onApply\)/);
@@ -72,11 +72,29 @@ test('LiveGame 要求記分員判定錯誤得分，並將 RBI 判定隨得分跑
   assert.match(liveGame, /decideRbiForRun\(\{runCause,wouldScoreWithoutError,manualRbi:ctx\.manualRbi\}\)/);
 });
 
-test('雙殺傳球失誤特例記一出局、取消 E 並將結果保存為 FC', () => {
-  assert.match(liveGame, /isDoublePlayThrowingErrorException\(/);
-  assert.match(liveGame, /Bt\(Gt\(r\[1\],"雙殺機會先取得一出局/);
-  assert.match(liveGame, /applyChainFieldingStats\("FC",e\.fielders\),recordPlayOut\(e\.fielders,"batterContact"\),m="FC"/);
-  assert.match(liveGame, /doublePlayThrowingErrorException:!0/);
+test('失误传球链拖拽垒包记出局点（#797）：默认 0 出局，有出局点按封杀记出局且得分不记 RBI', () => {
+  assert.match(liveGame, /function recordErrorChainOut\(flow,pos,base\)/);
+  assert.match(liveGame, /r\?\.type==="E"&&r\.phase==="chain"/);
+  assert.match(liveGame, /flow\.chainOuts=outs/);
+  assert.match(liveGame, /const chainOuts=e\.playType==="E"\?resolveErrorChainOuts\(e\.chainOuts,r\):\[\];/);
+  assert.match(liveGame, /if\(chainOuts\.length\)wouldScoreWithoutError=!1;/);
+  assert.match(liveGame, /Bt\(Gt\(out\.runner,/);
+  assert.match(liveGame, /Dn\(\[out\.pos\]\)/);
+  assert.match(liveGame, /for\(const w of e\.fielders\)creditFieldingError\(Vt\(w\)\);/);
+  assert.match(liveGame, /const runCause=e\.playType==="E"\?"ERROR":"HIT";/);
+  assert.ok(!liveGame.includes('isDoublePlayThrowingErrorException('), '不再从未拖拽的传球链自动推断出局点');
+  assert.ok(!liveGame.includes('dpException'), '旧双杀特例自动分支应移除');
+  assert.ok(!liveGame.includes('doublePlayThrowingErrorException'), '旧特例选项应移除');
+  assert.equal(decideRbiForRun({ runCause: 'ERROR', wouldScoreWithoutError: false }), false);
+});
+
+test('失误上垒提示（#797）：未拖垒按 0 出局，拖守备员到垒包记跑者封杀出局点', () => {
+  assert.ok(!liveGame.includes('最后一位为接球失误者'), '旧提示会误导失误责任守备员选择');
+  assert.ok(liveGame.includes('失误责任守备员 ${p} 已选定'), '传球链阶段应提示失误责任守备员已选定');
+  assert.ok(liveGame.includes('失误责任守备员已在前一步选定'), '落点确认提示应说明失误责任守备员已选定');
+  assert.ok(liveGame.includes('拖守备员到垒包记跑者封杀出局点'), '传球链阶段应提示可拖拽垒包记出局点');
+  assert.ok(liveGame.includes('无出局点按 0 出局'), '提示应说明未拖垒按 0 出局');
+  assert.ok(!liveGame.includes('双杀机会失误判定'), '不再弹双杀机会判定弹窗');
 });
 
 test('SF/SH 不再自动结算得分；牺牲打由击球员结果记录，跑者用上一棒内推进记 RBI', () => {

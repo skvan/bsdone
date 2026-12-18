@@ -195,6 +195,31 @@ async function clickFielder(page, pos) {
   await page.waitForTimeout(250);
 }
 
+async function basePoint(page, base) {
+  const coords = { 1: [352.5, 445.5], 2: [240, 333], 3: [127.5, 445.5], 4: [240, 555] };
+  return page.evaluate(([x, y]) => {
+    const svg = document.querySelector('.ballpark-svg');
+    const point = svg.createSVGPoint();
+    point.x = x; point.y = y;
+    const screen = point.matrixTransform(svg.getScreenCTM());
+    return { x: screen.x, y: screen.y };
+  }, coords[base]);
+}
+
+async function dragFielderToBase(page, pos, base) {
+  const card = page.locator(`g.defender-hit[data-pos="${pos}"]`).first();
+  const box = await card.boundingBox();
+  expect(box).toBeTruthy();
+  const target = await basePoint(page, base);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(260);
+  await page.mouse.move(target.x, target.y, { steps: 14 });
+  await page.waitForTimeout(160);
+  await page.mouse.up();
+  await page.waitForTimeout(420);
+}
+
 async function clickBase(page, base) {
   const group = page.locator('.runners-group > .runner-draggable-group').nth(base - 1);
   await group.scrollIntoViewIfNeeded();
@@ -490,7 +515,6 @@ test('#695：满垒失误的被迫得分仍保留传球链助杀', async ({ page
   await page.getByRole('button', { name: '完成记录' }).click();
   await expect(page.locator('.hsc-inline__btn--safe')).toBeVisible();
   await page.locator('.hsc-inline__btn--safe').click();
-  await page.getByRole('button', { name: /不是此雙殺特例/ }).click();
   await page.getByRole('button', { name: /失誤造成/ }).click();
   await page.waitForTimeout(500);
   const snapshot = await saveGame(page, bucket);
@@ -498,6 +522,108 @@ test('#695：满垒失误的被迫得分仍保留传球链助杀', async ({ page
   expect(log).toContain('4-3');
   expect(snapshot.playerStatsById['103'].fielding.e).toBe(1);
   expect(snapshot.playerStatsById['104'].fielding.a).toBe(1);
+});
+
+test('Issue #797：满垒 0 出局游击手封杀二垒后传一垒失误——拖垒记 1 出局，打者不记 RBI、游击手记 PO+E', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 1);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 2);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 3);
+  await openBipType(page, '滚地球');
+  await clickBipItem(page, '失误');
+  await clickFielder(page, 'SS'); // 失误责任守备员：游击手（传一垒失误）
+  await page.getByRole('button', { name: '下一步' }).click();
+  await page.waitForTimeout(300);
+  await clickFielder(page, 'SS'); // 落点游击手
+  await page.waitForTimeout(300);
+  await dragFielderToBase(page, 'SS', 2); // 拖 SS 到二垒：封杀原一垒跑者
+  await clickFielder(page, '1B'); // 传球链 6-3：游击手→一垒手
+  await page.getByRole('button', { name: '完成记录' }).click();
+  await expect(page.locator('.hsc-inline__btn--safe')).toBeVisible();
+  await page.locator('.hsc-inline__btn--safe').click();
+  await page.waitForTimeout(800);
+  const snapshot = await saveGame(page, bucket);
+  expect(snapshot.gameState.outs).toBe(1);
+  expect(snapshot.gameState.runners[1]).not.toBeNull();
+  expect(snapshot.gameState.runners[2]).toBeNull();
+  expect(snapshot.gameState.runners[3]).not.toBeNull();
+  const play = snapshot.playEvents.at(-1);
+  expect(play.resultCode).toBe('E');
+  expect(play.rbi).toBe(0);
+  expect(play.scoringRunners[0].origin).toBe('ERROR');
+  expect(play.scoringRunners[0].rbiCredit).toBe(false);
+  expect(snapshot.playerStatsById[String(play.batterPlayerId)].batting.rbi).toBe(0);
+  expect(snapshot.playerStatsById[String(play.batterPlayerId)].batting.ab).toBe(1);
+  expect(snapshot.playerStatsById['106'].fielding.po).toBe(1);
+  expect(snapshot.playerStatsById['106'].fielding.e).toBe(1);
+});
+
+test('Issue #797 边界：满垒 0 出局失误传球链未拖垒包——按 0 出局、仍满垒处理', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 1);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 2);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 3);
+  await openBipType(page, '滚地球');
+  await clickBipItem(page, '失误');
+  await clickFielder(page, 'SS');
+  await page.getByRole('button', { name: '下一步' }).click();
+  await page.waitForTimeout(300);
+  await clickFielder(page, 'SS'); // 落点游击手
+  await page.waitForTimeout(300);
+  await clickFielder(page, '1B'); // 传球链 6-3，但不拖拽到垒包
+  await page.getByRole('button', { name: '完成记录' }).click();
+  await expect(page.locator('.hsc-inline__btn--safe')).toBeVisible();
+  await page.locator('.hsc-inline__btn--safe').click();
+  await page.getByRole('button', { name: /失誤造成/ }).click(); // 普通失误得分 RBI 判定
+  await page.waitForTimeout(500);
+  const snapshot = await saveGame(page, bucket);
+  expect(snapshot.gameState.outs).toBe(0);
+  expect(snapshot.gameState.runners[1]).not.toBeNull();
+  expect(snapshot.gameState.runners[2]).not.toBeNull();
+  expect(snapshot.gameState.runners[3]).not.toBeNull();
+  const play = snapshot.playEvents.at(-1);
+  expect(play.resultCode).toBe('E');
+  expect(play.rbi).toBe(0);
+  expect(snapshot.playerStatsById['106'].fielding.e).toBe(1);
+  expect(snapshot.playerStatsById['106'].fielding.po).toBe(0);
+});
+
+test('Issue #797 延伸：一二垒有人，失误链拖 SS 到二垒封杀一垒跑者——0 得分、1 出局、一三垒有人', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 1);
+  await throwBalls(page, 4);
+  await waitForRunnerToken(page, 2);
+  await openBipType(page, '滚地球');
+  await clickBipItem(page, '失误');
+  await clickFielder(page, 'SS');
+  await page.getByRole('button', { name: '下一步' }).click();
+  await page.waitForTimeout(300);
+  await clickFielder(page, 'SS'); // 落点游击手
+  await page.waitForTimeout(300);
+  await dragFielderToBase(page, 'SS', 2); // 拖 SS 到二垒：封杀原一垒跑者
+  await clickFielder(page, '1B'); // 传球链 6-3
+  await page.getByRole('button', { name: '完成记录' }).click();
+  await page.waitForTimeout(600);
+  const snapshot = await saveGame(page, bucket);
+  expect(snapshot.gameState.outs).toBe(1);
+  expect(snapshot.gameState.runners[1]).not.toBeNull(); // 打者上一垒
+  expect(snapshot.gameState.runners[2]).toBeNull(); // 原一垒跑者出局
+  expect(snapshot.gameState.runners[3]).not.toBeNull(); // 原二垒跑者进三垒
+  const play = snapshot.playEvents.at(-1);
+  expect(play.resultCode).toBe('E');
+  expect(play.rbi).toBe(0);
+  expect(snapshot.playerStatsById['106'].fielding.po).toBe(1);
+  expect(snapshot.playerStatsById['106'].fielding.e).toBe(1);
 });
 
 test('#695：失误上垒支持多失误，无传球链可直接完成', async ({ page }) => {
