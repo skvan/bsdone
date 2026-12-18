@@ -618,7 +618,9 @@
       "emptyTeams": "No teams to manage yet",
       "emptyTeamsDesc": "You have not been assigned as a manager of any team. Contact your league admin if this looks wrong, or visit My Clubhouse for your personal data.",
       "actions": {
-        "quickRecord": "Quick Record"
+        "quickRecord": "Quick Record",
+        "leagueData": "League Data",
+        "privateData": "Private Data"
       },
       "tabs": {
         "roster": "Roster",
@@ -680,7 +682,18 @@
         "settingsSaved": "Field settings saved",
         "scopeNoteAll": "Stats include non-ranking games and private events",
         "scopeNoteOfficial": "Stats include official events only",
+        "scopeNotePrivate": "Stats include private games (quick records) only",
         "officialSection": "Official Data"
+      },
+      "standing": {
+        "title": "Team Record",
+        "empty": "No standings data"
+      },
+      "officialGames": {
+        "title": "Games",
+        "empty": "No official games",
+        "isHome": "Home",
+        "isAway": "Away"
       },
       "privateGames": {
         "title": "Private Games",
