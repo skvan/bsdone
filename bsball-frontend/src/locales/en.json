@@ -2785,6 +2785,29 @@
         "label": "Shortcuts"
       }
     },
+    "profileEdit": {
+      "entry": "Edit Profile",
+      "title": "Edit Player Profile",
+      "name": "Name",
+      "nameEn": "English Name",
+      "nickname": "Nickname",
+      "gender": "Gender",
+      "birthDate": "Date of Birth",
+      "birthPlace": "Birthplace",
+      "throwHand": "Throwing Hand",
+      "batHand": "Batting Hand",
+      "height": "Height (cm)",
+      "weight": "Weight (kg)",
+      "positions": "Positions",
+      "positionsPlaceholder": "For profile display only; multiple allowed",
+      "education": "Education",
+      "draft": "Draft",
+      "debut": "Debut",
+      "intro": "Bio",
+      "nameRequired": "Enter a name",
+      "saved": "Profile saved",
+      "saveFailed": "Failed to save profile"
+    },
     "publicProfile": {
       "title": "Player Details"
     },

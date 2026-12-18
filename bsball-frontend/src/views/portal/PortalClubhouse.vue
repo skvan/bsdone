@@ -15,6 +15,7 @@
           <template v-else>
             <el-button v-if="canEditLayout && freeBoard && !layoutEditing && renderableModules.length" ref="layoutEditEntryEl" class="layout-edit-entry" :disabled="layoutSaving" @click="enterLayoutEditing">{{ translate('clubhouse.header.editLayout') }}</el-button>
             <el-button link type="primary" class="clubhouse-share-entry" :disabled="layoutEditing || layoutSaving" @click="openSharePanel">{{ translate('clubhouse.share.entry') }}</el-button>
+            <el-button link type="primary" class="profile-edit-entry" :disabled="layoutEditing || layoutSaving" @click="openProfileEditor">{{ translate('clubhouse.profileEdit.entry') }}</el-button>
             <el-button link type="primary" :disabled="layoutEditing || layoutSaving" @click="openSettings">{{ translate('clubhouse.settings.title') }}</el-button>
             <el-button link type="primary" @click="goAccount">{{ translate('nav.accountProfile') }}</el-button>
             <el-button @click="goPortal">{{ translate('clubhouse.header.backToPortal') }}</el-button>
@@ -949,6 +950,92 @@
       @save="saveLongImage"
       @closed="closePoster"
     />
+
+    <el-dialog
+      v-if="!readonly"
+      v-model="profileEditorOpen"
+      :title="translate('clubhouse.profileEdit.title')"
+      width="min(720px, 94vw)"
+      append-to-body
+      destroy-on-close
+      class="profile-edit-dialog"
+    >
+      <el-form v-loading="profileEditorLoading" label-position="top" @submit.prevent>
+        <div class="profile-edit-grid">
+          <el-form-item :label="translate('clubhouse.profileEdit.name')">
+            <el-input v-model="profileForm.name" maxlength="50" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.nameEn')">
+            <el-input v-model="profileForm.nameEn" maxlength="80" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.nickname')">
+            <el-input v-model="profileForm.nickname" maxlength="50" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.gender')">
+            <el-select v-model="profileForm.gender" class="profile-edit-control">
+              <el-option :label="translate('accountProfile.genderSecret')" :value="0" />
+              <el-option :label="translate('accountProfile.genderMale')" :value="1" />
+              <el-option :label="translate('accountProfile.genderFemale')" :value="2" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.birthDate')">
+            <el-date-picker
+              v-model="profileForm.birthDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              class="profile-edit-control"
+            />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.birthPlace')">
+            <el-input v-model="profileForm.birthPlace" maxlength="80" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.height')">
+            <el-input v-model="profileForm.height" maxlength="10" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.weight')">
+            <el-input v-model="profileForm.weight" maxlength="10" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.throwHand')">
+            <el-select v-model="profileForm.throwHand" clearable class="profile-edit-control">
+              <el-option v-for="code in HAND_OPTIONS" :key="code" :label="translate(`player.hand.${code}`)" :value="code" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.batHand')">
+            <el-select v-model="profileForm.batHand" clearable class="profile-edit-control">
+              <el-option v-for="code in HAND_OPTIONS" :key="code" :label="translate(`player.hand.${code}`)" :value="code" />
+            </el-select>
+          </el-form-item>
+          <el-form-item class="profile-edit-full" :label="translate('clubhouse.profileEdit.positions')">
+            <el-select
+              v-model="profileForm.profilePositions"
+              multiple
+              filterable
+              clearable
+              class="profile-edit-control"
+              :placeholder="translate('clubhouse.profileEdit.positionsPlaceholder')"
+            >
+              <el-option v-for="code in PROFILE_POSITION_OPTIONS" :key="code" :label="translate(`honors.pos.${code}`)" :value="code" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.education')">
+            <el-input v-model="profileForm.education" maxlength="80" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.draft')">
+            <el-input v-model="profileForm.draft" maxlength="120" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.debut')">
+            <el-input v-model="profileForm.debut" maxlength="40" />
+          </el-form-item>
+          <el-form-item class="profile-edit-full" :label="translate('clubhouse.profileEdit.intro')">
+            <el-input v-model="profileForm.intro" type="textarea" :rows="3" maxlength="500" />
+          </el-form-item>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="profileEditorOpen = false">{{ translate('accountProfile.cancel') }}</el-button>
+        <el-button type="primary" :loading="profileSaving" @click="saveProfile">{{ translate('accountProfile.save') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -1020,6 +1107,8 @@ const CONFIG_VERSION = 4;
 const CONFIG_LAYOUT = 'v4-board';
 const MILESTONE_TRACK_INSET = 4;
 const RESIZE_HANDLES = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
+const HAND_OPTIONS = ['R', 'L', 'B'];
+const PROFILE_POSITION_OPTIONS = ['C', 'P', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH', 'XF'];
 const HANDLE_LABEL_KEYS = {
   nw: 'clubhouse.layoutEdit.resizeNw',
   n: 'clubhouse.layoutEdit.resizeN',
@@ -1061,6 +1150,26 @@ const publicUnavailable = ref(false);
 const initialScopeApplied = ref(false);
 const sharePanelOpen = ref(false);
 const claimSubmitting = ref(false);
+const profileEditorOpen = ref(false);
+const profileEditorLoading = ref(false);
+const profileSaving = ref(false);
+const profileForm = reactive({
+  name: '',
+  nameEn: '',
+  nickname: '',
+  gender: 0,
+  birthDate: '',
+  birthPlace: '',
+  height: '',
+  weight: '',
+  throwHand: '',
+  batHand: '',
+  profilePositions: [],
+  education: '',
+  draft: '',
+  debut: '',
+  intro: ''
+});
 const capturing = ref(false);
 const posterGenerating = ref(false);
 const posterDialogOpen = ref(false);
@@ -1479,6 +1588,95 @@ function saveLongImage() {
   const result = posterResult.value;
   if (!result?.blob) return;
   downloadBlob(result.blob, longImageFilename());
+}
+
+function normalizeProfileHand(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  const value = text.toUpperCase().replace(/[投打]$/, '');
+  return HAND_OPTIONS.includes(value) ? value : text;
+}
+
+function fillProfileForm(source) {
+  const profile = source || {};
+  const positions = Array.isArray(profile.profilePositions)
+    ? profile.profilePositions
+    : (Array.isArray(profile.positions) ? profile.positions : []);
+  profileForm.name = profile.name || '';
+  profileForm.nameEn = profile.nameEn || '';
+  profileForm.nickname = profile.nickname || '';
+  profileForm.gender = profile.gender === 1 || profile.gender === 2 ? profile.gender : 0;
+  profileForm.birthDate = profile.birthDate || '';
+  profileForm.birthPlace = profile.birthPlace || '';
+  profileForm.height = profile.height == null ? '' : String(profile.height);
+  profileForm.weight = profile.weight == null ? '' : String(profile.weight);
+  profileForm.throwHand = normalizeProfileHand(profile.throwHand);
+  profileForm.batHand = normalizeProfileHand(profile.batHand);
+  profileForm.profilePositions = positions.filter((code) => PROFILE_POSITION_OPTIONS.includes(code));
+  profileForm.education = profile.education || '';
+  profileForm.draft = profile.draft || '';
+  profileForm.debut = profile.debut || '';
+  profileForm.intro = profile.intro || '';
+}
+
+async function openProfileEditor() {
+  if (layoutEditing.value || layoutSaving.value) return;
+  fillProfileForm(player.value);
+  profileEditorOpen.value = true;
+  profileEditorLoading.value = true;
+  try {
+    const profile = await accountApi.getPlayerProfile();
+    if (profile && profileEditorOpen.value) fillProfileForm(profile);
+  } catch (error) {
+    // 读取详细档案失败时沿用驾驶舱已下发的资料字段
+    if (isAuthSessionError(error)) await redirectToLogin();
+  } finally {
+    profileEditorLoading.value = false;
+  }
+}
+
+async function saveProfile() {
+  if (profileSaving.value || !player.value.id) return;
+  const name = profileForm.name.trim();
+  if (!name) {
+    ElMessage.warning(translate('clubhouse.profileEdit.nameRequired'));
+    return;
+  }
+  profileSaving.value = true;
+  try {
+    await accountApi.updateSelfProfile(player.value.id, {
+      name,
+      nameEn: profileForm.nameEn.trim(),
+      nickname: profileForm.nickname.trim(),
+      gender: profileForm.gender,
+      birthDate: profileForm.birthDate || '',
+      birthPlace: profileForm.birthPlace.trim(),
+      height: profileForm.height.trim(),
+      weight: profileForm.weight.trim(),
+      throwHand: profileForm.throwHand || '',
+      batHand: profileForm.batHand || '',
+      profilePositions: [...profileForm.profilePositions],
+      education: profileForm.education.trim(),
+      draft: profileForm.draft.trim(),
+      debut: profileForm.debut.trim(),
+      intro: profileForm.intro.trim()
+    });
+    profileEditorOpen.value = false;
+    ElMessage.success(translate('clubhouse.profileEdit.saved'));
+    try {
+      await load();
+    } catch (reloadError) {
+      console.error('[ClubhouseProfileReload]', reloadError);
+    }
+  } catch (error) {
+    if (isAuthSessionError(error)) {
+      await redirectToLogin();
+      return;
+    }
+    ElMessage.error(error?.message || translate('clubhouse.profileEdit.saveFailed'));
+  } finally {
+    profileSaving.value = false;
+  }
 }
 
 async function submitClaim() {
@@ -3937,7 +4135,8 @@ html.clubhouse-route .portal-footer {
   background: var(--bs-ink) !important;
 }
 html.clubhouse-route .portal-layout { --el-color-primary: var(--bs-accent); }
-html.clubhouse-route .clubhouse-settings {
+html.clubhouse-route .clubhouse-settings,
+html.clubhouse-route .profile-edit-dialog {
   --el-bg-color: var(--bs-surface);
   --el-bg-color-overlay: var(--bs-surface);
   --el-text-color-primary: var(--bs-ink);
@@ -3947,5 +4146,12 @@ html.clubhouse-route .clubhouse-settings {
   --el-border-color-light: var(--bs-hairline-soft);
   --el-color-primary: var(--bs-accent);
   --el-color-primary-light-9: var(--bs-accent-soft);
+}
+html.clubhouse-route .profile-edit-dialog .el-dialog__title { color: var(--bs-ink); font-family: var(--bs-font-serif); }
+.profile-edit-dialog .profile-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.profile-edit-dialog .profile-edit-full { grid-column: 1 / -1; }
+.profile-edit-dialog .profile-edit-control { width: 100%; }
+@media (max-width: 600px) {
+  .profile-edit-dialog .profile-edit-grid { grid-template-columns: 1fr; }
 }
 </style>
