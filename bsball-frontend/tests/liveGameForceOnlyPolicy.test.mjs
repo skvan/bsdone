@@ -22,12 +22,13 @@ test('“未进垒”选项全部移除，拖拽后退改为安全回垒', () =>
 });
 
 test('安打/失误/捕逸确认队列只包含强迫回本垒跑者', () => {
-  const body = sliceBetween('function $l(e,t,a,s,chain){', 'function rr(e,t,a){');
+  const body = sliceBetween('function $l(e,t,a,s,chain,chainOuts){', 'function rr(e,t,a){');
   assert.match(body, /resolveBatterForceAdvance\(\{batterBase:t,runners:l\.runners,batter:be\.value\}\)/);
   assert.match(body, /if\(!plan\?\.homeRunners\?\.length\)return!1/);
-  assert.match(body, /startForceQueue\(plan,outcomes=>dp\(context,outcomes\)\)/);
+  assert.match(body, /startForceQueue\(adjPlan,outcomes=>dp\(context,outcomes\)\)/);
   assert.match(body, /Array\.isArray\(chain\)&&chain\.length\?\{\s*chain\s*\}/, '满垒失误的传球链应随 context 传给 dp');
-  assert.match(source, /\$l\("E",1,t,a,meta\?\.chain\)/, '失误上垒应把链传给强迫回本垒队列');
+  assert.match(body, /Array\.isArray\(chainOuts\)&&chainOuts\.length\?\{\s*chainOuts\s*\}/, '失误传球链出局点应随 context 传给 dp');
+  assert.match(source, /\$l\("E",1,t,a,meta\?\.chain,meta\?\.chainOuts\)/, '失误上垒应把链与出局点传给强迫回本垒队列');
   assert.ok(!body.includes('$s(t,l.runners)'), '不再按安打垒数收集全部跑者');
   assert.ok(!body.includes('fu(t,l.runners'), '不再使用 fu 全体推进预览');
 });
@@ -47,7 +48,7 @@ test('安打按击球员进占垒位计算强迫链，非强迫跑者留垒', ()
 
 test('失误/野选/捕手妨碍/漏接三振接入强迫推进计划', () => {
   const e = sliceBetween('else if(e==="E"){', 'else if(e==="FC"){');
-  assert.match(e, /resolveBatterForceAdvance\(\{batterBase:1,runners:l\.runners,batter:r\}\)/);
+  assert.match(e, /resolveBatterForceAdvance\(\{batterBase:1,runners:(?:l\.runners|runnersBefore),batter:r\}\)/);
   assert.match(e, /runCause:"ERROR",reasonCn:"失误推进"/);
   assert.ok(!e.includes('Ql(1,!1'), 'E 不再调用全体推进 Ql');
 
