@@ -77,7 +77,7 @@ test('bt 主链各结果分支均入队（含此前缺失的 7 类）', () => {
 
 test('对话框路径均入队：dp / fp / fcApply', () => {
   assert.match(source, /pushHitSpray\(e\.playType,0,e\.opts\);/, 'fp（野选系对话框）应入队');
-  assert.match(source, /pushHitSpray\(dpException\?"FC":e\.playType,0,e\.opts\);/, 'dp（跑者推进）应入队，双杀特例按 FC 入队');
+  assert.match(source, /pushHitSpray\(e\.playType,0,e\.opts\);\r?\n\s+const runCause=e\.playType==="E"\?"ERROR":"HIT";/, 'dp（跑者推进）应入队，双杀机会失误仍按实际结果 E 入队');
   assert.match(source, /pushHitSpray\("E",0,a\);/, 'fcApply“没有跑者出局（失误）”分支应入队 E');
   assert.match(source, /pushHitSpray\("FC",0,a\);/, 'fcApply 正常野选路径应入队 FC');
 });
