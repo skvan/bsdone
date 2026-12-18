@@ -69,7 +69,8 @@
             <span class="standing-card__label">{{ t('stats.col.loss') }}</span>
           </div>
           <div class="standing-card__cell">
-            <span class="standing-card__num">{{ standingRow.winPct ?? '—' }}</span>
+            <!-- 评审 M1：winPct 为 0-1 double，照门户积分榜 formatPct 口径（.667）；缺失显 — -->
+            <span class="standing-card__num">{{ standingRow.winPct == null ? '—' : formatPct(standingRow.winPct) }}</span>
             <span class="standing-card__label">{{ t('stats.col.winRate') }}</span>
           </div>
           <div class="standing-card__cell standing-card__cell--recent">
@@ -130,7 +131,8 @@
       </section>
     </template>
 
-    <h3 class="pg-official-title">{{ t('portal.myTeam.stats.officialSection') }}</h3>
+    <!-- 评审 M2：数据区标题随视图口径分流（联盟=officialSection / 私人=privateSection）；scopeNote 仍三态 -->
+    <h3 class="pg-official-title">{{ t(viewMode === 'official' ? 'portal.myTeam.stats.officialSection' : 'portal.myTeam.stats.privateSection') }}</h3>
     <div class="stats-filters">
       <el-select
         v-model="selectedEvents"
@@ -541,6 +543,12 @@ const recentRecord = computed(() => {
   return `${r.recentW ?? 0}-${r.recentD ?? 0}-${r.recentL ?? 0}`;
 });
 
+// 评审 M1：胜率格式化照 PortalTournamentStandings.formatPct 口径（0-1 double → '.667'；>=1 → '1.000'）
+function formatPct(value) {
+  const number = Number(value) || 0;
+  return number >= 1 ? '1.000' : number.toFixed(3).replace(/^0/, '');
+}
+
 // ---- 联盟口径（任务 #806）：逐场比赛列表（GET /team/{id}/official-games，含全部状态） ----
 async function loadOfficialGames() {
   ogError.value = null;
@@ -587,7 +595,8 @@ function ogResultTagType(g) {
 }
 
 // ---- 私人纪录（任务 #70）：管理域端点 GET /team/{id}/private-games（MY_TEAM_MANAGE_HEADERS） ----
-const PG_STATUS_KEYS = { scheduled: 'statusScheduled', live: 'statusLive', final: 'statusFinal', cancelled: 'statusCancelled' };
+// 评审 m1：postponed 状态补映射（此前误回退显示「未开始」）
+const PG_STATUS_KEYS = { scheduled: 'statusScheduled', live: 'statusLive', final: 'statusFinal', cancelled: 'statusCancelled', postponed: 'statusPostponed' };
 
 async function loadPrivateGames() {
   pgError.value = null;
@@ -829,6 +838,12 @@ watch(
     ogPage.value = 1;
     sortProp.value = defaultSortProp(tab.value);
     sortOrder.value = 'desc';
+    // 评审 m2：换队重置战绩卡与逐场列表（对齐 viewMode watch，防残留上一队数据）
+    standingRow.value = null;
+    standingError.value = null;
+    ogGames.value = [];
+    ogTotal.value = 0;
+    ogError.value = null;
     loadRegistrations();
     loadPrivateGames();
     if (props.viewMode === 'official') {

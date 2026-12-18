@@ -202,7 +202,7 @@ test('i18n：五语 portal.myTeam.* 键齐全同构，en 无汉字，既有 nav 
     'tabs.roster', 'tabs.stats', 'detail.title', 'detail.openPortal',
     'roster.searchPlaceholder', 'roster.invite', 'roster.import', 'roster.removeConfirm',
     'edit.title', 'edit.currentRequired', 'stats.batting', 'stats.pitching',
-    'stats.hint', 'stats.fieldSettings', 'stats.scopeNotePrivate',
+    'stats.hint', 'stats.fieldSettings', 'stats.scopeNotePrivate', 'stats.privateSection',
     'standing.title', 'standing.empty',
     'officialGames.title', 'officialGames.empty', 'officialGames.isHome', 'officialGames.isAway',
     'import.title', 'import.done'
@@ -300,4 +300,31 @@ test('#806 scopeNote 三态文案（all/official/private）＋API 封装', () =>
       && api.includes('fetchManageListResult(`/api/team/${teamId}/official-games`, params)'),
     '缺少 official-games 封装'
   );
+});
+
+test('#806 评审修复：胜率 formatPct 口径＋标题分流＋postponed 状态＋换队重置', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  // M1：winPct 走 formatPct（0-1 double → '.667'，照门户积分榜），缺失显 —
+  assert.ok(
+    src.includes("standingRow.winPct == null ? '—' : formatPct(standingRow.winPct)"),
+    '胜率未走 formatPct 格式化'
+  );
+  assert.ok(
+    src.includes("return number >= 1 ? '1.000' : number.toFixed(3).replace(/^0/, '');"),
+    'formatPct 口径与门户积分榜不一致'
+  );
+  // M2：数据区标题随视图口径分流（联盟/私人），不再无条件显示「正式数据」
+  assert.ok(
+    src.includes("t(viewMode === 'official' ? 'portal.myTeam.stats.officialSection' : 'portal.myTeam.stats.privateSection')"),
+    '数据区标题未按视图口径分流'
+  );
+  // m1：postponed 状态映射（此前误回退「未开始」）
+  assert.ok(src.includes("postponed: 'statusPostponed'"), 'PG_STATUS_KEYS 缺 postponed');
+  // m2：换队重置战绩卡与逐场列表（对齐 viewMode watch）
+  const teamWatchIdx = src.indexOf('() => props.team.id');
+  assert.ok(teamWatchIdx >= 0, '缺少 team.id watch');
+  const teamWatchBody = src.slice(teamWatchIdx, src.indexOf('immediate: true', teamWatchIdx));
+  for (const token of ['standingRow.value = null', 'standingError.value = null', 'ogGames.value = []', 'ogTotal.value = 0', 'ogError.value = null']) {
+    assert.ok(teamWatchBody.includes(token), `换队 watch 未重置 ${token}`);
+  }
 });

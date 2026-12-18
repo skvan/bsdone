@@ -683,7 +683,8 @@
         "scopeNoteAll": "Stats include non-ranking games and private events",
         "scopeNoteOfficial": "Stats include official events only",
         "scopeNotePrivate": "Stats include private games (quick records) only",
-        "officialSection": "Official Data"
+        "officialSection": "Official Data",
+        "privateSection": "Private Game Data"
       },
       "standing": {
         "title": "Team Record",
@@ -707,6 +708,7 @@
         "statusLive": "Live",
         "statusFinal": "Final",
         "statusCancelled": "Cancelled",
+        "statusPostponed": "Postponed",
         "continueRecord": "Continue Recording",
         "viewRecordSheet": "View Record Sheet",
         "dialogTitle": "New Private Game",

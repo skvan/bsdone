@@ -657,7 +657,8 @@
         "scopeNoteAll": "集計にはランキング対象外の試合とプライベート大会を含みます",
         "scopeNoteOfficial": "集計には公式大会のみを含みます",
         "scopeNotePrivate": "集計にはプライベート試合（クイック記録）のみを含みます",
-        "officialSection": "公式データ"
+        "officialSection": "公式データ",
+        "privateSection": "プライベート試合データ"
       },
       "standing": {
         "title": "チーム戦績",
@@ -681,6 +682,7 @@
         "statusLive": "試合中",
         "statusFinal": "終了",
         "statusCancelled": "中止",
+        "statusPostponed": "延期",
         "continueRecord": "記録を続ける",
         "viewRecordSheet": "記録表を見る",
         "dialogTitle": "プライベート試合を作成",

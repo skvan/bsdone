@@ -683,7 +683,8 @@
         "scopeNoteAll": "统计含未纳入排行的比赛与私人赛事",
         "scopeNoteOfficial": "统计仅含正式赛事",
         "scopeNotePrivate": "统计仅含私人比赛（快速纪录）",
-        "officialSection": "正式数据"
+        "officialSection": "正式数据",
+        "privateSection": "私人比赛数据"
       },
       "standing": {
         "title": "本队战绩",
@@ -707,6 +708,7 @@
         "statusLive": "进行中",
         "statusFinal": "已结束",
         "statusCancelled": "已取消",
+        "statusPostponed": "已延期",
         "continueRecord": "继续记录",
         "viewRecordSheet": "查看记录表",
         "dialogTitle": "新建私人比赛",
