@@ -69,7 +69,9 @@ function blankBatterRow() {
     pa: 0, ab: 0, r: 0, h: 0, rbi: 0, bb: 0, ibb: 0, hbp: 0, so: 0, so_swing: 0, so_looking: 0,
     sf: 0, sh: 0, doubles: 0, triples: 0, hr: 0, gdp: 0, io: 0,
     // T2：盗垒统计（sb/cs 记跑者本人；catcherSb/catcherCs 记守方捕手行，预置 0 防 NaN）
-    sb: 0, cs: 0, catcherSb: 0, catcherCs: 0
+    sb: 0, cs: 0, catcherSb: 0, catcherCs: 0,
+    // T4：守备失误（E 归责记守方失误球员行，预置 0 防 NaN）
+    e: 0
   };
 }
 
@@ -92,9 +94,12 @@ function statsFromPlayerStatsById(byId, teamIds) {
     if (!Number.isFinite(playerId) || playerId <= 0) continue;
     const batting = row?.stats?.batting ?? {};
     const pitching = row?.stats?.pitching ?? {};
+    // T4：LiveGame kf() 守备形状 fielding:{po,a,e,...}；e>0 也建打击行（引擎守备记帐一律在打击行承载）
+    const fielding = row?.stats?.fielding ?? {};
     const teamId = Number(row?.teamId) || teamIds?.away || teamIds?.home || null;
     const hasBatting = ['ab', 'r', 'h', 'rbi', 'bb', 'hbp', 'so', 'sf', 'sh', 'sb', 'cs', 'catcherSb', 'catcherCs']
-      .some((k) => Number(batting[k]) > 0);
+      .some((k) => Number(batting[k]) > 0)
+      || Number(fielding.e) > 0;
     const hasPitching = ['ip', 'np', 'pitchH', 'pitchSo', 'pitchBf', 'pitchBb', 'er'].some((k) => Number(pitching[k]) > 0);
     if (hasBatting) {
       stats[`${teamId}_${playerId}_0`] = {
@@ -105,7 +110,8 @@ function statsFromPlayerStatsById(byId, teamIds) {
         sf: Number(batting.sf) || 0, sh: Number(batting.sh) || 0, doubles: Number(batting.doubles) || 0,
         triples: Number(batting.triples) || 0, hr: Number(batting.hr) || 0, gdp: Number(batting.gdp) || 0,
         io: Number(batting.io) || 0, sb: Number(batting.sb) || 0, cs: Number(batting.cs) || 0,
-        catcherSb: Number(batting.catcherSb) || 0, catcherCs: Number(batting.catcherCs) || 0
+        catcherSb: Number(batting.catcherSb) || 0, catcherCs: Number(batting.catcherCs) || 0,
+        e: Number(fielding.e) || 0
       };
     }
     if (hasPitching) {
@@ -195,6 +201,9 @@ export function createQuickRecordState(config = {}) {
     pendingStealRuns: [],
     activeAbContext: null,
     pending: null,
+    // T4：球队级失误兜底计数（E 落定 direction 找不到对应守位行时，当前防守侧 +1；
+    // 与球员行 e 球员级归责两路不重叠，聚合时可安全相加）
+    errorsBySide: { away: 0, home: 0 },
     stats: {},
     undoHistory: [],
     redoHistory: [],
@@ -398,6 +407,27 @@ export function createQuickRecordEngine(config = {}) {
       // Math.floor(o/3)+(o%3)*0.1 派生 —— 引擎内产出真小数会被 LiveGame/服务器按三分制误读
       // （1 出局→0.333→被解读成 2 出局）。
       pRow.outsRecorded += outsAdded;
+    }
+
+    // ── 守备失误归责（T4）──
+    // 比照 catcherSb/catcherCs 记功先例：守方 lineup 行由引擎记帐。九方位 direction 与
+    // 守位代码（DIRECTIONS）一一对应，归责以落定当下 lineup 为准（换人后守位变动按当前行取人）；
+    // direction 缺失或找不到对应守位行（E 流程理论上有方向，防御性兜底）退守球队级计数 errorsBySide。
+    if (code === 'E') {
+      const fielder = direction
+        ? state.lineup[defenseSide()].find((r) => r.position === direction) ?? null
+        : null;
+      const fielderId = Number(fielder?.playerId);
+      const errRow = Number.isFinite(fielderId) && fielderId > 0 ? batterRowFor(fielderId) : null;
+      if (errRow) {
+        // 兼容旧版快照行无 e 键（restore 后续录时 batterRowFor 不重建已有行）
+        errRow.e = (Number(errRow.e) || 0) + 1;
+      } else {
+        // 兼容旧版快照 state 无 errorsBySide（restore 后 undo 回滚旧结构）
+        const ds = defenseSide();
+        if (!state.errorsBySide || typeof state.errorsBySide !== 'object') state.errorsBySide = { away: 0, home: 0 };
+        state.errorsBySide[ds] = (Number(state.errorsBySide[ds]) || 0) + 1;
+      }
     }
 
     // ── 局面 ──
@@ -1342,6 +1372,11 @@ export function createQuickRecordEngine(config = {}) {
       scores,
       halfRunCount,
       innings,
+      // T4：球队级失误兜底计数还原（快照私有键 quickRecordErrorsBySide；球员行 e 走 quickRecordStats 无损通道）
+      errorsBySide: {
+        away: Math.max(0, Number(snapshot.quickRecordErrorsBySide?.away) || 0),
+        home: Math.max(0, Number(snapshot.quickRecordErrorsBySide?.home) || 0)
+      },
       outs: Math.min(3, Math.max(0, Number(gameState.outs) || 0)),
       balls: Math.max(0, Number(gameState.balls) || 0),
       strikes: Math.max(0, Number(gameState.strikes) || 0),
@@ -1391,6 +1426,17 @@ export function createQuickRecordEngine(config = {}) {
     return ok();
   }
 
+  // T4：各队失误总数＝Σ 该队 stats 行 e（守备记帐一律在打击行承载，含投手打击行）
+  // ＋errorsBySide 兜底——与 persistence.buildSaveLiveDto 的 errorsOf 同口径（记分卡 E chip 显示用）
+  function teamErrorsOf(side) {
+    const teamId = Number(state.teamIds?.[side]);
+    let total = Math.max(0, Number(state.errorsBySide?.[side]) || 0);
+    for (const [key, row] of Object.entries(state.stats ?? {})) {
+      if (Number(key.split('_')[0]) === teamId) total += Math.max(0, Number(row?.e) || 0);
+    }
+    return total;
+  }
+
   // ── 视图快照（UI 消费；全部为可序列化普通对象）──
   function getView() {
     const offense = offenseSide();
@@ -1429,6 +1475,8 @@ export function createQuickRecordEngine(config = {}) {
       activeAb: !!state.activeAbContext,
       scores: { ...state.scores },
       teamNames: { ...state.teamNames },
+      // T4：各队失误总数（记分卡显示「当前防守侧本场累计 E」用）
+      teamErrors: { away: teamErrorsOf('away'), home: teamErrorsOf('home') },
       halfRunCount: state.halfRunCount,
       batter: batterRow
         ? {
