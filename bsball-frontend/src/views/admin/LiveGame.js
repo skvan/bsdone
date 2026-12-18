@@ -5873,7 +5873,9 @@ var sg={
           ),Dn([out.pos]);
           (out.runner?.id??out.runner?.name)!=null&&yl(out.runner.id??out.runner.name??"?",Number(out.runnerKey),out.base)
         }
-        is("E")
+        is("E",{
+          runnerForceOut:!0
+        })
       }
       const g=w=>au(w,{
         bipCode:e.opts?.bipCode,sprayZone:e.opts?.sprayZone,sprayFieldPos:e.opts?.sprayFieldPos,sprayX:e.opts?.sprayX,sprayY:e.opts?.sprayY,sprayDepth:e.opts?.sprayDepth
@@ -9654,6 +9656,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
       if(s==null)return;
       const r=l.flow;
       if(r?.type==="E"&&r.phase==="chain"){
+        hh.value=null,Mn(hh);
         recordErrorChainOut(r,e,s);
         return
       }
@@ -9730,8 +9733,13 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
     function recordErrorChainOut(flow,pos,base){
       if(l.flow!==flow||flow.type!=="E"||flow.phase!=="chain")return;
       const b=Number(base),fielder=String(pos??"").trim().toUpperCase();
-      if(![2,3,4].includes(b)){
+      const outKey=errorChainOutRunnerKey(b);
+      if(!outKey){
         J("失误上垒：打者不在一垒出局，拖拽到二/三/本垒才记跑者封杀出局","warning");
+        return
+      }
+      if(!l.runners[outKey]){
+        J("该垒没有对应的被迫进垒跑者，无法记录封杀出局点","warning");
         return
       }
       const routing=Array.isArray(flow.steps)?flow.steps:[],chain=Array.isArray(flow.chain)?[...flow.chain]:[],landing=chainLandingFielder(flow);
@@ -12194,6 +12202,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
             ),Dn([out.pos]);
             (out.runner?.id??out.runner?.name)!=null&&yl(out.runner.id??out.runner.name??"?",Number(out.runnerKey),out.base)
           }
+          is("E",{
+            runnerForceOut:!0
+          })
         }
         sacType?sacType==="SF"?(r.stats.batting.sf=(r.stats.batting.sf??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSf=(p.stats.pitching.pitchSf??0)+1)):(r.stats.batting.sh=(r.stats.batting.sh??0)+1,p?.stats?.pitching&&(p.stats.pitching.pitchSh=(p.stats.pitching.pitchSh??0)+1)):r.stats.batting.ab=(r.stats.batting.ab??0)+1;
         for(const b of t)creditFieldingError(Vt(b));
