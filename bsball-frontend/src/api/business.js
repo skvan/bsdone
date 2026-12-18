@@ -105,7 +105,8 @@ export async function myManagedTeams() {
   }
 }
 
-/** 球队球员数据页（LEFT JOIN 名册：total 恒为当前名册数，含无纪录者；率值为字符串）。 */
+/** 球队球员数据页（LEFT JOIN 名册：total 恒为当前名册数，含无纪录者；率值为字符串）。
+ * 任务 #806：statsScope 口径显式切换（'private'=仅私人赛事 / 'official'=仅正式赛事）随 params 透传。 */
 export function teamPlayerStats(teamId, params = {}) {
   const query = { ...params };
   if (Array.isArray(query.eventIds)) query.eventIds = query.eventIds.length ? query.eventIds.join(',') : undefined;
@@ -416,7 +417,11 @@ export const gameApi = {
   // MY TEAM 私人纪录分区（manage 域）：{eventId, privateEventName, games[], opponentOptions[]}
   // 未建过私人赛事时 eventId=null、games=[]（后端 lazy 创建只在 POST /game/private 触发）
   myTeamPrivateGames: (teamId) =>
-    request(`/api/team/${teamId}/private-games`, { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS }).then((r) => r?.data ?? null)
+    request(`/api/team/${teamId}/private-games`, { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS }).then((r) => r?.data ?? null),
+  // 任务 #806：MY TEAM 联盟口径逐场比赛列表（manage 域）：PageResult {list,total}，
+  // 行含 id/eventId/eventName/gameTime/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName（含全部状态）
+  myTeamOfficialGames: (teamId, params = {}) =>
+    fetchManageListResult(`/api/team/${teamId}/official-games`, params)
 };
 
 export const gameStatsApi = {
