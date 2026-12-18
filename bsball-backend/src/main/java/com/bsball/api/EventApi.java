@@ -49,8 +49,8 @@ public class EventApi {
     private final GameService gameService;
 
     @GetMapping(value={"/list"})
-    public Result<PageResult<Event>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder) {
-        PageResult data = this.eventService.list(page, pageSize, sortProp, sortOrder);
+    public Result<PageResult<Event>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String eventScope) {
+        PageResult data = this.eventService.list(page, pageSize, sortProp, sortOrder, eventScope);
         return Result.ok(data);
     }
 
