@@ -30,6 +30,15 @@
         <div class="qsb__inning">
           <span class="qsb__inning-label">{{ isTop ? t('admin.quickRecord.statusInningTopHalf', { n: inning }) : t('admin.quickRecord.statusInningBottomHalf', { n: inning }) }}</span>
         </div>
+        <!-- T4：守备失误 chip（当前防守侧本场累计 E；E 为通用棒球记号，无障碍文案走五语 i18n） -->
+        <div
+          v-if="defErrors > 0"
+          class="qsb__inning"
+          role="img"
+          :aria-label="t('admin.quickRecord.statusErrorsN', { n: defErrors })"
+        >
+          <span class="qsb__inning-label">E {{ defErrors }}</span>
+        </div>
         <div class="qsb__team qsb__team--home" :class="{ 'qsb__team--bat': !isTop }">
           <span class="qsb__team-runs">{{ scores.home }}</span>
           <span class="qsb__team-name">{{ teamNames.home }}</span>
@@ -70,7 +79,9 @@ const props = defineProps({
   balls: { type: Number, default: 0 },
   strikes: { type: Number, default: 0 },
   outs: { type: Number, default: 0 },
-  bases: { type: Object, default: () => ({ 1: null, 2: null, 3: null }) }
+  bases: { type: Object, default: () => ({ 1: null, 2: null, 3: null }) },
+  // T4：各队失误总数（engine getView.teamErrors）；E chip 显示当前防守侧本场累计
+  teamErrors: { type: Object, default: () => ({ away: 0, home: 0 }) }
 });
 
 const { t } = useI18n();
@@ -103,6 +114,11 @@ const countGroups = computed(() => [
 
 const onBase = computed(() =>
   [1, 2, 3].filter((b) => !!props.bases[b]).length
+);
+
+// T4：当前防守侧本场累计 E（上半局主队守 / 下半局客队守）；有失误才出现（最小 chip，不挤比分行）
+const defErrors = computed(() =>
+  Math.max(0, Number(props.teamErrors?.[props.isTop ? 'home' : 'away']) || 0)
 );
 
 const diamondAria = computed(() =>

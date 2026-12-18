@@ -1,0 +1,311 @@
+// 契约测试：快速记录守备失误归责与失误计数（T4/#76）
+//
+// 缺口回顾：打擊端 E（失误上垒）已完整可用，唯一缺口是失误计数恒写 0——
+// battingRow/pitcherRow 硬编码 e:0、buildSaveLiveDto 的 homeE/awayE 恒 0。
+// 本任务实现失误记帐：球员级（direction 九方位 → 守方 lineup 该守位行 e+1，
+// 比照 catcherSb/catcherCs 记功先例）＋球队级（direction 缺失时 errorsBySide 兜底）
+// ＋进行中记分卡 E chip（当前防守侧本场累计）。
+//
+// 覆盖路径：
+//   1) E 归责：direction=SS 记守方游击手打击行 e+1（守备记帐一律在打击行 _0 承载）
+//   2) 投手失误记投手打击行 _0（投手行 _1 e 恒 0，persistence 端硬编码）
+//   3) undo/redo：快照式回滚还原 e 记帐（记帐在 snapshot 之后）
+//   4) 换人后归责按落定当下 lineup 当前行（替补继承守位接住记帐）
+//   5) direction 找不到对应守位行 → 球队级 errorsBySide 兜底（两路不重叠）
+//   6) persistence：battingRow.e 从引擎读值、po/a/tc 保持恒 0、homeE/awayE＝Σ rows.e＋errorsBySide
+//   7) 快照 restore：quickRecordStats 行 e 无损还原＋quickRecordErrorsBySide 重建
+//   8) restore 走 playerStatsById 换算回退（LiveGame kf() 形状 fielding.e）
+//   9) 记分卡显示契约：QrStatusBar E chip＋teamErrors prop＋五语 statusErrorsN
+//
+// 运行：cd bsball-frontend && node --test tests/quickRecordErrorCharge.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { register } from 'node:module';
+import { createQuickRecordEngine } from '../src/utils/quickRecord/engine.js';
+// persistence.js 依赖链 stub（api/business、api/request）＋无扩展名补全；随后的动态 import 走钩子
+register('./quickRecordResolveHooks.mjs', import.meta.url);
+const { buildSaveLiveDto, buildSnapshotPayload } = await import('../src/utils/quickRecord/persistence.js');
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SRC = path.resolve(HERE, '../src');
+function read(rel) {
+  return fs.readFileSync(path.join(SRC, rel), 'utf8').replace(/\r\n/g, '\n');
+}
+
+// 九守位 lineup（away 100+、home 200+）：position 与 texts.js DIRECTIONS 一一对应
+//（槽位 1-9 依次 C/1B/2B/3B/SS/LF/CF/RF/P；SS 在 slot 5、P 在 slot 9）
+const POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'P'];
+const lineup = (base) => Array.from({ length: 9 }, (_, i) => ({
+  playerId: base + i, name: `P${base + i}`, number: i + 1, position: POSITIONS[i], battingOrder: i + 1
+}));
+const makeEngine = () => createQuickRecordEngine({
+  lineups: { away: lineup(100), home: lineup(200) },
+  teamIds: { away: 1, home: 2 },
+  // 防御投手（ lineup slot 9 / position 'P'）：E 打席同时建投手行 _1（pitchBf）
+  fieldingPitcherIds: { away: 108, home: 208 }
+});
+
+// 走完整 E 打席：startHit → setDirection(dir) → setResult('E') → confirmPlay
+//（上半局客队进攻 → 守方主队；E 在「其他」组无局面闸）
+function playError(engine, dir = 'SS') {
+  const r = engine.startHit();
+  assert.equal(r.ok, true, 'startHit 失败');
+  assert.equal(engine.setDirection(dir).ok, true, 'setDirection 失败');
+  assert.equal(engine.setResult('E').ok, true, 'setResult(E) 失败');
+  return engine.confirmPlay();
+}
+
+test('E 归责：direction=SS 记守方游击手打击行 e+1（比照 catcherSb 记功先例，_0 承载）', () => {
+  const engine = makeEngine();
+  const res = playError(engine, 'SS');
+  assert.equal(res.ok, true);
+  const st = engine.getState();
+  // 上半局客队进攻 → 守方主队；home lineup position==='SS' 是 playerId 204（slot 5）
+  const ssRow = st.stats['2_204_0'];
+  assert.ok(ssRow, '守方游击手打击行应存在（懒建同款）');
+  assert.equal(ssRow.e, 1);
+  // 打者口径不受影响：E 计 AB 不计 H、RBI 0
+  const batterRow = st.stats['1_100_0'];
+  assert.equal(batterRow.ab, 1);
+  assert.equal(batterRow.h, 0);
+  assert.equal(batterRow.rbi, 0);
+  // 兜底计数未触发（direction 有值走球员级，两路不重叠）
+  assert.deepEqual(st.errorsBySide, { away: 0, home: 0 });
+});
+
+test('投手失误：direction=P 记投手打击行 _0（投手行 _1 不承载守备记帐）', () => {
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'P').ok, true);
+  const st = engine.getState();
+  // home lineup position==='P' 是 playerId 208（slot 9）
+  assert.equal(st.stats['2_208_0']?.e, 1, '投手打击行 _0 应记 e');
+  // 打席同时建投手行 _1（pitchBf），但引擎投球行不承载 e
+  assert.ok(st.stats['2_208_1'], '投手行 _1 应存在');
+});
+
+test('undo/redo：快照式回滚还原 e 记帐（记帐在 snapshot 之后，与 catcherSb 同机制）', () => {
+  const engine = makeEngine();
+  playError(engine, 'SS');
+  assert.equal(engine.getState().stats['2_204_0'].e, 1);
+  assert.equal(engine.undo().ok, true);
+  // undo 回到 E 落定前：该打席的守备记帐整层回滚（首次动作时行随 stats 整体消失）
+  assert.equal(engine.getState().stats['2_204_0']?.e ?? 0, 0);
+  assert.equal(engine.redo().ok, true);
+  assert.equal(engine.getState().stats['2_204_0']?.e, 1);
+});
+
+test('换人后归责按落定当下 lineup：替补 SS 接住记帐（守位继承 occupant.position）', () => {
+  const engine = makeEngine();
+  // 板凳池灌入替补 300，替换主队 slot 5（SS，204）
+  const sync = engine.syncBenchPool('home', [{ playerId: 300, name: 'P300', number: 99 }]);
+  assert.equal(sync.ok, true);
+  const sub = engine.substitute({ team: 'home', slot: 5, outPlayerId: 204, inPlayerId: 300 });
+  assert.equal(sub.ok, true, `换人失败：${sub.reason ?? ''}`);
+  // 替换后 lineup slot 5 是 300 且继承 SS 守位
+  assert.equal(engine.getState().lineup.home[4].playerId, 300);
+  assert.equal(engine.getState().lineup.home[4].position, 'SS');
+  // E 落定归责替补 300（204 已回板凳不接帐）
+  assert.equal(playError(engine, 'SS').ok, true);
+  const st = engine.getState();
+  assert.equal(st.stats['2_300_0']?.e, 1, '替补行应记 e');
+  assert.equal(st.stats['2_204_0']?.e ?? 0, 0, '被换下者不应记本打席失误');
+});
+
+test('direction 找不到对应守位行 → 球队级 errorsBySide 兜底（两路不重叠）', () => {
+  const engine = makeEngine();
+  // 先打一次有归责的 E：204 行 e=1
+  assert.equal(playError(engine, 'SS').ok, true);
+  // 主队 lineup 守位全改非守位代码（模拟换人异常后找不到行）
+  for (const row of engine.getState().lineup.home) row.position = 'XX';
+  assert.equal(playError(engine, 'SS').ok, true);
+  const st = engine.getState();
+  assert.equal(st.errorsBySide.home, 1, '兜底计数应记当前防守侧');
+  assert.equal(st.errorsBySide.away, 0);
+  // 全场 e>0 的行只有第一次归责的 204（第二次未建行）
+  const eRows = Object.values(st.stats).filter((r) => Number(r?.e) > 0);
+  assert.deepEqual(eRows.map((r) => r.e), [1]);
+});
+
+test('persistence：battingRow.e 从引擎读值、po/a/tc 保持恒 0、homeE/awayE＝Σ rows.e＋errorsBySide', () => {
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'SS').ok, true); // 主队 204 行 e=1
+  const dto = buildSaveLiveDto(engine);
+  const row = dto.stats.find((r) => r.playerId === 204);
+  assert.ok(row, 'stats 行应存在');
+  assert.equal(row.e, 1, 'battingRow.e 应从引擎守备记帐读值');
+  assert.equal(row.po, 0, 'po 保持恒 0（用户拍板「不用过于仔细」）');
+  assert.equal(row.a, 0, 'a 保持恒 0');
+  assert.equal(row.tc, undefined, 'tc 保持 undefined（Eo 口径 (po+a+e)||void 0）');
+  assert.equal(dto.game.homeE, 1, 'homeE＝Σ 该队 rows.e');
+  assert.equal(dto.game.awayE, 0);
+  // 后端无 null guard（applyPartToStat 直接 set）：快录行必须始终携带全量值
+  assert.ok('e' in row, 'stats 行必须始终携带 e 键');
+});
+
+test('persistence：fallback 球队级计入 homeE（Σ rows.e＋errorsBySide 两路相加不重叠）', () => {
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'SS').ok, true); // 球员级：204 行 e=1
+  for (const row of engine.getState().lineup.home) row.position = 'XX';
+  assert.equal(playError(engine, 'SS').ok, true); // 兜底：errorsBySide.home=1
+  const dto = buildSaveLiveDto(engine);
+  assert.equal(dto.game.homeE, 2, '1 球员级＋1 球队级兜底，不双计');
+  assert.equal(dto.game.awayE, 0);
+});
+
+test('快照 restore：quickRecordStats 行 e 无损还原＋quickRecordErrorsBySide 重建', () => {
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'SS').ok, true);
+  for (const row of engine.getState().lineup.home) row.position = 'XX';
+  assert.equal(playError(engine, 'SS').ok, true); // 兜底路径也进快照
+  const snap = buildSnapshotPayload(engine, { gameId: 900 });
+  assert.equal(snap.quickRecordStats['2_204_0']?.e, 1);
+  assert.deepEqual(snap.quickRecordErrorsBySide, { away: 0, home: 1 });
+  const engine2 = makeEngine();
+  const res = engine2.restoreFromSnapshot(snap);
+  assert.equal(res.ok, true);
+  const st2 = engine2.getState();
+  assert.equal(st2.stats['2_204_0']?.e, 1, '球员行 e 应无损还原');
+  assert.deepEqual(st2.errorsBySide, { away: 0, home: 1 }, '球队级兜底应还原');
+  assert.deepEqual(engine2.getView().teamErrors, { away: 0, home: 2 }, '记分卡口径＝Σ 行 e＋兜底');
+});
+
+test('快照 restore：playerStatsById 换算回退（LiveGame kf() fielding.e）也建行记 e', () => {
+  const engine = makeEngine();
+  const snap = {
+    gameMode: 'BASEBALL',
+    awayLineup: lineup(100),
+    homeLineup: lineup(200),
+    setupForm: { awayTeamId: 1, homeTeamId: 2 },
+    gameState: { inning: 1, isTop: true, outs: 0, balls: 0, strikes: 0, batterIndex: { away: 0, home: 0 } },
+    teamsData: { away: { score: 0, innings: [] }, home: { score: 0, innings: [] } },
+    playEvents: [],
+    eventLog: [],
+    // 无 quickRecordStats → 走 playerStatsById 换算回退；kf() 形状 fielding:{po,a,e,...}
+    playerStatsById: {
+      204: { id: 204, name: 'P204', position: 'SS', teamId: 2, stats: { batting: {}, pitching: {}, fielding: { e: 2 } } }
+    }
+  };
+  const res = engine.restoreFromSnapshot(snap);
+  assert.equal(res.ok, true);
+  assert.equal(engine.getState().stats['2_204_0']?.e, 2, 'fielding.e 应换算进打击行');
+  assert.deepEqual(engine.getView().teamErrors, { away: 0, home: 2 });
+});
+
+test('getView.teamErrors：Σ 该队行 e＋errorsBySide（与 persistence errorsOf 同口径）', () => {
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'SS').ok, true); // home 204 e=1
+  // 客队也失误一次（下半局才可触发——直接改半局模拟客队防守）
+  engine.getState().isTop = false;
+  assert.equal(playError(engine, 'LF').ok, true); // away 205 行 e=1
+  const view = engine.getView();
+  assert.deepEqual(view.teamErrors, { away: 1, home: 1 });
+});
+
+test('M1：快照 playerStatsById 出站带 fielding 段（e>0），E 可达完整版合并计算面', () => {
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'SS').ok, true); // 204 行 e=1
+  const snap = buildSnapshotPayload(engine, { gameId: 900 });
+  const incoming = snap.playerStatsById[204];
+  assert.ok(incoming, 'playerStatsById 行应存在');
+  assert.equal(incoming.stats.fielding?.e, 1, 'e>0 行应补 emit fielding:{e}（快照互操作出站通道）');
+  // 模拟完整版合并规则（LiveGame L8149-8163）：只合并行内带 fielding 键的段——
+  // 完整版自身行无 fielding 键（kf() 默认全 0 形状），快录 fielding:{e} 合入后 E 不被抹 0
+  const kfDefaultFielding = { po: 0, a: 0, e: 0, ip: 0, dp: 0, pb: 0, catcherSb: 0, catcherCs: 0 };
+  const liveRowStats = { batting: { h: 1 }, pitching: {} }; // 完整版自己的行（无 fielding 键）
+  const merged = { ...liveRowStats };
+  if (incoming.stats.fielding) merged.fielding = { ...kfDefaultFielding, ...incoming.stats.fielding };
+  assert.equal(merged.fielding?.e, 1, 'E 应可达完整版 fielding.e 计算面（Σ 后 homeE/awayE 不被抹 0）');
+});
+
+test('M1：e=0 的行不携带 fielding 键（防反向覆盖完整版自己的守备数据）', () => {
+  const engine = makeEngine();
+  // 打一支安打（e=0）；E 打席同时建投手行 _1（投手行 e 恒 0）
+  engine.startHit();
+  engine.setDirection('1B');
+  engine.setResult('H1');
+  engine.confirmPlay();
+  const snap = buildSnapshotPayload(engine, { gameId: 900 });
+  const batter = snap.playerStatsById[100];
+  assert.ok(batter, '打者行应存在');
+  assert.equal(batter.stats.batting.h, 1);
+  assert.equal(batter.stats.batting.e ?? 0, 0);
+  assert.ok(!('fielding' in batter.stats), 'e=0 不得带 fielding 键（恒带 {e:0} 会反向覆盖完整版 fielding）');
+  const pitcher = snap.playerStatsById[208];
+  assert.ok(pitcher, '投手行应存在（E/H1 打席 pitchBf）');
+  assert.ok(!('fielding' in pitcher.stats), '投手行也不带 fielding 键');
+});
+
+test('m1：statsFromPlayerStatsById 换算回退 batting.e/fielding.e 取大（快照裁剪后不归零）', () => {
+  const base = {
+    gameMode: 'BASEBALL',
+    awayLineup: lineup(100),
+    homeLineup: lineup(200),
+    setupForm: { awayTeamId: 1, homeTeamId: 2 },
+    gameState: { inning: 1, isTop: true, outs: 0, balls: 0, strikes: 0, batterIndex: { away: 0, home: 0 } },
+    teamsData: { away: { score: 0, innings: [] }, home: { score: 0, innings: [] } },
+    playEvents: [],
+    eventLog: []
+  };
+  // 场景 A：自家快照被完整版裁剪掉 fielding 段，e 只剩 batting.e（原实现静默归零）
+  const engine = makeEngine();
+  const resA = engine.restoreFromSnapshot({
+    ...base,
+    playerStatsById: {
+      204: { id: 204, name: 'P204', position: 'SS', teamId: 2, stats: { batting: { e: 3 }, pitching: {} } }
+    }
+  });
+  assert.equal(resA.ok, true);
+  assert.equal(engine.getState().stats['2_204_0']?.e, 3, 'batting.e 应被读出');
+  // 场景 B：两处同存（理论上不应发生），取大兜底
+  const engine2 = makeEngine();
+  const resB = engine2.restoreFromSnapshot({
+    ...base,
+    playerStatsById: {
+      204: { id: 204, name: 'P204', position: 'SS', teamId: 2, stats: { batting: { e: 1 }, pitching: {}, fielding: { e: 2 } } }
+    }
+  });
+  assert.equal(resB.ok, true);
+  assert.equal(engine2.getState().stats['2_204_0']?.e, 2, '取大兜底');
+});
+
+test('persistence 源码门禁：battingRow.e 读值＋quickOo 含 e＋errorsOf 聚合＋快照私有键', () => {
+  const src = read('utils/quickRecord/persistence.js');
+  assert.ok(src.includes('e: num(b?.e)'), 'battingRow.e 应从引擎读值（不再硬编码 0）');
+  assert.ok(src.includes("+ bs('e')"), 'quickOo 应含 e（只有 e 的行——如未打击先失误——不得丢行）');
+  assert.ok(src.includes("homeE: errorsOf('home')") && src.includes("awayE: errorsOf('away')"), 'homeE/awayE 应走 errorsOf 聚合');
+  assert.ok(src.includes('num(state.errorsBySide?.[side])'), 'errorsOf 应含 errorsBySide 兜底');
+  assert.ok(src.includes('quickRecordErrorsBySide'), '快照应携带 quickRecordErrorsBySide 私有键');
+  assert.ok(src.includes('e: 0, // T4：投手行 e 恒 0'), 'pitcherRow.e 应保持恒 0');
+  // 引擎源码门禁：E 归责与兜底
+  const eng = read('utils/quickRecord/engine.js');
+  assert.ok(eng.includes("if (code === 'E')"), 'finishPlateAppearance 应有 E 归责分支');
+  assert.ok(eng.includes('errorsBySide: { away: 0, home: 0 }'), 'state 应预置 errorsBySide');
+  assert.ok(eng.includes('quickRecordErrorsBySide'), 'restore 应消费快照私有键');
+});
+
+test('记分卡显示契约：QrStatusBar E chip＋teamErrors prop＋调用方接线＋五语 statusErrorsN', () => {
+  const bar = read('components/admin/quick/QrStatusBar.vue');
+  assert.ok(bar.includes('teamErrors: { type: Object'), 'QrStatusBar 缺 teamErrors prop');
+  assert.ok(bar.includes('defErrors'), 'QrStatusBar 缺防守侧 E computed');
+  assert.ok(/v-if="defErrors > 0"/.test(bar), 'E chip 应条件渲染（有失误才出现，最小 chip）');
+  assert.ok(bar.includes("t('admin.quickRecord.statusErrorsN'"), 'E chip 缺五语无障碍文案');
+  const page = read('views/admin/LiveGameQuickRecord.vue');
+  assert.ok(page.includes(':team-errors="view.teamErrors"'), '调用方未传 teamErrors');
+  const eng = read('utils/quickRecord/engine.js');
+  assert.ok(eng.includes("teamErrors: { away: teamErrorsOf('away'), home: teamErrorsOf('home') }"), 'getView 缺 teamErrors 暴露');
+  const expectations = {
+    'zh-CN.json': '失误 {n} 个',
+    'zh-TW.json': '失誤 {n} 個',
+    'en.json': '{n} errors',
+    'ja.json': 'エラー {n} 件',
+    'ko.json': '실책 {n}개'
+  };
+  for (const [file, text] of Object.entries(expectations)) {
+    const src = read(`locales/${file}`);
+    assert.ok(src.includes('"statusErrorsN"'), `${file} 缺 statusErrorsN 键`);
+    assert.ok(src.includes(text), `${file} statusErrorsN 文案不符（期望「${text}」）`);
+  }
+});
