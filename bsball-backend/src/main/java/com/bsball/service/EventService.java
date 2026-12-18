@@ -51,7 +51,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class EventService {
@@ -72,6 +75,8 @@ public class EventService {
     private final LeagueSpecialRuleService leagueSpecialRuleService;
     private final EventSpecialRuleService eventSpecialRuleService;
     private final TeamRepository teamRepository;
+    /** 任务 #73（M4）：REQUIRES_NEW 模板——併发首建冲突后原事务已 aborted，重查须新事务。 */
+    private final TransactionTemplate requiresNewTemplate;
 
     public PageResult<Event> list(Integer page, Integer pageSize, String sortProp, String sortOrder, String eventScope) {
         Page result;
@@ -184,10 +189,25 @@ public class EventService {
         try {
             return this.eventRepository.save(ev);
         } catch (DataIntegrityViolationException e) {
-            // 并发首建：唯一索引兜底后重查既有行（幂等语义）
-            return this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE)
-                    .orElseThrow(() -> e);
+            // 任务 #73（M4，D-3 拍板=直接修）：PG 下 IDENTITY 主键 save() 即 INSERT，唯一索引冲突后
+            // 当前事务已 aborted（25P02），同事务重查必抽 → REQUIRES_NEW 新事务重查既有行
+            // （幂等语义真库成立）；新事务仍查不到（异常非唯一索引冲突）时抛原异常。
+            Event winner = this.requeryTeamPrivateEventInNewTx(teamId);
+            if (winner != null) {
+                return winner;
+            }
+            throw e;
         }
+    }
+
+    /** M4：新事务重查既有私人赛事（原事务 aborted 后同事务任何查询都会失败）。 */
+    private Event requeryTeamPrivateEventInNewTx(Long teamId) {
+        if (this.requiresNewTemplate == null) {
+            // 无事务管理器环境（单测手工构造传 null）兑底：保持直查
+            return this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE).orElse(null);
+        }
+        return this.requiresNewTemplate.execute(status ->
+                this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE).orElse(null));
     }
 
     @Transactional(rollbackFor={Exception.class})
@@ -412,7 +432,7 @@ public class EventService {
     }
 
     @Generated
-    public EventService(EventRepository eventRepository, LeagueRepository leagueRepository, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, TenantQueryPolicyService tenantQueryPolicyService, GameRepository gameRepository, LeagueSpecialRuleService leagueSpecialRuleService, EventSpecialRuleService eventSpecialRuleService, TeamRepository teamRepository) {
+    public EventService(EventRepository eventRepository, LeagueRepository leagueRepository, AccountScopeService accountScopeService, ScopeQuerySupport scopeQuerySupport, ResourceGuard resourceGuard, TenantQueryPolicyService tenantQueryPolicyService, GameRepository gameRepository, LeagueSpecialRuleService leagueSpecialRuleService, EventSpecialRuleService eventSpecialRuleService, TeamRepository teamRepository, PlatformTransactionManager transactionManager) {
         this.eventRepository = eventRepository;
         this.leagueRepository = leagueRepository;
         this.accountScopeService = accountScopeService;
@@ -423,6 +443,11 @@ public class EventService {
         this.leagueSpecialRuleService = leagueSpecialRuleService;
         this.eventSpecialRuleService = eventSpecialRuleService;
         this.teamRepository = teamRepository;
+        // 任务 #73（M4）：PROPAGATION_REQUIRES_NEW——原事务 aborted（25P02）后同事务任何查询都失败
+        this.requiresNewTemplate = transactionManager == null ? null : new TransactionTemplate(transactionManager);
+        if (this.requiresNewTemplate != null) {
+            this.requiresNewTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        }
     }
 }
 

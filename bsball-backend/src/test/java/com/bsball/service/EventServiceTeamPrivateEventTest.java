@@ -42,6 +42,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EventService：球队私人赛事 lazy 创建（任务 #70 数据边界二期）")
@@ -71,13 +74,17 @@ class EventServiceTeamPrivateEventTest {
     @Mock
     private TeamRepository teamRepository;
 
+    private PlatformTransactionManager transactionManager;
     private EventService service;
 
     @BeforeEach
     void setUp() {
+        // 任务 #73（M4）：真实 TransactionTemplate + mock 事务管理器——验证併发冲突重查发生在
+        // REQUIRES_NEW 新事务路径（getTransaction/commit 被调，callback 内执行重查）
+        transactionManager = org.mockito.Mockito.mock(PlatformTransactionManager.class);
         service = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 resourceGuard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
-                eventSpecialRuleService, teamRepository);
+                eventSpecialRuleService, teamRepository, transactionManager);
     }
 
     @AfterEach
@@ -167,11 +174,12 @@ class EventServiceTeamPrivateEventTest {
         verify(eventRepository, never()).save(any(Event.class));
     }
 
-    // ===== 并发首建：唯一索引兜底重查 =====
-
+    // ===== 并发首建：唯一索引兜底 + REQUIRES_NEW 新事务重查（任务 #73 M4） =====
+    
     @Test
-    @DisplayName("并发首建冲突：save 抛唯一索引冲突后重查既有行返回（幂等）")
+    @DisplayName("并发首建冲突：save 抽唯一索引冲突 → REQUIRES_NEW 新事务重查既有行返回（真事务路径）")
     void getOrCreate_uniqueIndexConflict_requeriesExisting() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         Event winner = new Event();
         winner.setId(901L);
         winner.setOwnerTeamId(TEAM_ID);
@@ -182,11 +190,27 @@ class EventServiceTeamPrivateEventTest {
         when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team("流星队")));
         when(eventRepository.save(any(Event.class)))
                 .thenThrow(new DataIntegrityViolationException("uq_event_owner_team_active"));
-
+    
         Event result = service.getOrCreateTeamPrivateEvent(TENANT_ID, TEAM_ID);
-
+    
         assertSame(winner, result);
-        assertTrue(result.getId() == 901L);
+        // M4 契约：重查发生在新事务（TransactionTemplate.execute 内 getTransaction → callback → commit）
+        verify(transactionManager).getTransaction(any());
+        verify(transactionManager).commit(any(TransactionStatus.class));
+    }
+    
+    @Test
+    @DisplayName("冲突但新事务重查不到（非唯一索引冲突）→ 抽原 DataIntegrityViolationException")
+    void getOrCreate_conflictWithoutWinner_rethrowsOriginal() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(TEAM_ID, Event.SCOPE_TEAM_PRIVATE))
+                .thenReturn(Optional.empty());
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team("流星队")));
+        when(eventRepository.save(any(Event.class)))
+                .thenThrow(new DataIntegrityViolationException("other_constraint"));
+    
+        assertThrows(DataIntegrityViolationException.class,
+                () -> service.getOrCreateTeamPrivateEvent(TENANT_ID, TEAM_ID));
     }
 
     // ===== 辅助 =====

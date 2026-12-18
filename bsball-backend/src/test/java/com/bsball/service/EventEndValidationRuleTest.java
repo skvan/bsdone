@@ -72,7 +72,7 @@ class EventEndValidationRuleTest {
     void setUp() {
         service = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 resourceGuard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
-                org.mockito.Mockito.mock(EventSpecialRuleService.class), org.mockito.Mockito.mock(TeamRepository.class));
+                org.mockito.Mockito.mock(EventSpecialRuleService.class), org.mockito.Mockito.mock(TeamRepository.class), null);
     }
 
     @Test

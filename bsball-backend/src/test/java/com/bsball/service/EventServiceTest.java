@@ -79,7 +79,7 @@ class EventServiceTest {
     void setUp() {
         service = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 resourceGuard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
-                eventSpecialRuleService, org.mockito.Mockito.mock(com.bsball.repository.TeamRepository.class));
+                eventSpecialRuleService, org.mockito.Mockito.mock(com.bsball.repository.TeamRepository.class), null);
     }
 
     @Test
