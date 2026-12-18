@@ -2262,6 +2262,7 @@
       "statusStrikesN": "好球 {n}",
       "statusOutsN": "出局 {n}",
       "statusOnBase": "垒上 {n} 人",
+      "statusErrorsN": "失误 {n} 个",
       "atBat": "第{order}棒 {name}",
       "vsPitcher": "投手：{name}",
       "padGridAria": "投球记录按键",

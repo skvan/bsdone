@@ -2255,6 +2255,7 @@
       "statusStrikesN": "{n} strikes",
       "statusOutsN": "{n} outs",
       "statusOnBase": "{n} on base",
+      "statusErrorsN": "{n} errors",
       "atBat": "Batting {order}: {name}",
       "vsPitcher": "P: {name}",
       "padGridAria": "Pitch recording keys",

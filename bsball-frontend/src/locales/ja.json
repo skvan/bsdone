@@ -2126,6 +2126,7 @@
       "statusStrikesN": "ストライク {n}",
       "statusOutsN": "アウト {n}",
       "statusOnBase": "走者 {n} 人",
+      "statusErrorsN": "エラー {n} 件",
       "atBat": "{order}番 {name}",
       "vsPitcher": "投手：{name}",
       "padGridAria": "投球記録ボタン",

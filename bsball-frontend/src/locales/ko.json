@@ -2123,6 +2123,7 @@
       "statusStrikesN": "스트라이크 {n}",
       "statusOutsN": "아웃 {n}",
       "statusOnBase": "주자 {n}명",
+      "statusErrorsN": "실책 {n}개",
       "atBat": "{order}번 타자 {name}",
       "vsPitcher": "투수: {name}",
       "padGridAria": "투구 기록 버튼",
