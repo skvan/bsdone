@@ -24,6 +24,7 @@ import com.bsball.model.entity.League;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.LeagueRepository;
+import com.bsball.repository.TeamRepository;
 import com.bsball.service.query.ScopeQuerySupport;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,7 +72,7 @@ class EventEndValidationRuleTest {
     void setUp() {
         service = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 resourceGuard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
-                org.mockito.Mockito.mock(EventSpecialRuleService.class));
+                org.mockito.Mockito.mock(EventSpecialRuleService.class), org.mockito.Mockito.mock(TeamRepository.class));
     }
 
     @Test

@@ -410,6 +410,101 @@ class ResourceGuardTest {
         verifyNoInteractions(userFeatureGrantService, gameRepository, eventRepository);
     }
 
+    // ------------------------------------------------------------------ assertCanCreatePrivateGame（任务 #70 数据边界二期）
+
+    @Test
+    @DisplayName("建私人赛守卫：不受限直接放行（不查功能授权）")
+    void createPrivateGame_unrestricted_passes() {
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+
+        assertDoesNotThrow(() -> guard.assertCanCreatePrivateGame(100L));
+        verifyNoInteractions(userFeatureGrantService);
+    }
+
+    @Test
+    @DisplayName("建私人赛守卫：受限＋quick_record 授权＋主队 ∈ 自有球队 → 放行")
+    void createPrivateGame_restrictedOwnTeam_passes() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertDoesNotThrow(() -> guard.assertCanCreatePrivateGame(100L));
+    }
+
+    @Test
+    @DisplayName("建私人赛守卫：无 quick_record 授权 → 403「无权创建私人比赛」")
+    void createPrivateGame_noGrant_forbidden() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> guard.assertCanCreatePrivateGame(100L));
+        assertEquals(403, ex.getCode());
+        assertEquals("无权创建私人比赛", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("建私人赛守卫：主队非自有球队 → 403（客队/他队绑定账号不能代建）")
+    void createPrivateGame_otherHomeTeam_forbidden() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(300L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> guard.assertCanCreatePrivateGame(100L)).getCode());
+    }
+
+    // ------------------------------------------------------------------ assertCanRecordGame：私人比赛归属收紧（任务 #70 数据边界二期）
+
+    @Test
+    @DisplayName("录制守卫（私人比赛）：quick_record ＋ 主队 ∈ 自有球队（无登记行兜底）→ 放行")
+    void record_privateGame_ownHomeTeam_passes() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(200L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        Event ev = event(5L, null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 100L))
+                .thenReturn(Optional.empty());
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertDoesNotThrow(() -> guard.assertCanRecordGame(7L));
+    }
+
+    @Test
+    @DisplayName("录制守卫（私人比赛）：quick_record 但主队非自有球队 → 403（他队绑定账号不可写主队私人比赛）")
+    void record_privateGame_otherHomeTeam_forbidden() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(300L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(400L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        Event ev = event(5L, null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> guard.assertCanRecordGame(7L)).getCode());
+        verifyNoInteractions(eventTeamRepository);
+    }
+
     // ------------------------------------------------------------------ assertCanCreateUnclaimedPlayer（Issue #318 起口径）
 
     @Test

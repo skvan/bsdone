@@ -149,7 +149,7 @@ class BatchOnboardingRuleTest {
                 org.mockito.Mockito.mock(com.bsball.repository.GameSnapshotRepository.class));
         eventService = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 guard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
-                org.mockito.Mockito.mock(EventSpecialRuleService.class));
+                org.mockito.Mockito.mock(EventSpecialRuleService.class), org.mockito.Mockito.mock(TeamRepository.class));
     }
 
     @AfterEach

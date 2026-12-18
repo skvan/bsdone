@@ -99,7 +99,8 @@ class EventRegistrationServiceTest {
         service = new EventRegistrationService(eventRepository, teamRepository, playerRepository,
                 playerTeamRepository, eventTeamRepository, eventRosterPlayerRepository,
                 gamePlayerStatRepository, gameRepository, gameLineupSubmissionRepository,
-                playerService, resourceGuard, tenantQueryPolicyService);
+                playerService, resourceGuard, tenantQueryPolicyService,
+                org.mockito.Mockito.mock(EventService.class));
     }
 
     @AfterEach
@@ -1119,5 +1120,90 @@ class EventRegistrationServiceTest {
         assertDoesNotThrow(() -> service.assertGameTeamsEligible(EVENT_ID, null, null));
         assertDoesNotThrow(() -> service.assertGameTeamsEligible(null, 100L, 101L));
         verifyNoInteractions(eventRepository, eventTeamRepository);
+    }
+
+    // ===== 任务 #70（数据边界二期）：私人比赛通道支撑 =====
+
+    @Test
+    @DisplayName("私人比赛校验：主/客队缺失 → 400「主队与对手球队均必选」（零查询）")
+    void assertPrivateGameTeams_missing_400() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.assertPrivateGameTeams(TENANT_ID, null, 101L));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("主队与对手球队均必选", ex.getMessage());
+        verifyNoInteractions(teamRepository);
+    }
+
+    @Test
+    @DisplayName("私人比赛校验：主客同队 → 400「对手球队不能与本队相同」（零查询）")
+    void assertPrivateGameTeams_sameTeam_400() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, TEAM_ID));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("对手球队不能与本队相同", ex.getMessage());
+        verifyNoInteractions(teamRepository);
+    }
+
+    @Test
+    @DisplayName("私人比赛校验：跨租户对手 → 400「球队不存在或无权使用」")
+    void assertPrivateGameTeams_crossTenant_400() {
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
+        when(teamRepository.findById(101L)).thenReturn(Optional.of(team(101L, 99L)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, 101L));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("球队不存在或无权使用", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("私人比赛校验：两队本租户未删且互异 → 放行")
+    void assertPrivateGameTeams_valid_passes() {
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
+        when(teamRepository.findById(101L)).thenReturn(Optional.of(team(101L, TENANT_ID)));
+
+        assertDoesNotThrow(() -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, 101L));
+    }
+
+    @Test
+    @DisplayName("登记行幂等：既有登记行一律跳过不写")
+    void ensureConfirmedRegistration_existing_skips() {
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(EVENT_ID, TEAM_ID))
+                .thenReturn(Optional.of(reg(EVENT_ID, TEAM_ID, EventTeam.STATUS_INVITED)));
+
+        service.ensureConfirmedRegistration(TENANT_ID, EVENT_ID, TEAM_ID);
+
+        verify(eventTeamRepository, never()).save(any(EventTeam.class));
+    }
+
+    @Test
+    @DisplayName("登记行幂等：无登记行时新建 confirmed 行（confirmedAt 落当前时间）")
+    void ensureConfirmedRegistration_missing_createsConfirmed() {
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(EVENT_ID, TEAM_ID))
+                .thenReturn(Optional.empty());
+        when(eventTeamRepository.save(any(EventTeam.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.ensureConfirmedRegistration(TENANT_ID, EVENT_ID, TEAM_ID);
+
+        ArgumentCaptor<EventTeam> captor = ArgumentCaptor.forClass(EventTeam.class);
+        verify(eventTeamRepository).save(captor.capture());
+        EventTeam saved = captor.getValue();
+        assertEquals(EVENT_ID, saved.getEventId().longValue());
+        assertEquals(TEAM_ID, saved.getTeamId().longValue());
+        assertEquals(TENANT_ID, saved.getTenantId().longValue());
+        assertEquals(EventTeam.STATUS_CONFIRMED, saved.getStatus());
+        assertNotNull(saved.getConfirmedAt());
+    }
+
+    @Test
+    @DisplayName("登记行幂等：eventId/teamId 缺失直接跳过（零查询）")
+    void ensureConfirmedRegistration_nullIds_skips() {
+        service.ensureConfirmedRegistration(TENANT_ID, null, TEAM_ID);
+        service.ensureConfirmedRegistration(TENANT_ID, EVENT_ID, null);
+
+        verifyNoInteractions(eventTeamRepository);
     }
 }
