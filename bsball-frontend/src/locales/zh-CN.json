@@ -677,7 +677,9 @@
         "hint": "共 {n} 名球员（含暂无出赛纪录者），点击行查看明细。",
         "noRecordNote": "计数为 0 表示暂无出赛纪录。",
         "empty": "暂无球员数据",
-        "settingsSaved": "数据项设置已保存"
+        "settingsSaved": "数据项设置已保存",
+        "scopeNoteAll": "统计含未纳入排行的比赛与私人赛事",
+        "scopeNoteOfficial": "统计仅含正式赛事"
       },
       "import": {
         "title": "批量导入球员",

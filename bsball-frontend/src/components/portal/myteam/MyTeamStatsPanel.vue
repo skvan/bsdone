@@ -50,6 +50,8 @@
     <p class="stats-hint">
       {{ t('portal.myTeam.stats.hint', { n: total }) }}
       <span class="stats-hint__note">{{ t('portal.myTeam.stats.noRecordNote') }}</span>
+      <!-- 任务 #67：来源标签（后端 meta.statsScope：all=管理上下文看全部；official=仅正式赛事） -->
+      <span v-if="scopeNote" class="stats-hint__scope">{{ scopeNote }}</span>
     </p>
 
     <div v-if="error" class="stats-error">
@@ -160,6 +162,7 @@ const rows = ref([]);
 const total = ref(0);
 const loading = ref(false);
 const error = ref(null);
+const statsScope = ref(null);
 const registrations = ref([]);
 const settingsVisible = ref(false);
 const isMobile = ref(typeof window !== 'undefined' && window.innerWidth < 768);
@@ -256,11 +259,20 @@ async function load() {
     error.value = res.error;
     rows.value = [];
     total.value = 0;
+    statsScope.value = null;
     return;
   }
   rows.value = res.list;
   total.value = res.total;
+  statsScope.value = res.meta?.statsScope ?? null;
 }
+
+// 任务 #67：来源标签文案（i18n 五语 key：portal.myTeam.stats.scopeNoteAll/scopeNoteOfficial）
+const scopeNote = computed(() => {
+  if (statsScope.value === 'all') return t('portal.myTeam.stats.scopeNoteAll');
+  if (statsScope.value === 'official') return t('portal.myTeam.stats.scopeNoteOfficial');
+  return '';
+});
 
 async function loadRegistrations() {
   registrations.value = (await myTeamRegistrations(props.team.id)) ?? [];
@@ -409,6 +421,10 @@ defineExpose({ reload: load });
   letter-spacing: 0.5px;
 }
 .stats-hint__note {
+  margin-left: var(--bs-space-sm);
+  color: var(--bs-text-faint);
+}
+.stats-hint__scope {
   margin-left: var(--bs-space-sm);
   color: var(--bs-text-faint);
 }

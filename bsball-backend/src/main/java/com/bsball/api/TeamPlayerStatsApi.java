@@ -2,6 +2,7 @@ package com.bsball.api;
 
 import com.bsball.common.PageResult;
 import com.bsball.common.Result;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.service.AccountScopeService;
@@ -27,6 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>scope 口徑與 PlayerService.list 一致：{@link ScopeQuerySupport#visibleTeamIds}
  * 管理上下文窄讀（非 null 且不含目標球隊 → 空頁）、門戶上下文寬讀（null → 不限制，
  * 球隊統計屬公開數據，與既有 stats/leaders 端點同語義）。</p>
+ *
+ * <p>任務 #67（数据边界一期）：數據範圍按上下文分流——管理上下文（X-Scope-Context: manage）
+ * 看全部（含私人賽事與不計排行比賽）；門戶上下文僅正式賽事且計入排行；
+ * 響應 meta.statsScope（all/official）供前端來源標籤。</p>
  */
 @RestController
 @RequestMapping(value = {"/team"})
@@ -49,8 +54,10 @@ public class TeamPlayerStatsApi {
             @RequestParam(required = false) String sortOrder) {
         List<Long> eids = parseLongList(eventIds, "eventIds");
         List<String> yrs = parseStringList(years);
+        // 任務 #67：上下文分流信号＝X-Scope-Context（manage→看全部；否則門戶語義僅正式賽事）。
+        boolean internalView = ScopeContextHolder.isManage();
         PageResult<Map<String, Object>> pr = this.statsService.getTeamPlayerStats(
-                teamId, this.resolveVisibleTeamIds(), eventId, eids, yrs, gameMode,
+                teamId, this.resolveVisibleTeamIds(), internalView, eventId, eids, yrs, gameMode,
                 page, pageSize, sortProp, sortOrder);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }

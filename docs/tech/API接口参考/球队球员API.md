@@ -324,6 +324,7 @@ class TeamManager {
     - 查询参数：`eventId`、`eventIds`（逗号分隔或重复参数）、`years`、`gameMode`、`page`（默认 1）、`pageSize`（默认 20）、`sortProp`、`sortOrder`（白名单排序，默认 `playerId DESC`）；非法数字 400。
     - 返回行：`playerId/playerName/uniformNo/position/isCurrent/teamId/teamName` + 打击列（`battingGp/pa/ab/r/rbi/h/singles/doubles/triples/hr/insideParkHr/tb/so/sb/gdp/sh/sf/bb/ibb/hbp/io/cs/avg/obp/slg/ops/sbPct`）+ 投球列（`pitchingGp/gs/svo/cg/pg/w/l/sv/hld/ip/whip/era/pitchPa/pitchBf/np/pitchH/pitchDoubles/pitchTriples/pitchHr/pitchInsideParkHr/pitchSh/pitchSf/pitchBb/pitchIbb/pitchHbp/pitchIo/pitchSo/wp/bk/pitchR/er/unearnedR/pendingR/go/fo/goFo`）。
     - 范围口径：`X-Scope-Context: manage` 管理上下文窄读（目标球队不在可见域返回空页）；门户上下文宽读（球队统计属公开数据）；总数 0 时返回 `code=1000, msg=no_data` 与空分页。
+    - 赛事范围分流（任务 #67 数据边界一期）：管理上下文看全部（含 `team_private` 私人赛事与未纳入排行的比赛——球队内部数据与排行口径解耦，查询不再过滤 `include_stats_in_ranking`）；门户上下文仅正式赛事（`event_scope='official'` 且计入排行）。上下文判定以 `X-Scope-Context: manage` 头为准（不受限 admin 的管理上下文同为宽读，仍按全部口径）。响应 `meta.statsScope`（`all`/`official`）标识本次口径，供 MY TEAM 数据页显示来源说明。
 - 关键行为
   - `/team/my-managed` 的唯一权威是 `bs_team_manager`（`tenant_id + user_id + status='active'` 且未软删）；排除已解散与跨租户球队，按关系行顺序去重返回，绝不以球队列表/下拉可见范围推断归属。
   - `/team/:teamId/player-stats` 已登记 `sys_api`（member/team_manager/league_organizer/tenant_admin 基线绑定），不再依赖「未登记端点默认放行」。

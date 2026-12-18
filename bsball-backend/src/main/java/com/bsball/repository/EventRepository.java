@@ -47,6 +47,18 @@ extends JpaRepository<Event, Long> {
     @Query(value="select e from Event e where e.deletedAt is null and e.tenantId = :tenantId and e.id in :eventIds")
     public Page<Event> findByIdInAndTenantIdAndDeletedAtIsNull(@Param(value="eventIds") Collection<Long> eventIds, @Param(value="tenantId") Long tenantId, Pageable pageable);
 
+    /* 任务 #67（数据边界一期）：赛事类型 event_scope 列表查询（门户强制 official / 管理可选过滤）。 */
+
+    /** 全局查询模式：按赛事类型可选过滤。 */
+    public Page<Event> findByDeletedAtIsNullAndEventScope(String eventScope, Pageable pageable);
+
+    /** 管理窄读：可见赛事集合内按赛事类型可选过滤。 */
+    @Query(value="select e from Event e where e.deletedAt is null and e.tenantId = :tenantId and e.id in :eventIds and e.eventScope = :eventScope")
+    public Page<Event> findByIdInAndTenantIdAndDeletedAtIsNullAndEventScope(@Param(value="eventIds") Collection<Long> eventIds, @Param(value="tenantId") Long tenantId, @Param(value="eventScope") String eventScope, Pageable pageable);
+
+    /** 门户上下文（任务 #67）：租户内仅正式赛事（私人赛事不公开）。 */
+    public Page<Event> findByTenantIdAndEventScopeAndDeletedAtIsNull(Long tenantId, String eventScope, Pageable pageable);
+
     /** 超管资产视图（spec §6.10）：平台已归还（platform_owned=true 且已软删）的赛事计数。 */
     public long countByPlatformOwnedTrueAndDeletedAtIsNotNull();
 

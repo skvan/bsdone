@@ -85,7 +85,8 @@ function myTeamQueryUrl(url, params) {
 async function fetchManageListResult(url, params) {
   try {
     const data = (await request(myTeamQueryUrl(url, params), { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS })).data;
-    return { list: data?.list ?? [], total: data?.total ?? 0, error: null };
+    // 任务 #67：透传 meta（如 player-stats 的 statsScope 来源标签摘要），缺省 null
+    return { list: data?.list ?? [], total: data?.total ?? 0, meta: data?.meta ?? null, error: null };
   } catch (e) {
     if (isAuthSessionError(e)) return { list: [], total: 0, error: null };
     return { list: [], total: 0, error: e?.message ?? '加载失败' };

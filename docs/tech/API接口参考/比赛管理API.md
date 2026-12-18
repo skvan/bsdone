@@ -232,8 +232,9 @@ EventService --> EventRepository
 ## 附录：接口清单与示例
 
 ### 赛事（Event）
-- GET /event/list?page=&pageSize=&sortProp=&sortOrder=
+- GET /event/list?page=&pageSize=&sortProp=&sortOrder=&eventScope=
   - 作用：分页查询赛事列表
+  - 赛事类型（任务 #67 数据边界一期）：可选 `eventScope` 参数过滤（值域 `official` 正式赛事 / `team_private` 球队私人；非法值按不过滤处理）。上下文行为：门户上下文（无 `X-Scope-Context: manage` 头）强制仅返回 `official`，私人赛事不公开展示；管理上下文（manage 头，含不受限 admin 与窄读球队负责人）全量可见、可按参数筛选，admin 保留编辑纠偏控制权。门户赛事列表（PortalEvents）与管理端共用本端点，靠上下文头分流。
   - 参考：`EventApi.java:51-55`
 - GET /event/{id}
   - 作用：获取单个赛事详情
@@ -241,9 +242,11 @@ EventService --> EventRepository
   - 参考：`EventApi.java:57-64`
 - POST /event/create
   - 作用：创建赛事
+  - 赛事类型（任务 #67）：请求体新增 `eventScope`（值域 `official`/`team_private`），缺省 `official`；白名单校验，非法值返回 400（文案「不支持的赛事类型：xxx」）。私人赛事由系统自动维护（二期）但 admin 保留控制权。
   - 参考：`EventApi.java:66-70`
 - PUT /event/update/{id}
   - 作用：更新赛事
+  - 赛事类型（任务 #67）：请求体 `eventScope` 缺省时沿用存量值（防旧客户端把 `team_private` 翻回 `official`）；显式传值走白名单校验，非法值 400。
   - 参考：`EventApi.java:78-82`
 - DELETE /event/delete/{id}
   - 作用：删除赛事（软删除）
@@ -582,7 +585,7 @@ EventService --> EventRepository
 
 ### 评选口径（赛事整体）
 
-- **位置资格**：位置只决定候选资格，不参与统计口径。资格集来自 `bs_game_fielding_pos_stat`（逐位置守备统计，主）+ `bs_game_player_stat.position/first_position`（兜底/历史兼容）；统一去空格转大写，`XF1/XF2` 归一为 `XF`，`PH/PR/EP/OF/IF` 等非守位码忽略；过滤软删赛事/比赛/统计行与 `include_stats_in_ranking=false` 的比赛。
+- **位置资格**：位置只决定候选资格，不参与统计口径。资格集来自 `bs_game_fielding_pos_stat`（逐位置守备统计，主）+ `bs_game_player_stat.position/first_position`（兜底/历史兼容）；统一去空格转大写，`XF1/XF2` 归一为 `XF`，`PH/PR/EP/OF/IF` 等非守位码忽略；过滤软删赛事/比赛/统计行、`include_stats_in_ranking=false` 的比赛与 `event_scope` 非 `official` 的赛事（任务 #67：私人赛事不参与评选）。
 - **击球员位置（含 DH/XF）**：整体打击榜（`positionCode=null`、不套用资格线、OPS 降序、最多 500）按位置资格过滤后保留前 30 人为候选；推荐 = 第一个打席数 ≥ `minPa` 的球员，无人达标取第一名并 `qualified=false`。
 - **投手 P**：整体投球榜（不套用资格线、ERA 升序、最多 500）前 30 人为候选；推荐 = 第一个投球出局数 ≥ `minIp × 3` 的球员（`StatsFormatUtil.baseballIpToOuts` 换算），无人达标取第一名并 `qualified=false`。
 - **MVP**：整体打击榜第一个打席数 ≥ `minPa` 的球员；无位置资格限制。
