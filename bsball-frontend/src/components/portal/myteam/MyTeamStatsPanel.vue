@@ -1,5 +1,57 @@
 <template>
   <div v-loading="loading" class="stats-panel">
+    <!-- 任务 #70（数据边界二期）：私人纪录分区——球队私有赛事的比赛，独立于正式数据区块 -->
+    <section class="pg-section" data-testid="my-team-private-games">
+      <div class="pg-section__head">
+        <div class="pg-section__intro">
+          <h3 class="pg-section__title">{{ t('portal.myTeam.privateGames.title') }}</h3>
+          <p class="pg-section__desc">{{ t('portal.myTeam.privateGames.desc') }}</p>
+        </div>
+        <el-button
+          v-if="canQuickRecord"
+          type="primary"
+          plain
+          data-testid="pg-create-btn"
+          @click="openCreateDialog"
+        >
+          <el-icon class="btn-icon"><Plus /></el-icon>
+          {{ t('portal.myTeam.privateGames.create') }}
+        </el-button>
+      </div>
+      <div v-if="pgError" class="pg-section__empty">{{ pgError }}</div>
+      <div v-else-if="!pgGames.length" class="pg-section__empty">{{ t('portal.myTeam.privateGames.empty') }}</div>
+      <ul v-else class="pg-list">
+        <li v-for="g in pgGames" :key="g.id" class="pg-list__item" data-testid="pg-item">
+          <span class="pg-list__time">{{ formatPgTime(g) }}</span>
+          <span class="pg-list__vs">{{ t('portal.myTeam.privateGames.vs') }} {{ opponentName(g) }}</span>
+          <el-tag :type="pgTagType(g.status)" size="small" class="pg-list__status">{{ pgStatusLabel(g.status) }}</el-tag>
+          <span class="pg-list__score">{{ pgScore(g) }}</span>
+          <span class="pg-list__actions">
+            <el-button
+              v-if="canContinueRecord(g)"
+              size="small"
+              type="primary"
+              plain
+              data-testid="pg-continue"
+              @click="goQuickRecord(g)"
+            >
+              {{ t('portal.myTeam.privateGames.continueRecord') }}
+            </el-button>
+            <el-button
+              v-else-if="g.status === 'final'"
+              size="small"
+              plain
+              data-testid="pg-view-sheet"
+              @click="goRecordSheet(g)"
+            >
+              {{ t('portal.myTeam.privateGames.viewRecordSheet') }}
+            </el-button>
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <h3 class="pg-official-title">{{ t('portal.myTeam.stats.officialSection') }}</h3>
     <div class="stats-filters">
       <el-select
         v-model="selectedEvents"
@@ -107,6 +159,54 @@
       :is-small-screen="isMobile"
       @save="onSettingsSave"
     />
+
+    <!-- 任务 #70：新建私人比赛对话框（对手必选；时间/场地可选；gameday 由后端派生） -->
+    <el-dialog
+      v-model="pgDialogVisible"
+      :title="t('portal.myTeam.privateGames.dialogTitle')"
+      width="420px"
+      :close-on-click-modal="false"
+    >
+      <el-form label-width="86px" @submit.prevent>
+        <el-form-item :label="t('portal.myTeam.privateGames.opponentLabel')" required>
+          <el-select
+            v-model="pgForm.awayTeamId"
+            filterable
+            :placeholder="t('portal.myTeam.privateGames.opponentPlaceholder')"
+            style="width: 100%"
+            data-testid="pg-opponent-select"
+          >
+            <el-option v-for="o in pgOpponentChoices" :key="o.id" :label="o.name" :value="o.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('portal.myTeam.privateGames.timeLabel')">
+          <el-date-picker
+            v-model="pgForm.gameTime"
+            type="datetime"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            :placeholder="t('portal.myTeam.privateGames.timePlaceholder')"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item :label="t('portal.myTeam.privateGames.venueLabel')">
+          <el-input
+            v-model="pgForm.venue"
+            :placeholder="t('portal.myTeam.privateGames.venuePlaceholder')"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pgDialogVisible = false">{{ t('portal.myTeam.privateGames.cancel') }}</el-button>
+        <el-button
+          type="primary"
+          :loading="pgSubmitting"
+          data-testid="pg-submit"
+          @click="submitPrivateGame"
+        >
+          {{ t('portal.myTeam.privateGames.submit') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -120,16 +220,19 @@
 // 数值控制（小数位/率值样式/尾零）保存时写全局 statsDisplayStorage，供门户统计页消费。
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { Setting } from '@element-plus/icons-vue';
+import { Plus, Setting } from '@element-plus/icons-vue';
 import { PortalLeadersTable } from '../statsEventCascade.js';
 import AdminPagination from '../../admin/AdminPagination.js';
 import GameDetailFieldSettingsDrawer from '../../admin/GameDetailFieldSettingsDrawer.js';
-import { teamPlayerStats, myTeamRegistrations } from '../../../api/business';
+import { teamPlayerStats, myTeamRegistrations, gameApi } from '../../../api/business';
 import { useStatsTableMeta, qa, Qa, Za, ci, ol } from '../../../composables/useStatsTableMeta';
 import { readLocalJson, writeLocalJson } from '../../../utils/statsDisplayStorage';
 import { formatPositionDisplay } from '../../../utils/positionFormat';
 import { useTenantRouter } from '../../../composables/useTenantRouter';
+import { useAuthStore } from '../../../stores/auth';
+import { hasQuickRecordGate } from '../../../utils/quickRecordGate';
 
 const props = defineProps({
   team: { type: Object, required: true }
@@ -137,7 +240,9 @@ const props = defineProps({
 const emit = defineEmits(['open-detail']);
 
 const { t, te } = useI18n();
-const { portalPath } = useTenantRouter();
+const { portalPath, adminPath } = useTenantRouter();
+const router = useRouter();
+const auth = useAuthStore();
 const meta = useStatsTableMeta();
 
 // 率值/局数原样透传（e2e 契约）：不做率值列判定、不重格式化
@@ -166,6 +271,18 @@ const statsScope = ref(null);
 const registrations = ref([]);
 const settingsVisible = ref(false);
 const isMobile = ref(typeof window !== 'undefined' && window.innerWidth < 768);
+
+// ---- 私人纪录（任务 #70 数据边界二期）：本队私有赛事的比赛 + 新建私人比赛 ----
+const pgGames = ref([]);
+const pgEventId = ref(null);
+const pgOpponents = ref([]);
+const pgError = ref(null);
+const pgDialogVisible = ref(false);
+const pgSubmitting = ref(false);
+const pgForm = reactive({ awayTeamId: null, gameTime: '', venue: '' });
+// 快录闸门（任务 #40 拍板口径）：quick 路由守卫同款判定，防死路预判
+const canQuickRecord = computed(() => hasQuickRecordGate(auth.user, (code) => auth.hasPerm(code)));
+const pgOpponentChoices = computed(() => (pgOpponents.value ?? []).filter((o) => o.id !== props.team.id));
 
 const numericSettings = reactive({ decimalPlaces: 2, rateDisplayStyle: 'leadingZero', showTrailingZeros: true });
 const localSettings = ref(readLocalSettings());
@@ -278,6 +395,107 @@ async function loadRegistrations() {
   registrations.value = (await myTeamRegistrations(props.team.id)) ?? [];
 }
 
+// ---- 私人纪录（任务 #70）：管理域端点 GET /team/{id}/private-games（MY_TEAM_MANAGE_HEADERS） ----
+const PG_STATUS_KEYS = { scheduled: 'statusScheduled', live: 'statusLive', final: 'statusFinal', cancelled: 'statusCancelled' };
+
+async function loadPrivateGames() {
+  pgError.value = null;
+  try {
+    const data = await gameApi.myTeamPrivateGames(props.team.id);
+    pgEventId.value = data?.eventId ?? null;
+    pgGames.value = data?.games ?? [];
+    pgOpponents.value = data?.opponentOptions ?? [];
+  } catch (e) {
+    pgEventId.value = null;
+    pgGames.value = [];
+    pgOpponents.value = [];
+    pgError.value = e?.apiCode === 403 ? t('portal.myTeam.privateGames.loadDenied') : t('portal.myTeam.privateGames.loadFailed');
+  }
+}
+
+// GameResponseDTO 无队名：对手名从 opponentOptions（id→name）映射
+function opponentName(g) {
+  const hit = (pgOpponents.value ?? []).find((o) => o.id === g?.awayTeamId);
+  return hit?.name ?? '—';
+}
+
+function formatPgTime(g) {
+  return g?.gameTime ? String(g.gameTime).replace('T', ' ') : '—';
+}
+
+function pgStatusLabel(status) {
+  return t(`portal.myTeam.privateGames.${PG_STATUS_KEYS[status] ?? 'statusScheduled'}`);
+}
+
+function pgTagType(status) {
+  if (status === 'live') return 'danger';
+  if (status === 'final') return 'success';
+  if (status === 'cancelled') return 'info';
+  return 'warning';
+}
+
+// 比分仅 live/final 有意义；未开打/取消显示占位
+function pgScore(g) {
+  if (g?.status === 'live' || g?.status === 'final') return `${g.homeScore ?? 0} : ${g.awayScore ?? 0}`;
+  return '— : —';
+}
+
+function canContinueRecord(g) {
+  return g?.status === 'live' || g?.status === 'scheduled';
+}
+
+function openCreateDialog() {
+  pgForm.awayTeamId = null;
+  pgForm.gameTime = '';
+  pgForm.venue = '';
+  pgDialogVisible.value = true;
+}
+
+async function submitPrivateGame() {
+  if (!pgForm.awayTeamId) {
+    ElMessage.warning(t('portal.myTeam.privateGames.chooseOpponent'));
+    return;
+  }
+  pgSubmitting.value = true;
+  try {
+    const payload = { homeTeamId: props.team.id, awayTeamId: pgForm.awayTeamId };
+    if (pgForm.gameTime) payload.gameTime = pgForm.gameTime;
+    if (pgForm.venue) payload.venue = pgForm.venue;
+    const res = await gameApi.createPrivate(payload);
+    const created = res?.data ?? {};
+    ElMessage.success(t('portal.myTeam.privateGames.created'));
+    pgDialogVisible.value = false;
+    await loadPrivateGames();
+    // 建赛成功直跳快速记录页（events/:eventId/games/:gameId/quick，带 gameId）
+    if (created.eventId != null && created.id != null) {
+      router.push(adminPath(`events/${created.eventId}/games/${created.id}/quick`));
+    }
+  } catch (e) {
+    ElMessage.error(e?.message ?? t('portal.myTeam.privateGames.createFailed'));
+  } finally {
+    pgSubmitting.value = false;
+  }
+}
+
+function goQuickRecord(g) {
+  if (pgEventId.value == null || g?.id == null) return;
+  if (!canQuickRecord.value) {
+    ElMessage.warning(t('portal.myTeam.privateGames.noQuickAccess'));
+    return;
+  }
+  router.push(adminPath(`events/${pgEventId.value}/games/${g.id}/quick`));
+}
+
+function goRecordSheet(g) {
+  if (pgEventId.value == null || g?.id == null) return;
+  // 防死路预判（与 PortalMyTeam.goQuickRecord 同款）：AdminGameDetail 无 meta.feature，走菜单 canAccess
+  if (!auth.canAccess(adminPath('events'))) {
+    ElMessage.warning(t('portal.myTeam.privateGames.noMenuAccess'));
+    return;
+  }
+  router.push(adminPath(`events/${pgEventId.value}/games/${g.id}`));
+}
+
 function onFilterChange() {
   page.value = 1;
   load();
@@ -374,6 +592,7 @@ watch(
     sortProp.value = defaultSortProp(tab.value);
     sortOrder.value = 'desc';
     loadRegistrations();
+    loadPrivateGames();
     load();
   },
   { immediate: true }
@@ -435,6 +654,74 @@ defineExpose({ reload: load });
   display: flex;
   justify-content: flex-end;
   margin-top: var(--bs-space-md);
+}
+/* ---- 私人纪录分区（任务 #70）---- */
+.pg-section {
+  border: 1px solid var(--bs-border-color, #e4e7ed);
+  border-radius: 8px;
+  padding: var(--bs-space-md);
+  margin-bottom: var(--bs-space-md);
+  background: var(--bs-bg-secondary, #fafafa);
+}
+.pg-section__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--bs-space-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--bs-space-sm);
+}
+.pg-section__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pg-section__desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--bs-text-muted);
+}
+.pg-section__empty {
+  padding: var(--bs-space-md) 0;
+  font-size: 13px;
+  color: var(--bs-text-muted);
+  text-align: center;
+}
+.pg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pg-list__item {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-sm);
+  flex-wrap: wrap;
+  padding: var(--bs-space-xs) 0;
+  border-top: 1px dashed var(--bs-border-color, #e4e7ed);
+  font-size: 13px;
+}
+.pg-list__time {
+  min-width: 150px;
+  color: var(--bs-text-muted);
+}
+.pg-list__vs {
+  flex: 1;
+  min-width: 120px;
+}
+.pg-list__score {
+  min-width: 64px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pg-list__actions {
+  display: flex;
+  gap: var(--bs-space-xs);
+}
+.pg-official-title {
+  margin: 0 0 var(--bs-space-sm);
+  font-size: 15px;
+  font-weight: 600;
 }
 @media (max-width: 640px) {
   .stats-filter--events,
