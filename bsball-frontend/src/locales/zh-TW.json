@@ -2792,6 +2792,29 @@
         "label": "快捷入口"
       }
     },
+    "profileEdit": {
+      "entry": "編輯資料",
+      "title": "編輯個人資料",
+      "name": "姓名",
+      "nameEn": "英文名",
+      "nickname": "暱稱",
+      "gender": "性別",
+      "birthDate": "出生日期",
+      "birthPlace": "出生地",
+      "throwHand": "投球手",
+      "batHand": "擊球手",
+      "height": "身高（cm）",
+      "weight": "體重（kg）",
+      "positions": "守備位置",
+      "positionsPlaceholder": "僅用於個人展示，可多選",
+      "education": "學歷",
+      "draft": "選秀",
+      "debut": "首秀",
+      "intro": "簡介",
+      "nameRequired": "請填寫姓名",
+      "saved": "個人資料已儲存",
+      "saveFailed": "個人資料儲存失敗"
+    },
     "publicProfile": {
       "title": "個人詳情"
     },

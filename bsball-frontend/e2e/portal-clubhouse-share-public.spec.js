@@ -140,7 +140,26 @@ function ownerDashboard(options = {}) {
 }
 
 async function mockShareApi(page, options = {}) {
-  const state = { publicRequests: [], claimPayload: null };
+  const state = { publicRequests: [], claimPayload: null, profileUpdatePayload: null };
+  const profile = {
+    id: 10,
+    name: '公开球员',
+    nameEn: 'PUBLIC PLAYER',
+    nickname: '小公开',
+    gender: 1,
+    positions: ['CF'],
+    profilePositions: ['CF'],
+    throwHand: 'R',
+    batHand: 'R',
+    height: 178,
+    weight: 75,
+    birthDate: '1995-05-01',
+    birthPlace: '广州',
+    education: '大学',
+    draft: '2020 第 1 轮',
+    debut: '2021-03-01',
+    intro: '个人主场分享冒烟'
+  };
   await page.addInitScript(() => {
     localStorage.setItem('bs-ball-locale', 'zh-CN');
   });
@@ -180,6 +199,15 @@ async function mockShareApi(page, options = {}) {
       await json({ code: 200, data: {} });
       return;
     }
+    if (path === '/account/player-profile' && method === 'GET') {
+      await json({ code: 200, data: profile });
+      return;
+    }
+    if (path === '/account/player-profile/10' && method === 'PUT') {
+      state.profileUpdatePayload = route.request().postDataJSON();
+      await json({ code: 200, data: { ...profile, ...state.profileUpdatePayload } });
+      return;
+    }
     if (path === '/portal/visit/record') {
       await json({ code: 200, data: {} });
       return;
@@ -210,6 +238,8 @@ test('公开主页全面开放：免登录可看，仅球星卡/个人信息/数
   await expect(page.locator('.page-actions')).not.toContainText('设置');
   await expect(page.locator('.page-actions')).not.toContainText('账户');
   await expect(page.locator('.page-actions')).not.toContainText('编辑布局');
+  await expect(page.locator('.page-actions')).not.toContainText('编辑资料');
+  await expect(page.locator('.profile-edit-entry')).toHaveCount(0);
   await expect(page.locator('.scope-select')).toHaveCount(0);
   await expect(page.locator('.scope-static').first()).toBeVisible();
   await expect(page.locator('.public-badge')).toContainText('公开只读');
@@ -263,6 +293,25 @@ test('公开主页未认领球员：已登录访客可见认领入口并提交�
   await expect(banner).toContainText('认领该球员');
   await banner.getByRole('button').click();
   await expect.poll(() => state.claimPayload).toEqual({ playerId: 10 });
+});
+
+test('/me：编辑资料入口修改出生地并保存（SELF 通道）', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT);
+  const state = await mockShareApi(page);
+  await loginAs(page, LOCAL_USER);
+
+  await page.goto(`/bs-ball/${TENANT}/me`);
+  await expect(page.locator('.identity-band')).toContainText('广州');
+  await page.locator('.profile-edit-entry').click();
+  const dialog = page.locator('.profile-edit-dialog');
+  await expect(dialog).toBeVisible();
+  const birthItem = dialog.locator('.el-form-item').filter({ hasText: '出生地' });
+  await expect(birthItem.locator('input')).toHaveValue('广州');
+  await birthItem.locator('input').fill('深圳');
+  await dialog.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => state.profileUpdatePayload).toMatchObject({ birthPlace: '深圳', name: '公开球员' });
+  await expect(dialog).toBeHidden();
+  expect(state.publicRequests.some((request) => request.startsWith('PUT /account/player-profile/10'))).toBe(true);
 });
 
 test('/me：保存长图生成预览弹窗', async ({ page }) => {
