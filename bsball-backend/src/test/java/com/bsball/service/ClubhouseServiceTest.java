@@ -21,6 +21,7 @@ import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.PlayerEventSummaryDTO;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
+import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.model.dto.PlayerStatsByEventDTO;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
@@ -72,6 +73,8 @@ class ClubhouseServiceTest {
     @Mock
     private ClubhouseMilestoneService milestoneService;
     @Mock
+    private EventHonorsService eventHonorsService;
+    @Mock
     private UserClubhouseConfigService configService;
 
     private ClubhouseService service;
@@ -89,6 +92,7 @@ class ClubhouseServiceTest {
                 statsService,
                 evaluationService,
                 milestoneService,
+                eventHonorsService,
                 configService);
     }
 
@@ -137,6 +141,39 @@ class ClubhouseServiceTest {
     }
 
     @Test
+    @DisplayName("个人荣誉按需加载：转发当前球员的生涯荣誉")
+    void honorsLoadOnDemand() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        when(playerRepository.findFirstByUserIdAndTenantIdAndDeletedAtIsNull(7L, 1L))
+                .thenReturn(Optional.of(player));
+        PlayerHonorsDto honors = new PlayerHonorsDto(10L, 0, 0, 0, List.of());
+        when(eventHonorsService.playerHonors(10L, 1L)).thenReturn(honors);
+
+        assertEquals(honors, service.getHonors(7L));
+    }
+
+    @Test
+    @DisplayName("公开个人荣誉：全面开放，未认领可读，跨租户 404")
+    void publicHonorsOpenToAll() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        PlayerHonorsDto honors = new PlayerHonorsDto(10L, 1, 1, 0, List.of());
+        when(eventHonorsService.playerHonors(10L, 1L)).thenReturn(honors);
+
+        assertEquals(honors, service.getPublicHonors(10L));
+
+        CurrentUserHolder.set(9L, 2L);
+        BusinessException error = assertThrows(BusinessException.class, () -> service.getPublicHonors(10L));
+        assertEquals(404, error.getCode());
+    }
+
+    @Test
     @DisplayName("未认领球员的账号访问驾驶舱返回 404")
     void unclaimedUserGets404() {
         when(playerRepository.findFirstByUserIdAndDeletedAtIsNull(99L)).thenReturn(Optional.empty());
@@ -177,13 +214,15 @@ class ClubhouseServiceTest {
         assertNotNull(result.get("catalog"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> moduleCatalog = (List<Map<String, Object>>) result.get("moduleCatalog");
-        assertEquals(10, moduleCatalog.size());
+        assertEquals(11, moduleCatalog.size());
         assertEquals("ranks", moduleCatalog.get(0).get("key"));
         assertEquals("evaluation", moduleCatalog.get(1).get("key"));
-        assertEquals("spray", moduleCatalog.get(2).get("key"));
-        assertEquals("milestones", moduleCatalog.get(3).get("key"));
-        assertEquals(1216, moduleCatalog.get(3).get("defaultWidth"));
-        assertEquals(500, moduleCatalog.get(3).get("defaultHeight"));
+        assertEquals("honors", moduleCatalog.get(2).get("key"));
+        assertEquals("个人荣誉", moduleCatalog.get(2).get("label"));
+        assertEquals("spray", moduleCatalog.get(3).get("key"));
+        assertEquals("milestones", moduleCatalog.get(4).get("key"));
+        assertEquals(1216, moduleCatalog.get(4).get("defaultWidth"));
+        assertEquals(500, moduleCatalog.get(4).get("defaultHeight"));
         Map<String, Object> playerStatsModule = moduleCatalog.stream()
                 .filter(row -> "playerStats".equals(row.get("key")))
                 .findFirst()

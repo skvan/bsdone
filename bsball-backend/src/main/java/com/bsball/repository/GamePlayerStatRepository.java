@@ -44,6 +44,21 @@ extends JpaRepository<GamePlayerStat, Long> {
             @Param(value = "teamId") Long teamId);
 
     /**
+     * 个人荣誉模块（Issue #307 延伸）：球员参加过的已结束赛事 ID（同租户、计入排行的比赛），
+     * 用于反查候选赛事，避免逐个扫描租户全部赛事。
+     */
+    @Query(value = "SELECT DISTINCT e.id FROM bs_game_player_stat s "
+            + "INNER JOIN bs_game g ON s.game_id = g.id "
+            + "INNER JOIN bs_event e ON g.event_id = e.id "
+            + "WHERE s.player_id = :playerId AND e.tenant_id = :tenantId AND e.status = 'ended' "
+            + "AND s.deleted_at IS NULL "
+            + "AND g.deleted_at IS NULL AND e.deleted_at IS NULL "
+            + "AND COALESCE(g.include_stats_in_ranking, true) = true "
+            + "ORDER BY e.id DESC", nativeQuery = true)
+    public List<Long> selectEndedEventIdsByPlayerAndTenant(@Param(value = "playerId") Long playerId,
+            @Param(value = "tenantId") Long tenantId);
+
+    /**
      * 赛事荣誉（Issue #307）：统计本赛事「球员 × 出场球队」的比赛场次。
      * 每行 {@code [player_id, team_id, games]}（COUNT(DISTINCT game_id)），
      * 供 Java 层取场次最多的球队作为球员赛事归属队（并列取 teamId 小者）。

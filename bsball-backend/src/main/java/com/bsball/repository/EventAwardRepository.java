@@ -10,4 +10,7 @@ import org.springframework.stereotype.Repository;
 public interface EventAwardRepository extends JpaRepository<EventAward, Long> {
     /** 某赛事全部奖项人工选择行（按奖项叠加系统推荐）。 */
     List<EventAward> findByEventId(Long eventId);
+
+    /** 某球员个人奖项人工选择行（个人荣誉模块反查候选赛事用）。 */
+    List<EventAward> findByPlayerIdAndDeletedAtIsNull(Long playerId);
 }
