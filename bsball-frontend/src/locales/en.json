@@ -677,7 +677,9 @@
         "hint": "{n} players in total (including those without game records). Click a row for details.",
         "noRecordNote": "A count of 0 means no game records yet.",
         "empty": "No player stats",
-        "settingsSaved": "Field settings saved"
+        "settingsSaved": "Field settings saved",
+        "scopeNoteAll": "Stats include non-ranking games and private events",
+        "scopeNoteOfficial": "Stats include official events only"
       },
       "import": {
         "title": "Bulk Import Players",
