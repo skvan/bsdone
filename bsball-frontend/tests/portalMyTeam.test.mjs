@@ -135,9 +135,9 @@ test('数据：player-stats 唯一来源，率值字串原样呈现（e2e 契约
   assert.ok(src.includes('GameDetailFieldSettingsDrawer'), '未复用数据项调整抽屉');
 });
 
-test('e2e testid 契约：六个 testid 齐备，快速记录落 /admin/events，默认第一队', () => {
+test('e2e testid 契约：七个 testid 齐备，快速记录落 /admin/events，默认第一队', () => {
   const page = read('views/portal/PortalMyTeam.vue');
-  for (const id of ['my-team-switcher', 'my-team-roster', 'my-team-stats', 'my-team-actions', 'my-team-empty', 'my-team-quick-record']) {
+  for (const id of ['my-team-switcher', 'my-team-roster', 'my-team-stats', 'my-team-actions', 'my-team-empty', 'my-team-quick-record', 'my-team-scope-toggle']) {
     assert.ok(page.includes(`data-testid="${id}"`), `缺少 testid ${id}`);
   }
   assert.ok(page.includes(':data-testid="`my-team-option-${team.id}`"'), '缺少逐队选项 testid');
@@ -175,12 +175,14 @@ test('myteam 组件与主页的相对 import 全部可解析（防目录深度�
   }
 });
 
-test('样式：my-team.css 作用域令牌映射 + 骨架高度适配 + 守备 tab 隐藏', () => {
+test('样式：my-team.css 作用域令牌映射 + 骨架高度适配 + 守备 tab 可见（#806 移除隐藏）', () => {
   const css = read('styles/my-team.css');
   assert.ok(css.includes('.my-team-page'), '缺少页面作用域');
   assert.ok(css.includes('--bs-'), '未消费 --bs-* 设计令牌');
   assert.ok(css.includes('.my-team-main.admin-main'), '缺少 AdminListScaffold 高度适配');
-  assert.ok(css.includes('#tab-fielding') && css.includes('#pane-fielding'), '守备 tab 未隐藏（端点无守备输出）');
+  // 任务 #806 起端点含守备输出：隐藏规则必须移除（恢复抽屉守备 tab）
+  assert.ok(!css.includes('#tab-fielding'), '守备 tab 隐藏规则未移除');
+  assert.ok(!css.includes('#pane-fielding'), '守备 pane 隐藏规则未移除');
   const page = read('views/portal/PortalMyTeam.vue');
   assert.ok(page.includes("import '../../styles/my-team.css'"), '样式未接线');
 });
@@ -196,10 +198,14 @@ test('i18n：五语 portal.myTeam.* 键齐全同构，en 无汉字，既有 nav 
   for (const key of [
     'nav.myTeam', 'nav.myClubhouse', 'title', 'lead', 'checking', 'switchTeam',
     'loadTeamsFailed', 'emptyTeams', 'emptyTeamsDesc', 'actions.quickRecord',
+    'actions.leagueData', 'actions.privateData',
     'tabs.roster', 'tabs.stats', 'detail.title', 'detail.openPortal',
     'roster.searchPlaceholder', 'roster.invite', 'roster.import', 'roster.removeConfirm',
     'edit.title', 'edit.currentRequired', 'stats.batting', 'stats.pitching',
-    'stats.hint', 'stats.fieldSettings', 'import.title', 'import.done'
+    'stats.hint', 'stats.fieldSettings', 'stats.scopeNotePrivate', 'stats.privateSection',
+    'standing.title', 'standing.empty',
+    'officialGames.title', 'officialGames.empty', 'officialGames.isHome', 'officialGames.isAway',
+    'import.title', 'import.done'
   ]) {
     assert.ok(base.includes(key), `zh-TW 缺少关键键 ${key}`);
   }
@@ -212,5 +218,113 @@ test('i18n：五语 portal.myTeam.* 键齐全同构，en 无汉字，既有 nav 
   for (const key of enFlat) {
     const value = key.split('.').reduce((o, k) => o[k], en);
     assert.ok(!/[\u4e00-\u9fff]/.test(String(value)), `en portal.myTeam.${key} 含汉字`);
+  }
+});
+
+// ===== 任务 #806：MY TEAM 主页优化（口径切换＋守备＋hero 标题） =====
+
+test('#806 hero：标题=MY TEAM · 球队全称（缺省回落语言包 title）＋口径切换按钮接线', () => {
+  const page = read('views/portal/PortalMyTeam.vue');
+  assert.ok(page.includes('{{ heroTitle }}'), 'hero 标题未接 heroTitle');
+  assert.ok(page.includes('`MY TEAM · ${name}`'), '标题不是「MY TEAM · 球队全称」格式');
+  assert.ok(page.includes(": t('portal.myTeam.title')"), '球队名缺省未回落语言包 title');
+  assert.ok(page.includes("statsViewMode = ref('private')"), 'viewMode 未默认 private');
+  assert.ok(page.includes('data-testid="my-team-scope-toggle"'), '缺少口径切换按钮 testid');
+  assert.ok(page.includes(':view-mode="statsViewMode"'), 'viewMode 未传给 MyTeamStatsPanel');
+  assert.ok(page.includes("t('portal.myTeam.actions.leagueData')"), '切换按钮文案缺 leagueData');
+  assert.ok(page.includes("t('portal.myTeam.actions.privateData')"), '切换按钮文案缺 privateData');
+});
+
+test('#806 viewMode 两态：load 带 statsScope 重查＋切换重置过滤器/分页/排序（口径对应约束）', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  assert.ok(src.includes("viewMode: { type: String, default: 'private' }"), '缺少 viewMode prop');
+  assert.ok(
+    src.includes("statsScope: props.viewMode === 'official' ? 'official' : 'private'"),
+    'load 未带 statsScope（两态重查口径不符）'
+  );
+  // 赛事过滤器与口径对应（拍板约束）：private=私人赛事单项 / official=正式报名清单
+  assert.ok(
+    src.includes("pgPrivateEventName.value ?? t('portal.myTeam.privateGames.title')"),
+    'private 模式赛事选项未用私人赛事单项'
+  );
+  assert.ok(src.includes('return registrations.value ?? []'), 'official 模式赛事选项未用报名清单');
+  // 切换重置：selectedEvents/selectedYears/gameMode/分页清空，避免残留他口径选项
+  const watchIdx = src.indexOf('() => props.viewMode');
+  assert.ok(watchIdx >= 0, '缺少 viewMode watch');
+  const watchBody = src.slice(watchIdx, src.indexOf('});', watchIdx));
+  for (const token of ["selectedEvents.value = []", "selectedYears.value = []", "gameMode.value = ''", 'page.value = 1', 'ogPage.value = 1']) {
+    assert.ok(watchBody.includes(token), `切换视图未重置 ${token}`);
+  }
+});
+
+test('#806 联盟视图：战绩卡（standings 本队行）＋逐场列表（official-games）', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  // 战绩卡：零后端改动复用 /stats/standings
+  assert.ok(src.includes('statsApi.getStandings('), '战绩卡未复用 standings');
+  assert.ok(
+    src.includes('list.find((r) => Number(r.teamId) === Number(props.team.id))'),
+    '未按 teamId 取本队行'
+  );
+  assert.ok(src.includes('data-testid="my-team-standing"'), '缺少战绩卡 testid');
+  for (const key of ['stats.col.win', 'stats.col.draw', 'stats.col.loss', 'stats.col.winRate', 'stats.col.recentRecord']) {
+    assert.ok(src.includes(`t('${key}')`), `战绩卡缺标签 ${key}`);
+  }
+  assert.ok(
+    src.includes('`${r.recentW ?? 0}-${r.recentD ?? 0}-${r.recentL ?? 0}`'),
+    '近期战绩格式不符（recentW-D-L）'
+  );
+  // 逐场列表：official-games 封装＋本队视角结果标＋final 可进记录表（防死路）
+  assert.ok(src.includes('myTeamOfficialGames(props.team.id'), '逐场列表未走 official-games 封装');
+  assert.ok(src.includes('data-testid="my-team-official-games"'), '缺少逐场列表 testid');
+  assert.ok(src.includes('function ogResultKind(g)'), '缺少本队视角结果判定');
+  assert.ok(src.includes('@click="goRecordSheet(g)"'), 'final 行未接记录表跳转');
+});
+
+test('#806 守备 tab：三态可见＋抽屉守备组接线＋gp 资格行口径列名', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  assert.ok(src.includes("t('stats.fielding')"), '缺少守备 tab 标签');
+  assert.ok(src.includes('name="fielding"'), '守备 pane name 不符');
+  assert.ok(src.includes('meta.STATS_FIELDING_COLS'), '守备列宇宙未接');
+  assert.ok(src.includes('fielding: { order: saved?.fielding?.order'), 'localSettings 未存守备');
+  assert.ok(src.includes("'fieldingGp'"), '守备默认排序字段不符（gp 资格行口径）');
+});
+
+test('#806 scopeNote 三态文案（all/official/private）＋API 封装', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  for (const key of ['portal.myTeam.stats.scopeNoteAll', 'portal.myTeam.stats.scopeNoteOfficial', 'portal.myTeam.stats.scopeNotePrivate']) {
+    assert.ok(src.includes(`t('${key}')`), `scopeNote 缺 ${key}`);
+  }
+  const api = read('api/business.js');
+  assert.ok(
+    api.includes('myTeamOfficialGames: (teamId, params = {}) =>')
+      && api.includes('fetchManageListResult(`/api/team/${teamId}/official-games`, params)'),
+    '缺少 official-games 封装'
+  );
+});
+
+test('#806 评审修复：胜率 formatPct 口径＋标题分流＋postponed 状态＋换队重置', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  // M1：winPct 走 formatPct（0-1 double → '.667'，照门户积分榜），缺失显 —
+  assert.ok(
+    src.includes("standingRow.winPct == null ? '—' : formatPct(standingRow.winPct)"),
+    '胜率未走 formatPct 格式化'
+  );
+  assert.ok(
+    src.includes("return number >= 1 ? '1.000' : number.toFixed(3).replace(/^0/, '');"),
+    'formatPct 口径与门户积分榜不一致'
+  );
+  // M2：数据区标题随视图口径分流（联盟/私人），不再无条件显示「正式数据」
+  assert.ok(
+    src.includes("t(viewMode === 'official' ? 'portal.myTeam.stats.officialSection' : 'portal.myTeam.stats.privateSection')"),
+    '数据区标题未按视图口径分流'
+  );
+  // m1：postponed 状态映射（此前误回退「未开始」）
+  assert.ok(src.includes("postponed: 'statusPostponed'"), 'PG_STATUS_KEYS 缺 postponed');
+  // m2：换队重置战绩卡与逐场列表（对齐 viewMode watch）
+  const teamWatchIdx = src.indexOf('() => props.team.id');
+  assert.ok(teamWatchIdx >= 0, '缺少 team.id watch');
+  const teamWatchBody = src.slice(teamWatchIdx, src.indexOf('immediate: true', teamWatchIdx));
+  for (const token of ['standingRow.value = null', 'standingError.value = null', 'ogGames.value = []', 'ogTotal.value = 0', 'ogError.value = null']) {
+    assert.ok(teamWatchBody.includes(token), `换队 watch 未重置 ${token}`);
   }
 });

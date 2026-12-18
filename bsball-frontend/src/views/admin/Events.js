@@ -51,7 +51,7 @@ var tt={
       ]
     }
     ,U=qe(),z=c([]),P=c([]),L=c(!1),w=c(!1),D=c(null),o=I({
-      name:"",leagueId:null,season:"",startDate:"",endDate:"",status:"draft",gameMode:"BASEBALL",description:"",formatConfig:{formatType:"SINGLE_ROUND_ROBIN",pointsWin:2,pointsDraw:1,pointsLoss:0,groupCount:2,advancePerGroup:2,thirdPlace:!0,bracketSize:8},specialRules:{extraBatter:!1,forceHalf:!0,ohtaniRule:!1,softballReentry:!1}
+      name:"",leagueId:null,season:"",startDate:"",endDate:"",status:"draft",gameMode:"BASEBALL",eventScope:"official",description:"",formatConfig:{formatType:"SINGLE_ROUND_ROBIN",pointsWin:2,pointsDraw:1,pointsLoss:0,groupCount:2,advancePerGroup:2,thirdPlace:!0,bracketSize:8},specialRules:{extraBatter:!1,forceHalf:!0,ohtaniRule:!1,softballReentry:!1}
     }
     ),C=I({
       keyword:""
@@ -99,8 +99,15 @@ var tt={
       }
       [n||"draft"]||"info"
     }
+    // ---- 赛事类型标签（任务 #67 数据边界一期；team_private 不入排行与公开数据） ----
+    function scopeLabel(n){
+      return n==="team_private"?"私人":"正式"
+    }
+    function scopeTag(n){
+      return n==="team_private"?"warning":"info"
+    }
     async function O(n){
-      D.value=n?.id??null,o.name=n?.name??"",o.leagueId=n?.leagueId??null,o.season=n?.season??"",o.startDate=n?.startDate??"",o.endDate=n?.endDate??"",o.status=n?.status??"draft",o.gameMode=n?.gameMode??"BASEBALL",o.description=n?.description??"",o.formatConfig={formatType:n?.formatType??"SINGLE_ROUND_ROBIN",pointsWin:n?.pointsWin??2,pointsDraw:n?.pointsDraw??1,pointsLoss:n?.pointsLoss??0,groupCount:n?.groupCount??2,advancePerGroup:n?.advancePerGroup??2,thirdPlace:n?.thirdPlace!==!1,bracketSize:n?.bracketSize??8},o.specialRules={extraBatter:!1,forceHalf:!0,ohtaniRule:!1,softballReentry:!1},hasEventRules.value=!1,leagueCapabilityEnabled.value=!1;
+      D.value=n?.id??null,o.name=n?.name??"",o.leagueId=n?.leagueId??null,o.season=n?.season??"",o.startDate=n?.startDate??"",o.endDate=n?.endDate??"",o.status=n?.status??"draft",o.gameMode=n?.gameMode??"BASEBALL",o.eventScope=n?.eventScope??"official",o.description=n?.description??"",o.formatConfig={formatType:n?.formatType??"SINGLE_ROUND_ROBIN",pointsWin:n?.pointsWin??2,pointsDraw:n?.pointsDraw??1,pointsLoss:n?.pointsLoss??0,groupCount:n?.groupCount??2,advancePerGroup:n?.advancePerGroup??2,thirdPlace:n?.thirdPlace!==!1,bracketSize:n?.bracketSize??8},o.specialRules={extraBatter:!1,forceHalf:!0,ohtaniRule:!1,softballReentry:!1},hasEventRules.value=!1,leagueCapabilityEnabled.value=!1;
       if(n?.id)try{
         const e=await E.get(n.id),t=e?.specialRules;
         if(t){
@@ -338,6 +345,21 @@ var tt={
               ,1032,["type"])]),_:1
             }
             ),t(m,{
+              label:"类型",width:"80"
+            }
+            ,{
+              default:a(({
+                row:s
+              }
+              )=>[t(ge,{
+                type:scopeTag(s.eventScope),size:"small"
+              }
+              ,{
+                default:a(()=>[i(_(scopeLabel(s.eventScope)),1)]),_:2
+              }
+              ,1032,["type"])]),_:1
+            }
+            ),t(m,{
               prop:"createdAt",label:"创建时间",width:"160",sortable:"custom","sort-orders":["ascending","descending"]
             }
             ,{
@@ -535,6 +557,27 @@ var tt={
               }
               ),t(b,{
                 label:"垒球",value:"SOFTBALL"
+              }
+              )]),_:1
+            }
+            ,8,["modelValue"])]),_:1
+          }
+          ),t(r,{
+            label:"赛事类型"
+          }
+          ,{
+            default:a(()=>[t(M,{
+              modelValue:o.eventScope,"onUpdate:modelValue":e[26]||(e[26]=l=>o.eventScope=l),placeholder:"选择赛事类型",style:{
+                width:"100%"
+              }
+              
+            }
+            ,{
+              default:a(()=>[t(b,{
+                label:"正式赛事",value:"official"
+              }
+              ),t(b,{
+                label:"球队私人",value:"team_private"
               }
               )]),_:1
             }

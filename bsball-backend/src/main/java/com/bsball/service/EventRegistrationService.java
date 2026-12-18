@@ -1,6 +1,7 @@
 package com.bsball.service;
 
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EventRosterPlayerDto;
 import com.bsball.model.dto.EventTeamDto;
@@ -63,6 +64,8 @@ public class EventRegistrationService {
     private final PlayerService playerService;
     private final ResourceGuard resourceGuard;
     private final TenantQueryPolicyService tenantQueryPolicyService;
+    /** 任务 #70（数据边界二期）：球队私人赛事 lazy 创建的真实实现在 EventService；本服务转发供 GameService 消费。 */
+    private final EventService eventService;
 
     public EventRegistrationService(EventRepository eventRepository,
             TeamRepository teamRepository,
@@ -75,7 +78,8 @@ public class EventRegistrationService {
             GameLineupSubmissionRepository gameLineupSubmissionRepository,
             PlayerService playerService,
             ResourceGuard resourceGuard,
-            TenantQueryPolicyService tenantQueryPolicyService) {
+            TenantQueryPolicyService tenantQueryPolicyService,
+            EventService eventService) {
         this.eventRepository = eventRepository;
         this.teamRepository = teamRepository;
         this.playerRepository = playerRepository;
@@ -88,11 +92,62 @@ public class EventRegistrationService {
         this.playerService = playerService;
         this.resourceGuard = resourceGuard;
         this.tenantQueryPolicyService = tenantQueryPolicyService;
+        this.eventService = eventService;
     }
 
     /**
+     * 任务 #70（数据边界二期）：球队私人赛事 lazy 创建——转发 {@link EventService#getOrCreateTeamPrivateEvent}。
+     * <p>GameService 已注入本服务；转发避免 GameService 新增对 EventService 的耦合。</p>
+     */
+    public Event getOrCreateTeamPrivateEvent(long tenantId, Long teamId) {
+        return this.eventService.getOrCreateTeamPrivateEvent(tenantId, teamId);
+    }
+    
+    /**
+     * 任务 #70（数据边界二期）：私人比赛主/客队校验——本租户、未软删、互异；
+     * 客队可为任意本租户他队（不要求操作者对客队的管理权）。
+     */
+    public void assertPrivateGameTeams(long tenantId, Long homeTeamId, Long awayTeamId) {
+        if (homeTeamId == null || awayTeamId == null) {
+            throw new BusinessException(400, "主队与对手球队均必选");
+        }
+        if (homeTeamId.equals(awayTeamId)) {
+            throw new BusinessException(400, "对手球队不能与本队相同");
+        }
+        for (Long teamId : new Long[]{homeTeamId, awayTeamId}) {
+            Team t = this.teamRepository.findById(teamId).orElse(null);
+            if (t == null || t.getDeletedAt() != null || !Objects.equals(t.getTenantId(), Long.valueOf(tenantId))) {
+                throw new BusinessException(400, "球队不存在或无权使用");
+            }
+        }
+    }
+    
+    /**
+     * 任务 #70（数据边界二期）：私人比赛登记行幂等维护（建赛时为主客两队落 confirmed 行）。
+     * <p>方案 A：bs_event_team 参赛登记是可见赛事的球队派生源（ScopeQuerySupport.visibleEventIds）——
+     * 主队与客队负责人由此天然可见本队私人赛事与比赛；既有登记行（invited/confirmed）一律跳过不写。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void ensureConfirmedRegistration(long tenantId, Long eventId, Long teamId) {
+        if (eventId == null || teamId == null) {
+            return;
+        }
+        EventTeam existing = this.eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(eventId, teamId).orElse(null);
+        if (existing != null) {
+            return;
+        }
+        EventTeam row = new EventTeam();
+        row.setTenantId(Long.valueOf(tenantId));
+        row.setEventId(eventId);
+        row.setTeamId(teamId);
+        row.setStatus(EventTeam.STATUS_CONFIRMED);
+        row.setConfirmedAt(LocalDateTime.now());
+        this.eventTeamRepository.save(row);
+    }
+    
+    /**
      * 邀请球队参赛（幂等）：不存在→新建 invited；declined→重邀重置（清空确认/谢绝/提交时间）；
-     * invited/confirmed→跳过不写。被邀球队须与本赛事同租户。赛事行悲观锁串行化并发邀请。
+     * invited/confirmed→跳过不写。被邀球队须与本赛事同租户。赛事行悲观锁串行化 并发邀请。
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> inviteTeams(Long eventId, List<Long> teamIds, String remark) {
@@ -200,7 +255,13 @@ public class EventRegistrationService {
     /** 赛事侧参赛列表（含球队名/徽与名单人数）。 */
     public List<EventTeamDto> listEventTeams(Long eventId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // 任务 #73（M2）：匿名/门户直达私人赛事的参赛队列表 → 404（与 EventService.get D1 同款，
+        // 隐藏存在性，文案一致）；管理上下文（manage）不收口。roster 端点不在此列
+        // （私人赛事情景选人池为空，无实质泄露）。
+        if (!ScopeContextHolder.isManage() && Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(404, "赛事不存在");
+        }
         List<EventTeam> regs = this.eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(eventId);
         if (regs.isEmpty()) {
             return List.of();
@@ -257,6 +318,11 @@ public class EventRegistrationService {
         for (EventTeam r : regs) {
             Event ev = events.get(r.getEventId());
             if (ev == null || ev.getDeletedAt() != null) {
+                continue;
+            }
+            // 任务 #73（m3，D-2 拍板=过滤）：报名列表语义不含私人赛事（实为快录纪录容器，
+            // 已在 MY TEAM 私人纪录区块展示；方案 A 自动补登的 confirmed 行不再混入报名列表）
+            if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
                 continue;
             }
             long count = this.eventRosterPlayerRepository.countByEventIdAndTeamIdAndDeletedAtIsNull(r.getEventId(), teamId);
@@ -371,7 +437,17 @@ public class EventRegistrationService {
 
     /** 阵容限制启用判定：赛事存在任意有效参赛记录（含仅邀请）即启用（Issue #310 决策 5）。 */
     public boolean eventRestricted(Long eventId) {
-        return eventId != null && this.eventTeamRepository.existsByEventIdAndDeletedAtIsNull(eventId);
+        if (eventId == null) {
+            return false;
+        }
+        if (!this.eventTeamRepository.existsByEventIdAndDeletedAtIsNull(eventId)) {
+            return false;
+        }
+        // 任务 #73（B1）：私人赛事的 bs_event_team 行为快录建赛自动补登（方案 A），不构成报名制
+        // 阵容门槛——否则 restricted=true 会锁死私人比赛快录链路（选人池空/阵容 400/统计首记 400）。
+        // 查询顺序：先 exists（无登记行零附加开销），仅已判 restricted 的赛事情景再多一次主键查。
+        Event ev = this.eventRepository.findById(eventId).orElse(null);
+        return ev == null || !Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope());
     }
 
     /**

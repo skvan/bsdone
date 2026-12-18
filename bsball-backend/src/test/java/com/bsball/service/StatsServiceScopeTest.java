@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -197,7 +198,7 @@ class StatsServiceScopeTest {
         verifyNoInteractions(playerStatsMapper);
     }
 
-    // ===== 任務 #37：名冊全體球員數據 getTeamPlayerStats =====
+    // ===== 任務 #37：名冊全體球員數據 getTeamPlayerStats（任務 #67：internalView 上下文分流） =====
 
     @Test
     @DisplayName("名冊數據：完全無逐場紀錄的球員仍回傳，數值 0、率值 0/-")
@@ -210,14 +211,15 @@ class StatsServiceScopeTest {
         row.put("iscurrent", true);
         row.put("teamid", 2L);
         row.put("teamname", "猎豹");
-        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null)).thenReturn(1L);
-        when(statsLeadersMapper.selectTeamPlayerStatsPage(1L, 2L, null, null, null, null,
+        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null, false, null)).thenReturn(1L);
+        when(statsLeadersMapper.selectTeamPlayerStatsPage(1L, 2L, null, null, null, null, false, null,
                 "q.playerId DESC, q.playerid ASC", 20, 0L)).thenReturn(List.of(row));
 
         PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
-                2L, null, null, null, null, null, 1, 20, null, null);
+                2L, null, false, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(1L, pr.getTotal());
+        assertEquals("official", pr.getMeta().get("statsScope"));
         assertEquals(1, pr.getList().size());
         Map<String, Object> out = pr.getList().get(0);
         assertEquals(10L, out.get("playerId"));
@@ -243,7 +245,7 @@ class StatsServiceScopeTest {
     @DisplayName("名冊數據：visibleTeamIds 不含目標球隊 → 空頁且不查庫")
     void teamPlayerStatsScopeBlocksOtherTeam() {
         PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
-                2L, List.of(9L), null, null, null, null, 1, 20, null, null);
+                2L, List.of(9L), false, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(0L, pr.getTotal());
         assertTrue(pr.getList().isEmpty());
@@ -254,7 +256,7 @@ class StatsServiceScopeTest {
     @DisplayName("名冊數據：visibleTeamIds 空集 → 空頁且不查庫")
     void teamPlayerStatsScopeEmptySetShortCircuits() {
         PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
-                2L, List.of(), null, null, null, null, 1, 20, null, null);
+                2L, List.of(), false, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(0L, pr.getTotal());
         assertTrue(pr.getList().isEmpty());
@@ -264,29 +266,29 @@ class StatsServiceScopeTest {
     @Test
     @DisplayName("名冊數據：visibleTeamIds 命中目標球隊 → 正常查詢")
     void teamPlayerStatsScopeAllowsOwnTeam() {
-        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null)).thenReturn(0L);
+        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null, false, null)).thenReturn(0L);
 
         PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
-                2L, List.of(2L, 9L), null, null, null, null, 1, 20, null, null);
+                2L, List.of(2L, 9L), false, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(0L, pr.getTotal());
-        verify(statsLeadersMapper).countTeamPlayerStats(1L, 2L, null, null, null, null);
+        verify(statsLeadersMapper).countTeamPlayerStats(1L, 2L, null, null, null, null, false, null);
     }
 
     @Test
     @DisplayName("名冊數據：分頁 offset/limit 與排序白名單透傳")
     void teamPlayerStatsPaginationAndSort() {
-        when(statsLeadersMapper.countTeamPlayerStats(any(), any(), any(), any(), any(), any())).thenReturn(45L);
-        when(statsLeadersMapper.selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(),
-                anyString(), anyInt(), anyLong())).thenReturn(List.of());
+        when(statsLeadersMapper.countTeamPlayerStats(any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(45L);
+        when(statsLeadersMapper.selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(), anyBoolean(),
+                any(), anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
-        statsService.getTeamPlayerStats(2L, null, null, null, null, null, 3, 10, "hr", "asc");
+        statsService.getTeamPlayerStats(2L, null, false, null, null, null, null, null, 3, 10, "hr", "asc");
 
         ArgumentCaptor<String> orderBy = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Integer> limit = ArgumentCaptor.forClass(Integer.class);
         ArgumentCaptor<Long> offset = ArgumentCaptor.forClass(Long.class);
-        verify(statsLeadersMapper).selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(),
-                orderBy.capture(), limit.capture(), offset.capture());
+        verify(statsLeadersMapper).selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(), anyBoolean(),
+                any(), orderBy.capture(), limit.capture(), offset.capture());
         assertEquals("q.hr ASC, q.playerid ASC", orderBy.getValue());
         assertEquals(10, limit.getValue());
         assertEquals(20L, offset.getValue());
@@ -295,33 +297,128 @@ class StatsServiceScopeTest {
     @Test
     @DisplayName("名冊數據：非法 sortProp 回退 playerId DESC（契約預設 desc）")
     void teamPlayerStatsInvalidSortPropFallsBack() {
-        when(statsLeadersMapper.countTeamPlayerStats(any(), any(), any(), any(), any(), any())).thenReturn(1L);
-        when(statsLeadersMapper.selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(),
-                anyString(), anyInt(), anyLong())).thenReturn(List.of());
+        when(statsLeadersMapper.countTeamPlayerStats(any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(1L);
+        when(statsLeadersMapper.selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(), anyBoolean(),
+                any(), anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
-        statsService.getTeamPlayerStats(2L, null, null, null, null, null, 1, 20, "dropTable", "asc");
+        statsService.getTeamPlayerStats(2L, null, false, null, null, null, null, null, 1, 20, "dropTable", "asc");
 
         ArgumentCaptor<String> orderBy = ArgumentCaptor.forClass(String.class);
-        verify(statsLeadersMapper).selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(),
-                orderBy.capture(), anyInt(), anyLong());
+        verify(statsLeadersMapper).selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(), anyBoolean(),
+                any(), orderBy.capture(), anyInt(), anyLong());
         assertEquals("q.playerId DESC, q.playerid ASC", orderBy.getValue());
     }
 
     @Test
     @DisplayName("名冊數據：total=0 不查頁；teamId=null 直接空頁")
     void teamPlayerStatsZeroTotalSkipsPageQuery() {
-        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null)).thenReturn(0L);
+        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null, false, null)).thenReturn(0L);
 
         PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
-                2L, null, null, null, null, null, 1, 20, null, null);
+                2L, null, false, null, null, null, null, null, 1, 20, null, null);
 
         assertEquals(0L, pr.getTotal());
-        verify(statsLeadersMapper, never()).selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(),
-                anyString(), anyInt(), anyLong());
+        verify(statsLeadersMapper, never()).selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(), anyBoolean(),
+                any(), anyString(), anyInt(), anyLong());
 
         PageResult<Map<String, Object>> nullTeam = statsService.getTeamPlayerStats(
-                null, null, null, null, null, null, 1, 20, null, null);
+                null, null, false, null, null, null, null, null, 1, 20, null, null);
         assertEquals(0L, nullTeam.getTotal());
+    }
+
+    @Test
+    @DisplayName("名冊數據：internalView=true 管理上下文透傳 mapper，meta.statsScope=all")
+    void teamPlayerStatsInternalViewTagsMetaAll() {
+        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null, true, null)).thenReturn(1L);
+        when(statsLeadersMapper.selectTeamPlayerStatsPage(1L, 2L, null, null, null, null, true, null,
+                "q.playerId DESC, q.playerid ASC", 20, 0L)).thenReturn(List.of(Map.of("playerid", 10L)));
+
+        PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
+                2L, null, true, null, null, null, null, null, 1, 20, null, null);
+
+        assertEquals("all", pr.getMeta().get("statsScope"));
+        verify(statsLeadersMapper).countTeamPlayerStats(1L, 2L, null, null, null, null, true, null);
+        verify(statsLeadersMapper).selectTeamPlayerStatsPage(1L, 2L, null, null, null, null, true, null,
+                "q.playerId DESC, q.playerid ASC", 20, 0L);
+    }
+
+    // ===== 任務 #806：statsScope 三態分流＋守備聚合映射 =====
+
+    @Test
+    @DisplayName("名冊數據：statsScope=private 透傳 mapper，meta.statsScope=private")
+    void teamPlayerStatsPrivateScopePassesToMapper() {
+        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null, false, "private")).thenReturn(0L);
+
+        PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
+                2L, null, false, "private", null, null, null, null, 1, 20, null, null);
+
+        assertEquals("private", pr.getMeta().get("statsScope"));
+        verify(statsLeadersMapper).countTeamPlayerStats(1L, 2L, null, null, null, null, false, "private");
+    }
+
+    @Test
+    @DisplayName("名冊數據：statsScope=official → mapper 私人參數為 null（走 official 過濾），meta.statsScope=official")
+    void teamPlayerStatsOfficialScopeTagsMetaOfficial() {
+        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null, false, null)).thenReturn(0L);
+
+        PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
+                2L, null, false, "official", null, null, null, null, 1, 20, null, null);
+
+        assertEquals("official", pr.getMeta().get("statsScope"));
+        verify(statsLeadersMapper).countTeamPlayerStats(1L, 2L, null, null, null, null, false, null);
+    }
+
+    @Test
+    @DisplayName("名冊數據：守備聚合映射（gp 資格行口徑分列 fieldingGp；tcPct 率值字串）")
+    void teamPlayerStatsFieldingMapping() {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("playerid", 10L);
+        row.put("playername", "张三");
+        row.put("fieldinggp", 3);
+        row.put("fieldinggs", 1);
+        row.put("inn", 6.0);
+        row.put("tc", 5);
+        row.put("po", 3);
+        row.put("a", 1);
+        row.put("e", 1);
+        row.put("dp", 1);
+        row.put("pb", 0);
+        row.put("catchercs", 0);
+        row.put("catchersb", 0);
+        row.put("tcpct", 0.5);
+        when(statsLeadersMapper.countTeamPlayerStats(1L, 2L, null, null, null, null, false, null)).thenReturn(1L);
+        when(statsLeadersMapper.selectTeamPlayerStatsPage(1L, 2L, null, null, null, null, false, null,
+                "q.playerId DESC, q.playerid ASC", 20, 0L)).thenReturn(List.of(row));
+
+        PageResult<Map<String, Object>> pr = statsService.getTeamPlayerStats(
+                2L, null, false, null, null, null, null, null, 1, 20, null, null);
+
+        Map<String, Object> out = pr.getList().get(0);
+        assertEquals(3, out.get("fieldingGp"));
+        assertEquals(1, out.get("fieldingGs"));
+        assertEquals(6.0, out.get("inn"));
+        assertEquals(5, out.get("tc"));
+        assertEquals(3, out.get("po"));
+        assertEquals(1, out.get("a"));
+        assertEquals(1, out.get("e"));
+        assertEquals(1, out.get("dp"));
+        assertEquals(0, out.get("pb"));
+        assertEquals("0.5", out.get("tcPct"));
+    }
+
+    @Test
+    @DisplayName("名冊數據：排序白名單含守備欄（fieldingGp）")
+    void teamPlayerStatsFieldingSortWhitelist() {
+        when(statsLeadersMapper.countTeamPlayerStats(any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenReturn(1L);
+        when(statsLeadersMapper.selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(), anyBoolean(),
+                any(), anyString(), anyInt(), anyLong())).thenReturn(List.of());
+
+        statsService.getTeamPlayerStats(2L, null, false, null, null, null, null, null, 1, 20, "fieldingGp", "desc");
+
+        ArgumentCaptor<String> orderBy = ArgumentCaptor.forClass(String.class);
+        verify(statsLeadersMapper).selectTeamPlayerStatsPage(any(), any(), any(), any(), any(), any(), anyBoolean(),
+                any(), orderBy.capture(), anyInt(), anyLong());
+        assertEquals("q.fieldingGp DESC, q.playerid ASC", orderBy.getValue());
     }
 
     @Test

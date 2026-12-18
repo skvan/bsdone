@@ -429,6 +429,10 @@ public class ClubhouseService {
         }
         return eventRepository.findAllById(eventIds).stream()
                 .filter(event -> event.getDeletedAt() == null && Objects.equals(tenantId, event.getTenantId()))
+                // 任务 #73（M1）：公开个人主页（guest 可达）不下发私人赛事（confirmed 登记行
+                // 来自方案 A 建赛自动补登）——泄露私人赛事名/积分排名；随 events 过滤，
+                // primaryEventName/standing 自然不会命中私人赛事实例。
+                .filter(event -> !Event.SCOPE_TEAM_PRIVATE.equals(event.getEventScope()))
                 .sorted(this::compareEventPriority)
                 .toList();
     }

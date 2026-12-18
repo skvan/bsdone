@@ -96,10 +96,14 @@ public class ResourceGuard {
      * team 维度分支（任务 #36）：仅当 home/away teamId 命中自有球队集合，
      * 且 bs_event_team 存在同赛事同球队的未软删参赛登记时才放行。
      * <p>双重核对缺一不可：光命中 teamIds 不足以证明该队参与该赛事（防跨赛事越权）。</p>
+     * <p>任务 #73（B2）：私人比赛（eventScope=team_private）仅主队负责人放行——客队负责人
+     * 借 team 分支＋登记行（方案 A 建赛时自动补登）越权写私人比赛，须拦（主队可写、客队只读规格）。</p>
      */
     private boolean canManageGameByTeam(EffectiveScope s, Game g, Event ev) {
         if (eventTeamRepository == null || ev.getId() == null) return false;
-        Long[] sides = new Long[]{g.getHomeTeamId(), g.getAwayTeamId()};
+        Long[] sides = Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())
+                ? new Long[]{g.getHomeTeamId()}
+                : new Long[]{g.getHomeTeamId(), g.getAwayTeamId()};
         for (Long teamId : sides) {
             if (teamId == null || !s.canManageTeam(teamId)) continue;
             if (eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(ev.getId(), teamId).isPresent()) return true;
@@ -108,10 +112,31 @@ public class ResourceGuard {
     }
 
     /**
+     * 任务 #70（数据边界二期）：快录新建私人比赛写保护（POST /game/private 唯一权限闸门）。
+     * <p>不受限（超管/租管）直通；受限身份须同时满足：本租户 quick_record 功能授权 ＋ 主队 ∈ 自有球队集合
+     * （规格拍板：主队可写、客队只读、他队 403；联盟管理员对私人赛事无特殊权——赛事非其联盟举办）。</p>
+     * <p>该端点不在 sys_api 登记（canUserAccessApi 对未登记路径默认放行过滤器层），服务层守卫是唯一权限边界。</p>
+     */
+    public void assertCanCreatePrivateGame(Long homeTeamId) {
+        EffectiveScope s = accountScopeService.resolveCurrent();
+        if (s.isUnrestrictedInTenant()) return;
+        Long uid = CurrentUserHolder.get();
+        Long tid = CurrentUserHolder.getTenantId();
+        if (uid == null || tid == null || userFeatureGrantService == null
+                || !userFeatureGrantService.hasFeature(uid, tid, UserFeatureGrantService.FEATURE_QUICK_RECORD)) {
+            throw new BusinessException(403, "无权创建私人比赛");
+        }
+        if (homeTeamId == null || !s.canManageTeam(homeTeamId)) throw new BusinessException(403, "无权创建私人比赛");
+    }
+
+    /**
      * 快速纪录通道写保护（任务 #36）：与既有管理权判定为「或」关系。
      * <p>先走 {@link #assertCanManageGame}（不受限 / 联盟 / 球队维度）；被拒时，
      * 若当前账号在本租户已被授予 quick_record 功能，且比赛属本租户、已关联赛事，则放行。</p>
      * <p>功能授权只放宽「资料范围」，不放宽租户隔离与存在性校验。</p>
+     * <p>任务 #70（数据边界二期）收紧：私人比赛（eventScope=team_private）的 quick_record 通道
+     * 额外要求操作者绑定球队含主队（保存/快照/换人全走此守卫；主队负责人经 assertCanManageGame
+     * 的 team 分支已放行，此处兜底拦截「他队绑定账号借 quick_record 越权写主队私人比赛」）。</p>
      */
     public void assertCanRecordGame(Long gameId) {
         try {
@@ -129,7 +154,15 @@ public class ResourceGuard {
         if (uid == null || tid == null) return false;
         if (!userFeatureGrantService.hasFeature(uid, tid, UserFeatureGrantService.FEATURE_QUICK_RECORD)) return false;
         Game g = gameRepository.findById(gameId).orElse(null);
-        return g != null && g.getDeletedAt() == null && g.getEventId() != null && Objects.equals(g.getTenantId(), tid);
+        if (g == null || g.getDeletedAt() != null || g.getEventId() == null || !Objects.equals(g.getTenantId(), tid)) return false;
+        // 任务 #70（数据边界二期）：私人比赛 quick_record 通道要求主队 ∈ 自有球队集合；
+        // 正式比赛沿用既有口径（功能授权只放宽资料范围，不问归属）。
+        Event ev = eventRepository.findById(g.getEventId()).orElse(null);
+        if (ev != null && Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            EffectiveScope s = accountScopeService.resolveCurrent();
+            return g.getHomeTeamId() != null && s.canManageTeam(g.getHomeTeamId());
+        }
+        return true;
     }
 
     /**

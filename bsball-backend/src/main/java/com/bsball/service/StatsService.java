@@ -1193,8 +1193,16 @@ public class StatsService {
      * <p>名冊以 {@code bs_player_team} 當前段判定（與 PlayerService.currentTeamSubquery 口徑一致），
      * 含完全無逐場紀錄者（數值 0）；不套排行資格線。{@code visibleTeamIds} 由控制器層
      * 依既有 scope 機制解析後傳入：null = 不限制；非 null 且不含 {@code teamId} → 直接空頁（不查庫）。</p>
+     *
+     * <p>任務 #67（数据边界一期）：{@code internalView} 上下文分流（管理上下文看全部：含私人賽事
+     * 与不計排行比賽；門戶上下文僅正式賽事且計入排行）；響應 meta.statsScope 摘要（all/official）
+     * 供前端來源標籤展示。</p>
+     *
+     * <p>任務 #806：statsScope 三態——顯式 "official" 僅正式賽事（管理上下文可切換），"private"
+     * 僅私人賽事（API 層校驗僅管理上下文可達）；空時回落 #67 既有分流。meta.statsScope 依實際
+     * 口徑回 all/official/private。</p>
      */
-    public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
+    public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, boolean internalView, String statsScope, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
         if (teamId == null) {
             return PageResult.of(List.of(), 0L);
         }
@@ -1207,13 +1215,17 @@ public class StatsService {
         long offset = (long)(p - 1) * (long)ps;
         String gm = StatsService.normalizeGameMode(gameMode);
         String orderBy = StatsService.teamPlayerStatsOrderBy(sortProp, sortOrder);
-        long total = this.statsLeadersMapper.countTeamPlayerStats(Long.valueOf(tid), teamId, eventId, eventIds, years, gm);
+        // 任务 #806：mapper 层仅认 "private"（显式私人口径优先于 internalView）；meta 依实际口径回三态
+        boolean privateScope = "private".equals(statsScope);
+        String metaScope = privateScope ? "private" : (internalView ? "all" : "official");
+        Map<String, Object> meta = Map.of("statsScope", metaScope);
+        long total = this.statsLeadersMapper.countTeamPlayerStats(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, internalView, privateScope ? "private" : null);
         if (total == 0L) {
-            return PageResult.of(List.of(), 0L);
+            return PageResult.of(List.of(), 0L, meta);
         }
-        List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPlayerStatsPage(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, orderBy, ps, offset);
+        List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPlayerStatsPage(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, internalView, privateScope ? "private" : null, orderBy, ps, offset);
         List<Map<String, Object>> out = rows == null ? List.of() : rows.stream().map(this::toTeamPlayerStatsMap).collect(Collectors.toList());
-        return PageResult.of(out, (long)total);
+        return PageResult.of(out, (long)total, meta);
     }
 
     /** 名冊球員數據排序白名單：預設 playerId DESC（契約預設 sortOrder=desc），非法 prop 回退預設。 */
@@ -1222,7 +1234,8 @@ public class StatsService {
         String d = StatsService.normalizeTeamSortOrder((String)sortOrder, "DESC");
         Set<String> allow = Set.of("playerId", "playerName", "uniformNo", "position", "isCurrent", "teamId", "teamName",
                 "battingGp", "pa", "ab", "r", "rbi", "h", "singles", "doubles", "triples", "hr", "insideParkHr", "tb", "so", "sb", "gdp", "sh", "sf", "bb", "ibb", "hbp", "io", "cs", "avg", "obp", "slg", "ops", "sbPct",
-                "pitchingGp", "gs", "svo", "cg", "pg", "w", "l", "sv", "hld", "ip", "whip", "era", "pitchPa", "pitchBf", "np", "pitchH", "pitchDoubles", "pitchTriples", "pitchHr", "pitchInsideParkHr", "pitchSh", "pitchSf", "pitchBb", "pitchIbb", "pitchHbp", "pitchIo", "pitchSo", "wp", "bk", "pitchR", "er", "unearnedR", "pendingR", "go", "fo", "goFo");
+                "pitchingGp", "gs", "svo", "cg", "pg", "w", "l", "sv", "hld", "ip", "whip", "era", "pitchPa", "pitchBf", "np", "pitchH", "pitchDoubles", "pitchTriples", "pitchHr", "pitchInsideParkHr", "pitchSh", "pitchSf", "pitchBb", "pitchIbb", "pitchHbp", "pitchIo", "pitchSo", "wp", "bk", "pitchR", "er", "unearnedR", "pendingR", "go", "fo", "goFo",
+                "fieldingGp", "fieldingGs", "inn", "tc", "po", "a", "e", "dp", "pb", "catcherCs", "catcherSb", "tcPct");
         if (!allow.contains(p)) {
             p = "playerId";
             d = "DESC";
@@ -1312,6 +1325,20 @@ public class StatsService {
         m.put("go", Integer.valueOf(go));
         m.put("fo", Integer.valueOf(fo));
         m.put("goFo", fo > 0 ? StatsFormatUtil.fmtDecimal((double)StatsService.getDouble(d, "goFo"), (int)2) : "-");
+        // 任务 #806：守备聚合映射（gp 用守备资格行 COUNT DISTINCT 口径；tcPct 率值字串原样透传）
+        m.put("fieldingGp", Integer.valueOf(StatsService.getInt(d, "fieldingGp")));
+        m.put("fieldingGs", Integer.valueOf(StatsService.getInt(d, "fieldingGs")));
+        m.put("inn", StatsService.getDouble(d, "inn"));
+        m.put("tc", Integer.valueOf(StatsService.getInt(d, "tc")));
+        m.put("po", Integer.valueOf(StatsService.getInt(d, "po")));
+        m.put("a", Integer.valueOf(StatsService.getInt(d, "a")));
+        m.put("e", Integer.valueOf(StatsService.getInt(d, "e")));
+        m.put("dp", Integer.valueOf(StatsService.getInt(d, "dp")));
+        m.put("pb", Integer.valueOf(StatsService.getInt(d, "pb")));
+        m.put("catcherCs", Integer.valueOf(StatsService.getInt(d, "catcherCs")));
+        m.put("catcherSb", Integer.valueOf(StatsService.getInt(d, "catcherSb")));
+        double tcPct = StatsService.getDouble(d, "tcPct");
+        m.put("tcPct", tcPct > 0.0 ? StatsFormatUtil.fmtAvg((double)tcPct) : "0");
         return m;
     }
 

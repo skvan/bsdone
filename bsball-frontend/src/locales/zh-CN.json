@@ -618,7 +618,9 @@
       "emptyTeams": "暂无可管理的球队",
       "emptyTeamsDesc": "你还没有被指派为任何球队的负责人。如有疑问请联系联盟管理员，也可以先去我的主场查看个人数据。",
       "actions": {
-        "quickRecord": "快速记录"
+        "quickRecord": "快速记录",
+        "leagueData": "联盟数据",
+        "privateData": "私人数据"
       },
       "tabs": {
         "roster": "球队名册",
@@ -677,7 +679,52 @@
         "hint": "共 {n} 名球员（含暂无出赛纪录者），点击行查看明细。",
         "noRecordNote": "计数为 0 表示暂无出赛纪录。",
         "empty": "暂无球员数据",
-        "settingsSaved": "数据项设置已保存"
+        "settingsSaved": "数据项设置已保存",
+        "scopeNoteAll": "统计含未纳入排行的比赛与私人赛事",
+        "scopeNoteOfficial": "统计仅含正式赛事",
+        "scopeNotePrivate": "统计仅含私人比赛（快速纪录）",
+        "officialSection": "正式数据",
+        "privateSection": "私人比赛数据"
+      },
+      "standing": {
+        "title": "本队战绩",
+        "empty": "暂无战绩数据"
+      },
+      "officialGames": {
+        "title": "逐场比赛",
+        "empty": "暂无正式比赛",
+        "isHome": "主场",
+        "isAway": "客场"
+      },
+      "privateGames": {
+        "title": "私人纪录",
+        "desc": "本队专属的私人比赛，仅主客两队相关账号可见，不进入排行与正式统计。",
+        "create": "新建私人比赛",
+        "empty": "暂无私人比赛",
+        "loadFailed": "私人纪录加载失败",
+        "loadDenied": "无权查看私人纪录",
+        "vs": "vs",
+        "statusScheduled": "未开始",
+        "statusLive": "进行中",
+        "statusFinal": "已结束",
+        "statusCancelled": "已取消",
+        "statusPostponed": "已延期",
+        "continueRecord": "继续记录",
+        "viewRecordSheet": "查看记录表",
+        "dialogTitle": "新建私人比赛",
+        "opponentLabel": "对手球队",
+        "opponentPlaceholder": "请选择对手球队",
+        "timeLabel": "比赛时间",
+        "timePlaceholder": "可选，默认为当前时间",
+        "venueLabel": "比赛场地",
+        "venuePlaceholder": "可选",
+        "submit": "创建并记录",
+        "cancel": "取消",
+        "chooseOpponent": "请先选择对手球队",
+        "created": "私人比赛已创建，即将进入快速记录",
+        "createFailed": "创建失败",
+        "noQuickAccess": "当前账号未获快速记录权限",
+        "noMenuAccess": "当前账号未获赛事菜单权限，无法查看记录表"
       },
       "import": {
         "title": "批量导入球员",

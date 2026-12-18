@@ -618,7 +618,9 @@
       "emptyTeams": "No teams to manage yet",
       "emptyTeamsDesc": "You have not been assigned as a manager of any team. Contact your league admin if this looks wrong, or visit My Clubhouse for your personal data.",
       "actions": {
-        "quickRecord": "Quick Record"
+        "quickRecord": "Quick Record",
+        "leagueData": "League Data",
+        "privateData": "Private Data"
       },
       "tabs": {
         "roster": "Roster",
@@ -677,7 +679,52 @@
         "hint": "{n} players in total (including those without game records). Click a row for details.",
         "noRecordNote": "A count of 0 means no game records yet.",
         "empty": "No player stats",
-        "settingsSaved": "Field settings saved"
+        "settingsSaved": "Field settings saved",
+        "scopeNoteAll": "Stats include non-ranking games and private events",
+        "scopeNoteOfficial": "Stats include official events only",
+        "scopeNotePrivate": "Stats include private games (quick records) only",
+        "officialSection": "Official Data",
+        "privateSection": "Private Game Data"
+      },
+      "standing": {
+        "title": "Team Record",
+        "empty": "No standings data"
+      },
+      "officialGames": {
+        "title": "Games",
+        "empty": "No official games",
+        "isHome": "Home",
+        "isAway": "Away"
+      },
+      "privateGames": {
+        "title": "Private Games",
+        "desc": "Private games owned by this team, visible only to accounts of the two participating teams. Not included in rankings or official stats.",
+        "create": "New Private Game",
+        "empty": "No private games",
+        "loadFailed": "Failed to load private games",
+        "loadDenied": "No access to private games",
+        "vs": "vs",
+        "statusScheduled": "Scheduled",
+        "statusLive": "Live",
+        "statusFinal": "Final",
+        "statusCancelled": "Cancelled",
+        "statusPostponed": "Postponed",
+        "continueRecord": "Continue Recording",
+        "viewRecordSheet": "View Record Sheet",
+        "dialogTitle": "New Private Game",
+        "opponentLabel": "Opponent",
+        "opponentPlaceholder": "Select an opponent team",
+        "timeLabel": "Game Time",
+        "timePlaceholder": "Optional, defaults to now",
+        "venueLabel": "Venue",
+        "venuePlaceholder": "Optional",
+        "submit": "Create & Record",
+        "cancel": "Cancel",
+        "chooseOpponent": "Please select an opponent team first",
+        "created": "Private game created. Opening quick record…",
+        "createFailed": "Failed to create",
+        "noQuickAccess": "This account has no quick record permission",
+        "noMenuAccess": "This account has no events menu permission; cannot view the record sheet"
       },
       "import": {
         "title": "Bulk Import Players",

@@ -1,5 +1,138 @@
 <template>
   <div v-loading="loading" class="stats-panel">
+    <!-- 任务 #70（数据边界二期）：私人纪录分区——球队私有赛事的比赛，独立于正式数据区块（任务 #806：仅私人口径视图显示） -->
+    <section v-if="viewMode === 'private'" class="pg-section" data-testid="my-team-private-games">
+      <div class="pg-section__head">
+        <div class="pg-section__intro">
+          <h3 class="pg-section__title">{{ t('portal.myTeam.privateGames.title') }}</h3>
+          <p class="pg-section__desc">{{ t('portal.myTeam.privateGames.desc') }}</p>
+        </div>
+        <el-button
+          v-if="canQuickRecord"
+          type="primary"
+          plain
+          data-testid="pg-create-btn"
+          @click="openCreateDialog"
+        >
+          <el-icon class="btn-icon"><Plus /></el-icon>
+          {{ t('portal.myTeam.privateGames.create') }}
+        </el-button>
+      </div>
+      <div v-if="pgError" class="pg-section__empty">{{ pgError }}</div>
+      <div v-else-if="!pgGames.length" class="pg-section__empty">{{ t('portal.myTeam.privateGames.empty') }}</div>
+      <ul v-else class="pg-list">
+        <li v-for="g in pgGames" :key="g.id" class="pg-list__item" data-testid="pg-item">
+          <span class="pg-list__time">{{ formatPgTime(g) }}</span>
+          <span class="pg-list__vs">{{ t('portal.myTeam.privateGames.vs') }} {{ opponentName(g) }}</span>
+          <el-tag :type="pgTagType(g.status)" size="small" class="pg-list__status">{{ pgStatusLabel(g.status) }}</el-tag>
+          <span class="pg-list__score">{{ pgScore(g) }}</span>
+          <span class="pg-list__actions">
+            <el-button
+              v-if="canContinueRecord(g)"
+              size="small"
+              type="primary"
+              plain
+              data-testid="pg-continue"
+              @click="goQuickRecord(g)"
+            >
+              {{ t('portal.myTeam.privateGames.continueRecord') }}
+            </el-button>
+            <el-button
+              v-else-if="g.status === 'final'"
+              size="small"
+              plain
+              data-testid="pg-view-sheet"
+              @click="goRecordSheet(g)"
+            >
+              {{ t('portal.myTeam.privateGames.viewRecordSheet') }}
+            </el-button>
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <!-- 任务 #806：联盟口径视图——战绩卡（/stats/standings 本队行，口径=standings 现状）＋逐场比赛列表 -->
+    <template v-if="viewMode === 'official'">
+      <section class="standing-card" data-testid="my-team-standing">
+        <h3 class="standing-card__title">{{ t('portal.myTeam.standing.title') }}</h3>
+        <div v-if="standingRow" class="standing-card__grid">
+          <div class="standing-card__cell">
+            <span class="standing-card__num">{{ standingRow.win ?? 0 }}</span>
+            <span class="standing-card__label">{{ t('stats.col.win') }}</span>
+          </div>
+          <div class="standing-card__cell">
+            <span class="standing-card__num">{{ standingRow.draw ?? 0 }}</span>
+            <span class="standing-card__label">{{ t('stats.col.draw') }}</span>
+          </div>
+          <div class="standing-card__cell">
+            <span class="standing-card__num">{{ standingRow.loss ?? 0 }}</span>
+            <span class="standing-card__label">{{ t('stats.col.loss') }}</span>
+          </div>
+          <div class="standing-card__cell">
+            <!-- 评审 M1：winPct 为 0-1 double，照门户积分榜 formatPct 口径（.667）；缺失显 — -->
+            <span class="standing-card__num">{{ standingRow.winPct == null ? '—' : formatPct(standingRow.winPct) }}</span>
+            <span class="standing-card__label">{{ t('stats.col.winRate') }}</span>
+          </div>
+          <div class="standing-card__cell standing-card__cell--recent">
+            <span class="standing-card__num standing-card__num--recent">{{ recentRecord }}</span>
+            <span class="standing-card__label">{{ t('stats.col.recentRecord') }}</span>
+          </div>
+        </div>
+        <div v-else class="standing-card__empty">{{ standingError || t('portal.myTeam.standing.empty') }}</div>
+      </section>
+
+      <section class="og-section" data-testid="my-team-official-games">
+        <h3 class="og-section__title">{{ t('portal.myTeam.officialGames.title') }}</h3>
+        <div v-if="ogError" class="og-section__empty">{{ ogError }}</div>
+        <div v-else-if="!ogGames.length" class="og-section__empty">{{ t('portal.myTeam.officialGames.empty') }}</div>
+        <ul v-else class="og-list">
+          <li v-for="g in ogGames" :key="g.id" class="og-list__item" data-testid="og-item">
+            <span class="og-list__time">{{ formatPgTime(g) }}</span>
+            <span class="og-list__event">{{ g.eventName || '—' }}</span>
+            <span class="og-list__vs">
+              <el-tag size="small" class="og-list__side" :type="g.isHome ? 'success' : 'info'">
+                {{ g.isHome ? t('portal.myTeam.officialGames.isHome') : t('portal.myTeam.officialGames.isAway') }}
+              </el-tag>
+              {{ t('portal.myTeam.privateGames.vs') }} {{ g.opponentName || '—' }}
+            </span>
+            <el-tag
+              v-if="ogResultKind(g)"
+              :type="ogResultTagType(g)"
+              size="small"
+              class="og-list__result"
+              data-testid="og-result"
+            >
+              {{ ogResultLabel(g) }}
+            </el-tag>
+            <el-tag :type="pgTagType(g.status)" size="small" class="og-list__status">{{ pgStatusLabel(g.status) }}</el-tag>
+            <span class="og-list__score">{{ pgScore(g) }}</span>
+            <span class="og-list__actions">
+              <el-button
+                v-if="g.status === 'final'"
+                size="small"
+                plain
+                data-testid="og-view-sheet"
+                @click="goRecordSheet(g)"
+              >
+                {{ t('portal.myTeam.privateGames.viewRecordSheet') }}
+              </el-button>
+            </span>
+          </li>
+        </ul>
+        <div v-if="ogTotal > ogSize" class="stats-pagination">
+          <AdminPagination
+            v-model:currentPage="ogPage"
+            v-model:pageSize="ogSize"
+            :total="ogTotal"
+            :page-sizes="[10, 20, 50]"
+            @change="loadOfficialGames"
+          />
+        </div>
+      </section>
+    </template>
+
+    <!-- 评审 M2：数据区标题随视图口径分流（联盟=officialSection / 私人=privateSection）；scopeNote 仍三态 -->
+    <h3 class="pg-official-title">{{ t(viewMode === 'official' ? 'portal.myTeam.stats.officialSection' : 'portal.myTeam.stats.privateSection') }}</h3>
     <div class="stats-filters">
       <el-select
         v-model="selectedEvents"
@@ -45,11 +178,14 @@
     <el-tabs v-model="tab" class="stats-tabs" @tab-change="onTabChange">
       <el-tab-pane :label="t('portal.myTeam.stats.batting')" name="batting" />
       <el-tab-pane :label="t('portal.myTeam.stats.pitching')" name="pitching" />
+      <el-tab-pane :label="t('stats.fielding')" name="fielding" />
     </el-tabs>
 
     <p class="stats-hint">
       {{ t('portal.myTeam.stats.hint', { n: total }) }}
       <span class="stats-hint__note">{{ t('portal.myTeam.stats.noRecordNote') }}</span>
+      <!-- 任务 #67：来源标签（后端 meta.statsScope：all=管理上下文看全部；official=仅正式赛事） -->
+      <span v-if="scopeNote" class="stats-hint__scope">{{ scopeNote }}</span>
     </p>
 
     <div v-if="error" class="stats-error">
@@ -87,7 +223,7 @@
       />
     </div>
 
-    <!-- 数据项调整（复用管理端抽屉；守备 tab 由 .my-team-page 作用域隐藏——端点无守备输出） -->
+    <!-- 数据项调整（复用管理端抽屉；任务 #806 起端点含守备输出，守备 tab 正常展示） -->
     <GameDetailFieldSettingsDrawer
       v-model="settingsVisible"
       :batter-items="batterItems"
@@ -95,7 +231,7 @@
       :default-batter-items="defaultBatterItems"
       :default-pitcher-items="defaultPitcherItems"
       :fielding-items="fieldingItems"
-      :default-fielding-items="fieldingItems"
+      :default-fielding-items="defaultFieldingItems"
       :decimal-places="numericSettings.decimalPlaces"
       :default-decimal-places="2"
       :rate-display-style="numericSettings.rateDisplayStyle"
@@ -105,6 +241,54 @@
       :is-small-screen="isMobile"
       @save="onSettingsSave"
     />
+
+    <!-- 任务 #70：新建私人比赛对话框（对手必选；时间/场地可选；gameday 由后端派生） -->
+    <el-dialog
+      v-model="pgDialogVisible"
+      :title="t('portal.myTeam.privateGames.dialogTitle')"
+      width="420px"
+      :close-on-click-modal="false"
+    >
+      <el-form label-width="86px" @submit.prevent>
+        <el-form-item :label="t('portal.myTeam.privateGames.opponentLabel')" required>
+          <el-select
+            v-model="pgForm.awayTeamId"
+            filterable
+            :placeholder="t('portal.myTeam.privateGames.opponentPlaceholder')"
+            style="width: 100%"
+            data-testid="pg-opponent-select"
+          >
+            <el-option v-for="o in pgOpponentChoices" :key="o.id" :label="o.name" :value="o.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="t('portal.myTeam.privateGames.timeLabel')">
+          <el-date-picker
+            v-model="pgForm.gameTime"
+            type="datetime"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            :placeholder="t('portal.myTeam.privateGames.timePlaceholder')"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item :label="t('portal.myTeam.privateGames.venueLabel')">
+          <el-input
+            v-model="pgForm.venue"
+            :placeholder="t('portal.myTeam.privateGames.venuePlaceholder')"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pgDialogVisible = false">{{ t('portal.myTeam.privateGames.cancel') }}</el-button>
+        <el-button
+          type="primary"
+          :loading="pgSubmitting"
+          data-testid="pg-submit"
+          @click="submitPrivateGame"
+        >
+          {{ t('portal.myTeam.privateGames.submit') }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -118,24 +302,31 @@
 // 数值控制（小数位/率值样式/尾零）保存时写全局 statsDisplayStorage，供门户统计页消费。
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { Setting } from '@element-plus/icons-vue';
+import { Plus, Setting } from '@element-plus/icons-vue';
 import { PortalLeadersTable } from '../statsEventCascade.js';
 import AdminPagination from '../../admin/AdminPagination.js';
 import GameDetailFieldSettingsDrawer from '../../admin/GameDetailFieldSettingsDrawer.js';
-import { teamPlayerStats, myTeamRegistrations } from '../../../api/business';
+import { teamPlayerStats, myTeamRegistrations, gameApi, statsApi } from '../../../api/business';
 import { useStatsTableMeta, qa, Qa, Za, ci, ol } from '../../../composables/useStatsTableMeta';
 import { readLocalJson, writeLocalJson } from '../../../utils/statsDisplayStorage';
 import { formatPositionDisplay } from '../../../utils/positionFormat';
 import { useTenantRouter } from '../../../composables/useTenantRouter';
+import { useAuthStore } from '../../../stores/auth';
+import { hasQuickRecordGate } from '../../../utils/quickRecordGate';
 
 const props = defineProps({
-  team: { type: Object, required: true }
+  team: { type: Object, required: true },
+  // 任务 #806：口径视图（'private'=私人默认 / 'official'=联盟数据），由 PortalMyTeam hero 切换按钮驱动
+  viewMode: { type: String, default: 'private' }
 });
 const emit = defineEmits(['open-detail']);
 
 const { t, te } = useI18n();
-const { portalPath } = useTenantRouter();
+const { portalPath, adminPath } = useTenantRouter();
+const router = useRouter();
+const auth = useAuthStore();
 const meta = useStatsTableMeta();
 
 // 率值/局数原样透传（e2e 契约）：不做率值列判定、不重格式化
@@ -160,9 +351,31 @@ const rows = ref([]);
 const total = ref(0);
 const loading = ref(false);
 const error = ref(null);
+const statsScope = ref(null);
 const registrations = ref([]);
+// 任务 #806：联盟口径——战绩卡（standings 本队行）＋逐场比赛列表
+const standingRow = ref(null);
+const standingError = ref(null);
+const ogGames = ref([]);
+const ogTotal = ref(0);
+const ogPage = ref(1);
+const ogSize = ref(10);
+const ogError = ref(null);
 const settingsVisible = ref(false);
 const isMobile = ref(typeof window !== 'undefined' && window.innerWidth < 768);
+
+// ---- 私人纪录（任务 #70 数据边界二期）：本队私有赛事的比赛 + 新建私人比赛 ----
+const pgGames = ref([]);
+const pgEventId = ref(null);
+const pgPrivateEventName = ref(null);
+const pgOpponents = ref([]);
+const pgError = ref(null);
+const pgDialogVisible = ref(false);
+const pgSubmitting = ref(false);
+const pgForm = reactive({ awayTeamId: null, gameTime: '', venue: '' });
+// 快录闸门（任务 #40 拍板口径）：quick 路由守卫同款判定，防死路预判
+const canQuickRecord = computed(() => hasQuickRecordGate(auth.user, (code) => auth.hasPerm(code)));
+const pgOpponentChoices = computed(() => (pgOpponents.value ?? []).filter((o) => o.id !== props.team.id));
 
 const numericSettings = reactive({ decimalPlaces: 2, rateDisplayStyle: 'leadingZero', showTrailingZeros: true });
 const localSettings = ref(readLocalSettings());
@@ -173,34 +386,61 @@ function readLocalSettings() {
   const saved = readLocalJson(LOCAL_SETTINGS_KEY, null);
   return {
     batting: { order: saved?.batting?.order ?? [], visibility: saved?.batting?.visibility ?? null },
-    pitching: { order: saved?.pitching?.order ?? [], visibility: saved?.pitching?.visibility ?? null }
+    pitching: { order: saved?.pitching?.order ?? [], visibility: saved?.pitching?.visibility ?? null },
+    fielding: { order: saved?.fielding?.order ?? [], visibility: saved?.fielding?.visibility ?? null }
   };
 }
 
 function defaultSortProp(which) {
-  return which === 'batting' ? 'battingGp' : 'pitchingGp';
+  if (which === 'batting') return 'battingGp';
+  if (which === 'pitching') return 'pitchingGp';
+  return 'fieldingGp';
 }
 
-const eventOptions = computed(() => registrations.value ?? []);
+// 任务 #806（拍板约束）：赛事过滤器与视图口径对应——
+// 私人模式仅列本队私人赛事（private-games 的 owner 赛事 eventId/privateEventName）；
+// 联盟模式列本队正式赛事报名清单（listTeamRegistrations 后端已过滤私人赛事＝纯正式选项源）。
+const eventOptions = computed(() => {
+  if (props.viewMode === 'private') {
+    return pgEventId.value != null
+      ? [{ eventId: pgEventId.value, eventName: pgPrivateEventName.value ?? t('portal.myTeam.privateGames.title'), season: '' }]
+      : [];
+  }
+  return registrations.value ?? [];
+});
 const yearOptions = computed(() => {
   const years = new Set([new Date().getFullYear()]);
-  for (const reg of registrations.value ?? []) {
-    for (const source of [reg.season, reg.startDate, reg.endDate]) {
-      const m = String(source ?? '').match(/(19\d{2}|20\d{2})/);
+  if (props.viewMode === 'private') {
+    for (const g of pgGames.value ?? []) {
+      const m = String(g?.gameTime ?? '').match(/(19\d{2}|20\d{2})/);
       if (m) years.add(Number(m[1]));
+    }
+  } else {
+    for (const reg of registrations.value ?? []) {
+      for (const source of [reg.season, reg.startDate, reg.endDate]) {
+        const m = String(source ?? '').match(/(19\d{2}|20\d{2})/);
+        if (m) years.add(Number(m[1]));
+      }
     }
   }
   return [...years].sort((a, b) => b - a);
 });
 
-// 列映射：STATS_*_COLS 的 gp prop 对应端点 battingGp/pitchingGp；其余同名
+// 列映射：STATS_*_COLS 的 gp prop 对应端点 battingGp/pitchingGp/fieldingGp（守备 gs→fieldingGs）；其余同名
 function mapProp(col, which) {
+  if (which === 'fielding') {
+    if (col.prop === 'gp') return 'fieldingGp';
+    if (col.prop === 'gs') return 'fieldingGs';
+    return col.prop;
+  }
   return col.prop === 'gp' ? defaultSortProp(which) : col.prop;
 }
 
 const metricCols = computed(() => {
   const which = tab.value;
-  const base = which === 'batting' ? meta.visibleBattingCols.value : meta.visiblePitchingCols.value;
+  const base = which === 'batting' ? meta.visibleBattingCols.value
+    : which === 'pitching' ? meta.visiblePitchingCols.value
+    : meta.visibleFieldingCols.value;
   const local = localSettings.value[which];
   const visSet = local.visibility ? new Set(local.visibility) : null;
   let cols = base.filter((c) => !visSet || visSet.has(c.key));
@@ -241,7 +481,9 @@ async function load() {
   const seq = ++loadSeq;
   loading.value = true;
   error.value = null;
+  // 任务 #806：口径与视图绑定——private/official 显式传 statsScope（后端三态分流）
   const res = await teamPlayerStats(props.team.id, {
+    statsScope: props.viewMode === 'official' ? 'official' : 'private',
     eventIds: selectedEvents.value,
     years: selectedYears.value,
     gameMode: gameMode.value || undefined,
@@ -256,18 +498,221 @@ async function load() {
     error.value = res.error;
     rows.value = [];
     total.value = 0;
+    statsScope.value = null;
     return;
   }
   rows.value = res.list;
   total.value = res.total;
+  statsScope.value = res.meta?.statsScope ?? null;
 }
+
+// 任务 #67/#806：来源标签文案（meta.statsScope 三态：all/official/private）
+const scopeNote = computed(() => {
+  if (statsScope.value === 'all') return t('portal.myTeam.stats.scopeNoteAll');
+  if (statsScope.value === 'official') return t('portal.myTeam.stats.scopeNoteOfficial');
+  if (statsScope.value === 'private') return t('portal.myTeam.stats.scopeNotePrivate');
+  return '';
+});
 
 async function loadRegistrations() {
   registrations.value = (await myTeamRegistrations(props.team.id)) ?? [];
 }
 
+// ---- 联盟口径（任务 #806）：战绩卡（standings 本队行，口径=standings 现状 final+official，零后端改动） ----
+async function loadStanding() {
+  standingError.value = null;
+  try {
+    const data = await statsApi.getStandings({
+      eventIds: selectedEvents.value,
+      years: selectedYears.value,
+      gameMode: gameMode.value || undefined,
+      page: 1,
+      pageSize: 200
+    });
+    const list = Array.isArray(data?.list) ? data.list : [];
+    standingRow.value = list.find((r) => Number(r.teamId) === Number(props.team.id)) ?? null;
+  } catch (e) {
+    standingRow.value = null;
+    standingError.value = e?.message ?? t('portal.myTeam.standing.empty');
+  }
+}
+
+const recentRecord = computed(() => {
+  const r = standingRow.value;
+  if (!r) return '—';
+  return `${r.recentW ?? 0}-${r.recentD ?? 0}-${r.recentL ?? 0}`;
+});
+
+// 评审 M1：胜率格式化照 PortalTournamentStandings.formatPct 口径（0-1 double → '.667'；>=1 → '1.000'）
+function formatPct(value) {
+  const number = Number(value) || 0;
+  return number >= 1 ? '1.000' : number.toFixed(3).replace(/^0/, '');
+}
+
+// ---- 联盟口径（任务 #806）：逐场比赛列表（GET /team/{id}/official-games，含全部状态） ----
+async function loadOfficialGames() {
+  ogError.value = null;
+  // 端点 eventId 为单值：多选时不过滤（列表显示全部；过滤器主要服务球员成绩表）
+  const res = await gameApi.myTeamOfficialGames(props.team.id, {
+    eventId: selectedEvents.value.length === 1 ? selectedEvents.value[0] : undefined,
+    years: selectedYears.value,
+    page: ogPage.value,
+    size: ogSize.value
+  });
+  if (res.error) {
+    ogError.value = res.error;
+    ogGames.value = [];
+    ogTotal.value = 0;
+    return;
+  }
+  ogGames.value = res.list;
+  ogTotal.value = res.total;
+}
+
+// 本队视角结果（final 且比分非空）：win/loss/draw——W-L-D 结果标签
+function ogResultKind(g) {
+  if (g?.status !== 'final' || g?.homeScore == null || g?.awayScore == null) return null;
+  const my = g.isHome ? g.homeScore : g.awayScore;
+  const opp = g.isHome ? g.awayScore : g.homeScore;
+  if (my > opp) return 'win';
+  if (my < opp) return 'loss';
+  return 'draw';
+}
+
+function ogResultLabel(g) {
+  const kind = ogResultKind(g);
+  if (kind === 'win') return t('stats.col.win');
+  if (kind === 'loss') return t('stats.col.loss');
+  if (kind === 'draw') return t('stats.col.draw');
+  return '';
+}
+
+function ogResultTagType(g) {
+  const kind = ogResultKind(g);
+  if (kind === 'win') return 'success';
+  if (kind === 'loss') return 'danger';
+  return 'info';
+}
+
+// ---- 私人纪录（任务 #70）：管理域端点 GET /team/{id}/private-games（MY_TEAM_MANAGE_HEADERS） ----
+// 评审 m1：postponed 状态补映射（此前误回退显示「未开始」）
+const PG_STATUS_KEYS = { scheduled: 'statusScheduled', live: 'statusLive', final: 'statusFinal', cancelled: 'statusCancelled', postponed: 'statusPostponed' };
+
+async function loadPrivateGames() {
+  pgError.value = null;
+  try {
+    const data = await gameApi.myTeamPrivateGames(props.team.id);
+    pgEventId.value = data?.eventId ?? null;
+    pgPrivateEventName.value = data?.privateEventName ?? null;
+    pgGames.value = data?.games ?? [];
+    pgOpponents.value = data?.opponentOptions ?? [];
+  } catch (e) {
+    pgEventId.value = null;
+    pgPrivateEventName.value = null;
+    pgGames.value = [];
+    pgOpponents.value = [];
+    pgError.value = e?.apiCode === 403 ? t('portal.myTeam.privateGames.loadDenied') : t('portal.myTeam.privateGames.loadFailed');
+  }
+}
+
+// GameResponseDTO 无队名：对手名从 opponentOptions（id→name）映射；
+// 任务 #73（M3 聚合）：本队可为客队（对手=主队）或主队（对手=客队），按主客判断取对手
+function opponentName(g) {
+  const oppId = g?.homeTeamId === props.team.id ? g?.awayTeamId : g?.homeTeamId;
+  const hit = (pgOpponents.value ?? []).find((o) => o.id === oppId);
+  return hit?.name ?? '—';
+}
+
+function formatPgTime(g) {
+  return g?.gameTime ? String(g.gameTime).replace('T', ' ') : '—';
+}
+
+function pgStatusLabel(status) {
+  return t(`portal.myTeam.privateGames.${PG_STATUS_KEYS[status] ?? 'statusScheduled'}`);
+}
+
+function pgTagType(status) {
+  if (status === 'live') return 'danger';
+  if (status === 'final') return 'success';
+  if (status === 'cancelled') return 'info';
+  return 'warning';
+}
+
+// 比分仅 live/final 有意义；未开打/取消显示占位
+function pgScore(g) {
+  if (g?.status === 'live' || g?.status === 'final') return `${g.homeScore ?? 0} : ${g.awayScore ?? 0}`;
+  return '— : —';
+}
+
+// 任务 #72（M3 收尾）：私人比赛写入仅主队——客队场次（本队为客队）非 final 不渲染「继续记录」
+// （后端写守卫对客队 403，渲染层前置拦截防死路；final 场次的「查看记录表」按钮不受影响，客队可查看）
+function canContinueRecord(g) {
+  return g?.homeTeamId === props.team.id && (g?.status === 'live' || g?.status === 'scheduled');
+}
+
+function openCreateDialog() {
+  pgForm.awayTeamId = null;
+  pgForm.gameTime = '';
+  pgForm.venue = '';
+  pgDialogVisible.value = true;
+}
+
+async function submitPrivateGame() {
+  if (!pgForm.awayTeamId) {
+    ElMessage.warning(t('portal.myTeam.privateGames.chooseOpponent'));
+    return;
+  }
+  pgSubmitting.value = true;
+  try {
+    const payload = { homeTeamId: props.team.id, awayTeamId: pgForm.awayTeamId };
+    if (pgForm.gameTime) payload.gameTime = pgForm.gameTime;
+    if (pgForm.venue) payload.venue = pgForm.venue;
+    const res = await gameApi.createPrivate(payload);
+    const created = res?.data ?? {};
+    ElMessage.success(t('portal.myTeam.privateGames.created'));
+    pgDialogVisible.value = false;
+    await loadPrivateGames();
+    // 建赛成功直跳快速记录页（events/:eventId/games/:gameId/quick，带 gameId）
+    if (created.eventId != null && created.id != null) {
+      router.push(adminPath(`events/${created.eventId}/games/${created.id}/quick`));
+    }
+  } catch (e) {
+    ElMessage.error(e?.message ?? t('portal.myTeam.privateGames.createFailed'));
+  } finally {
+    pgSubmitting.value = false;
+  }
+}
+
+function goQuickRecord(g) {
+  // 任务 #73（M3 聚合）：games 含客队参赛场次，每场 eventId 可能不同——按项取，不用全局 pgEventId
+  if (g?.eventId == null || g?.id == null) return;
+  // 任务 #72（M3 收尾）：客队场次写入会被后端 403——渲染层已滤「继续记录」，跳转兜底 return
+  if (g?.homeTeamId !== props.team.id) return;
+  if (!canQuickRecord.value) {
+    ElMessage.warning(t('portal.myTeam.privateGames.noQuickAccess'));
+    return;
+  }
+  router.push(adminPath(`events/${g.eventId}/games/${g.id}/quick`));
+}
+
+function goRecordSheet(g) {
+  if (g?.eventId == null || g?.id == null) return;
+  // 防死路预判（与 PortalMyTeam.goQuickRecord 同款）：AdminGameDetail 无 meta.feature，走菜单 canAccess
+  if (!auth.canAccess(adminPath('events'))) {
+    ElMessage.warning(t('portal.myTeam.privateGames.noMenuAccess'));
+    return;
+  }
+  router.push(adminPath(`events/${g.eventId}/games/${g.id}`));
+}
+
 function onFilterChange() {
   page.value = 1;
+  // 任务 #806：联盟口径下过滤器变更联动战绩卡与逐场列表（同一套赛事/年份/赛制口径）
+  if (props.viewMode === 'official') {
+    ogPage.value = 1;
+    loadStanding();
+    loadOfficialGames();
+  }
   load();
 }
 
@@ -316,8 +761,9 @@ const batterItems = computed(() => drawerItems(meta.STATS_BATTING_COLS, 'batting
 const pitcherItems = computed(() => drawerItems(meta.STATS_PITCHING_COLS, 'pitching'));
 const defaultBatterItems = computed(() => meta.STATS_BATTING_COLS.map((c) => ({ key: c.key, label: colLabel(c), visible: true })));
 const defaultPitcherItems = computed(() => meta.STATS_PITCHING_COLS.map((c) => ({ key: c.key, label: colLabel(c), visible: true })));
-// 端点无守备输出：传全可见集合以通过抽屉 minVisible>=3 校验，tab 由 CSS 隐藏
-const fieldingItems = computed(() => meta.STATS_FIELDING_COLS.map((c) => ({ key: c.key, label: colLabel(c), visible: true })));
+// 任务 #806：端点已含守备输出，守备列宇宙按真实可见性进抽屉
+const fieldingItems = computed(() => drawerItems(meta.STATS_FIELDING_COLS, 'fielding'));
+const defaultFieldingItems = computed(() => meta.STATS_FIELDING_COLS.map((c) => ({ key: c.key, label: colLabel(c), visible: true })));
 
 function openSettings() {
   numericSettings.decimalPlaces = readLocalJson(Za, 2) === 3 ? 3 : 2;
@@ -335,6 +781,10 @@ function onSettingsSave(payload) {
     pitching: {
       order: payload.pitcherItems.map((i) => i.key),
       visibility: payload.pitcherItems.filter((i) => i.visible).map((i) => i.key)
+    },
+    fielding: {
+      order: payload.fieldingItems.map((i) => i.key),
+      visibility: payload.fieldingItems.filter((i) => i.visible).map((i) => i.key)
     }
   };
   writeLocalJson(LOCAL_SETTINGS_KEY, localSettings.value);
@@ -352,6 +802,32 @@ function onResize() {
 onMounted(() => window.addEventListener('resize', onResize, { passive: true }));
 onBeforeUnmount(() => window.removeEventListener('resize', onResize));
 
+// 任务 #806（拍板约束）：切换视图时过滤器选中值与分页/排序同步重置（避免残留他口径选项），
+// 赛事下拉选项源按视图口径自动切换（eventOptions computed 分流）。
+watch(
+  () => props.viewMode,
+  (mode) => {
+    selectedEvents.value = [];
+    selectedYears.value = [];
+    gameMode.value = '';
+    page.value = 1;
+    ogPage.value = 1;
+    sortProp.value = defaultSortProp(tab.value);
+    sortOrder.value = 'desc';
+    standingRow.value = null;
+    standingError.value = null;
+    if (mode === 'official') {
+      loadStanding();
+      loadOfficialGames();
+    } else {
+      ogGames.value = [];
+      ogTotal.value = 0;
+      ogError.value = null;
+    }
+    load();
+  }
+);
+
 watch(
   () => props.team.id,
   () => {
@@ -359,9 +835,21 @@ watch(
     selectedYears.value = [];
     gameMode.value = '';
     page.value = 1;
+    ogPage.value = 1;
     sortProp.value = defaultSortProp(tab.value);
     sortOrder.value = 'desc';
+    // 评审 m2：换队重置战绩卡与逐场列表（对齐 viewMode watch，防残留上一队数据）
+    standingRow.value = null;
+    standingError.value = null;
+    ogGames.value = [];
+    ogTotal.value = 0;
+    ogError.value = null;
     loadRegistrations();
+    loadPrivateGames();
+    if (props.viewMode === 'official') {
+      loadStanding();
+      loadOfficialGames();
+    }
     load();
   },
   { immediate: true }
@@ -412,6 +900,10 @@ defineExpose({ reload: load });
   margin-left: var(--bs-space-sm);
   color: var(--bs-text-faint);
 }
+.stats-hint__scope {
+  margin-left: var(--bs-space-sm);
+  color: var(--bs-text-faint);
+}
 .stats-error {
   padding: var(--bs-space-xl) 0;
 }
@@ -420,11 +912,179 @@ defineExpose({ reload: load });
   justify-content: flex-end;
   margin-top: var(--bs-space-md);
 }
+/* ---- 私人纪录分区（任务 #70）---- */
+.pg-section {
+  border: 1px solid var(--bs-border-color, #e4e7ed);
+  border-radius: 8px;
+  padding: var(--bs-space-md);
+  margin-bottom: var(--bs-space-md);
+  background: var(--bs-bg-secondary, #fafafa);
+}
+.pg-section__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--bs-space-sm);
+  flex-wrap: wrap;
+  margin-bottom: var(--bs-space-sm);
+}
+.pg-section__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pg-section__desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--bs-text-muted);
+}
+.pg-section__empty {
+  padding: var(--bs-space-md) 0;
+  font-size: 13px;
+  color: var(--bs-text-muted);
+  text-align: center;
+}
+.pg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pg-list__item {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-sm);
+  flex-wrap: wrap;
+  padding: var(--bs-space-xs) 0;
+  border-top: 1px dashed var(--bs-border-color, #e4e7ed);
+  font-size: 13px;
+}
+.pg-list__time {
+  min-width: 150px;
+  color: var(--bs-text-muted);
+}
+.pg-list__vs {
+  flex: 1;
+  min-width: 120px;
+}
+.pg-list__score {
+  min-width: 64px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pg-list__actions {
+  display: flex;
+  gap: var(--bs-space-xs);
+}
+.pg-official-title {
+  margin: 0 0 var(--bs-space-sm);
+  font-size: 15px;
+  font-weight: 600;
+}
 @media (max-width: 640px) {
   .stats-filter--events,
   .stats-filter--years,
   .stats-filter--mode {
     width: 100%;
   }
+}
+/* ---- 联盟口径：战绩卡＋逐场列表（任务 #806，--bs-* 令牌） ---- */
+.standing-card,
+.og-section {
+  border: 1px solid var(--bs-hairline);
+  border-radius: 8px;
+  padding: var(--bs-space-md);
+  margin-bottom: var(--bs-space-md);
+  background: var(--bs-bg-secondary, #fafafa);
+}
+.standing-card__title,
+.og-section__title {
+  margin: 0 0 var(--bs-space-sm);
+  font-size: 15px;
+  font-weight: 600;
+}
+.standing-card__grid {
+  display: flex;
+  gap: var(--bs-space-md);
+  flex-wrap: wrap;
+}
+.standing-card__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 64px;
+  padding: var(--bs-space-xs) var(--bs-space-sm);
+  border-radius: 6px;
+  background: var(--bs-surface, #fff);
+  border: 1px solid var(--bs-hairline);
+}
+.standing-card__cell--recent {
+  border-color: color-mix(in srgb, var(--bs-accent) 40%, var(--bs-hairline));
+}
+.standing-card__num {
+  font-family: var(--bs-font-num);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--bs-ink);
+  font-variant-numeric: tabular-nums;
+}
+.standing-card__num--recent {
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+.standing-card__label {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--bs-text-muted);
+}
+.standing-card__empty,
+.og-section__empty {
+  padding: var(--bs-space-md) 0;
+  font-size: 13px;
+  color: var(--bs-text-muted);
+  text-align: center;
+}
+.og-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.og-list__item {
+  display: flex;
+  align-items: center;
+  gap: var(--bs-space-sm);
+  flex-wrap: wrap;
+  padding: var(--bs-space-xs) 0;
+  border-top: 1px dashed var(--bs-hairline);
+  font-size: 13px;
+}
+.og-list__time {
+  min-width: 150px;
+  color: var(--bs-text-muted);
+}
+.og-list__event {
+  flex: 1;
+  min-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.og-list__vs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--bs-space-xxs);
+  min-width: 150px;
+}
+.og-list__result {
+  font-family: var(--bs-font-num);
+  font-weight: 700;
+}
+.og-list__score {
+  min-width: 64px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.og-list__actions {
+  display: flex;
+  gap: var(--bs-space-xs);
 }
 </style>
