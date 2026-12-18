@@ -204,6 +204,73 @@ test('getView.teamErrors：Σ 该队行 e＋errorsBySide（与 persistence error
   assert.deepEqual(view.teamErrors, { away: 1, home: 1 });
 });
 
+test('M1：快照 playerStatsById 出站带 fielding 段（e>0），E 可达完整版合并计算面', () => {
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'SS').ok, true); // 204 行 e=1
+  const snap = buildSnapshotPayload(engine, { gameId: 900 });
+  const incoming = snap.playerStatsById[204];
+  assert.ok(incoming, 'playerStatsById 行应存在');
+  assert.equal(incoming.stats.fielding?.e, 1, 'e>0 行应补 emit fielding:{e}（快照互操作出站通道）');
+  // 模拟完整版合并规则（LiveGame L8149-8163）：只合并行内带 fielding 键的段——
+  // 完整版自身行无 fielding 键（kf() 默认全 0 形状），快录 fielding:{e} 合入后 E 不被抹 0
+  const kfDefaultFielding = { po: 0, a: 0, e: 0, ip: 0, dp: 0, pb: 0, catcherSb: 0, catcherCs: 0 };
+  const liveRowStats = { batting: { h: 1 }, pitching: {} }; // 完整版自己的行（无 fielding 键）
+  const merged = { ...liveRowStats };
+  if (incoming.stats.fielding) merged.fielding = { ...kfDefaultFielding, ...incoming.stats.fielding };
+  assert.equal(merged.fielding?.e, 1, 'E 应可达完整版 fielding.e 计算面（Σ 后 homeE/awayE 不被抹 0）');
+});
+
+test('M1：e=0 的行不携带 fielding 键（防反向覆盖完整版自己的守备数据）', () => {
+  const engine = makeEngine();
+  // 打一支安打（e=0）；E 打席同时建投手行 _1（投手行 e 恒 0）
+  engine.startHit();
+  engine.setDirection('1B');
+  engine.setResult('H1');
+  engine.confirmPlay();
+  const snap = buildSnapshotPayload(engine, { gameId: 900 });
+  const batter = snap.playerStatsById[100];
+  assert.ok(batter, '打者行应存在');
+  assert.equal(batter.stats.batting.h, 1);
+  assert.equal(batter.stats.batting.e ?? 0, 0);
+  assert.ok(!('fielding' in batter.stats), 'e=0 不得带 fielding 键（恒带 {e:0} 会反向覆盖完整版 fielding）');
+  const pitcher = snap.playerStatsById[208];
+  assert.ok(pitcher, '投手行应存在（E/H1 打席 pitchBf）');
+  assert.ok(!('fielding' in pitcher.stats), '投手行也不带 fielding 键');
+});
+
+test('m1：statsFromPlayerStatsById 换算回退 batting.e/fielding.e 取大（快照裁剪后不归零）', () => {
+  const base = {
+    gameMode: 'BASEBALL',
+    awayLineup: lineup(100),
+    homeLineup: lineup(200),
+    setupForm: { awayTeamId: 1, homeTeamId: 2 },
+    gameState: { inning: 1, isTop: true, outs: 0, balls: 0, strikes: 0, batterIndex: { away: 0, home: 0 } },
+    teamsData: { away: { score: 0, innings: [] }, home: { score: 0, innings: [] } },
+    playEvents: [],
+    eventLog: []
+  };
+  // 场景 A：自家快照被完整版裁剪掉 fielding 段，e 只剩 batting.e（原实现静默归零）
+  const engine = makeEngine();
+  const resA = engine.restoreFromSnapshot({
+    ...base,
+    playerStatsById: {
+      204: { id: 204, name: 'P204', position: 'SS', teamId: 2, stats: { batting: { e: 3 }, pitching: {} } }
+    }
+  });
+  assert.equal(resA.ok, true);
+  assert.equal(engine.getState().stats['2_204_0']?.e, 3, 'batting.e 应被读出');
+  // 场景 B：两处同存（理论上不应发生），取大兜底
+  const engine2 = makeEngine();
+  const resB = engine2.restoreFromSnapshot({
+    ...base,
+    playerStatsById: {
+      204: { id: 204, name: 'P204', position: 'SS', teamId: 2, stats: { batting: { e: 1 }, pitching: {}, fielding: { e: 2 } } }
+    }
+  });
+  assert.equal(resB.ok, true);
+  assert.equal(engine2.getState().stats['2_204_0']?.e, 2, '取大兜底');
+});
+
 test('persistence 源码门禁：battingRow.e 读值＋quickOo 含 e＋errorsOf 聚合＋快照私有键', () => {
   const src = read('utils/quickRecord/persistence.js');
   assert.ok(src.includes('e: num(b?.e)'), 'battingRow.e 应从引擎读值（不再硬编码 0）');

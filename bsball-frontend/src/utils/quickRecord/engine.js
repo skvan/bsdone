@@ -96,10 +96,14 @@ function statsFromPlayerStatsById(byId, teamIds) {
     const pitching = row?.stats?.pitching ?? {};
     // T4：LiveGame kf() 守备形状 fielding:{po,a,e,...}；e>0 也建打击行（引擎守备记帐一律在打击行承载）
     const fielding = row?.stats?.fielding ?? {};
+    // m1（#78 評審）：自家快照的 e 落 batting.e（引擎出口形状）而此处换算只认 fielding.e——
+    // 当前不可达（buildPlayerStatsById 已在 e>0 时补 fielding 段）但快照被完整版裁剪掉
+    // fielding 段后会静默归零，batting.e/fielding.e 取大兜底
+    const eValue = Math.max(Number(batting.e) || 0, Number(fielding.e) || 0);
     const teamId = Number(row?.teamId) || teamIds?.away || teamIds?.home || null;
     const hasBatting = ['ab', 'r', 'h', 'rbi', 'bb', 'hbp', 'so', 'sf', 'sh', 'sb', 'cs', 'catcherSb', 'catcherCs']
       .some((k) => Number(batting[k]) > 0)
-      || Number(fielding.e) > 0;
+      || eValue > 0;
     const hasPitching = ['ip', 'np', 'pitchH', 'pitchSo', 'pitchBf', 'pitchBb', 'er'].some((k) => Number(pitching[k]) > 0);
     if (hasBatting) {
       stats[`${teamId}_${playerId}_0`] = {
@@ -111,7 +115,7 @@ function statsFromPlayerStatsById(byId, teamIds) {
         triples: Number(batting.triples) || 0, hr: Number(batting.hr) || 0, gdp: Number(batting.gdp) || 0,
         io: Number(batting.io) || 0, sb: Number(batting.sb) || 0, cs: Number(batting.cs) || 0,
         catcherSb: Number(batting.catcherSb) || 0, catcherCs: Number(batting.catcherCs) || 0,
-        e: Number(fielding.e) || 0
+        e: eValue
       };
     }
     if (hasPitching) {

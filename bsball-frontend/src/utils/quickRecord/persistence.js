@@ -420,6 +420,11 @@ function buildPlayerStatsById(state) {
       entry.stats.pitching = { ...row, ip: outsToInnings(num(row?.outsRecorded)) };
     } else {
       entry.stats.batting = { ...row };
+      // M1（#78 評審）：快照互操作出站通道——e>0 时补 emit fielding:{e}。完整版
+      // （LiveGame L8149-8163）只合并行内带 fielding 键的段，不带键时其自身 fielding.e
+      // 恒 0 → 完整版保存 homeE/awayE=Σ fielding.e 会把快录刚写入 DB 的失误数抹回 0；
+      // 切记仅 e>0 才带 fielding 键：恒带 {e:0} 会反向覆盖完整版自己的守备数据（混合录入场次）
+      if (num(row?.e) > 0) entry.stats.fielding = { e: num(row.e) };
     }
     byId[playerId] = entry;
   }
