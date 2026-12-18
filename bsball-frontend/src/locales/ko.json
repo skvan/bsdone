@@ -2218,6 +2218,8 @@
       "moveCauseError": "실책",
       "moveCauseOther": "기타 진루",
       "moveTargetBlocked": "목표 루에 주자가 있습니다",
+      "moveHomeConfirm": "주자가 3루에 없습니다. 홈 홈인을 확정하시겠습니까?",
+      "moveHomeConfirmOk": "득점 확정",
       "padSub": "선수 교체",
       "subTitle": "선수 교체 기록",
       "subPickTeamHint": "팀 선택",

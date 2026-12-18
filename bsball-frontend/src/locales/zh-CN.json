@@ -2357,6 +2357,8 @@
       "moveCauseError": "失误",
       "moveCauseOther": "其他推进",
       "moveTargetBlocked": "目标垒位已有跑者",
+      "moveHomeConfirm": "跑者不在三垒，确认为本垒得分？",
+      "moveHomeConfirmOk": "确认得分",
       "padSub": "换人",
       "subTitle": "换人记录",
       "subPickTeamHint": "选择球队",

@@ -1,4 +1,6 @@
 // #803/#804：快速录入跑者操控（moveRunner／G 强迫链）与防守方换人（打席中换投／再上场／门禁拆分）。
+// 评审修复：得分 origin 映射（PB/ERROR/WP→cause）、无现任投手门禁、STOLEN_BASE 移出移动原因、
+// 死字段 pitcherPlayerId 移除；补测试（回退移动/非三垒回本垒/G 满垒 2 出局/K 落定归属）。
 // 运行：cd bsball-frontend && node --test tests/quickRecordRunnerAndSub.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,7 +63,7 @@ test('moveRunner 移位：1→2 换位成功、日志与 undo 一致', () => {
 });
 
 test('moveRunner 回本垒得分：台账/得分/flush MANUAL_RUN/undo 全链一致', () => {
-  const engine = makeEngine();
+  const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
   hitSingle(engine); // 1 垒 P100
   assert.equal(engine.moveRunner({ from: 1, to: 2, cause: 'OTHER' }).ok, true);
   assert.equal(engine.moveRunner({ from: 2, to: 3, cause: 'WILD_PITCH' }).ok, true);
@@ -74,9 +76,9 @@ test('moveRunner 回本垒得分：台账/得分/flush MANUAL_RUN/undo 全链一
   assert.equal(st.pendingStealRuns.length, 1);
   const entry = st.pendingStealRuns[0];
   assert.equal(entry.runnerId, 100);
-  assert.equal(entry.origin, 'NORMAL');
+  assert.equal(entry.origin, 'ERROR', 'ERROR 原因应映射 origin=ERROR（评审 Major 1）');
   assert.equal(entry.runCause, 'ERROR');
-  assert.equal(entry.responsiblePitcherId, null); // 无现行投手（fieldingPitcherIds 未设）
+  assert.equal(entry.responsiblePitcherId, 205, '现任投手即责任投手');
   assert.equal(entry.inning, 1);
   assert.equal(entry.half, 'top');
   // 保存前 flush：独立 MANUAL_RUN playEvent（盗本垒变体文案 → 失误原因文案）
@@ -87,6 +89,9 @@ test('moveRunner 回本垒得分：台账/得分/flush MANUAL_RUN/undo 全链一
   assert.equal(ev.actualOutsAdded, 0);
   assert.equal(ev.manual, true);
   assert.equal(ev.scoreDelta.away, 1);
+  assert.equal(ev.pitcherPlayerId, 205);
+  assert.equal(ev.scoringRunners[0].origin, 'ERROR', 'flush 后 ER 通道消费 origin=ERROR（评审 Major 1）');
+  assert.equal(ev.scoringRunners[0].responsiblePitcherId, 205);
   assert.equal(ev.scoringRunners[0].runCause, 'ERROR');
   // undo 回滚得分动作（flush 不入 undo 栈，回滚后台账清空、3 垒跑者复原）
   assert.equal(engine.undo().ok, true);
@@ -108,8 +113,13 @@ test('moveRunner 門禁/校验：打席中拒绝、起点空、目标占用、�
   // 起点无跑者（此时 1 垒有跑者，改测非法 cause/同垒）
   assert.equal(engine.moveRunner({ from: 1, to: 1, cause: 'OTHER' }).ok, false);
   assert.equal(engine.moveRunner({ from: 1, to: 2, cause: 'NOT_A_CAUSE' }).ok, false);
+  assert.equal(engine.moveRunner({ from: 1, to: 2, cause: 'STOLEN_BASE' }).ok, false, '盗垒原因走盗垒 sheet（评审 Minor 4）');
   // 制造目标占用：H1 后 1 垒 P101、2 垒 P100（强迫链）
   hitSingle(engine);
+  // 无现任投手时回本垒得分拒绝（评审 Minor 5：台账 responsiblePitcherId 为 null 会被 ER 通道丢跑者）
+  const noPitcher = engine.moveRunner({ from: 1, to: 'home', cause: 'OTHER' });
+  assert.equal(noPitcher.ok, false);
+  assert.equal(noPitcher.reason, '请先设置防守投手');
   assert.equal(engine.moveRunner({ from: 1, to: 2, cause: 'OTHER' }).ok, false);
   assert.equal(engine.moveRunner({ from: 1, to: 3, cause: 'OTHER' }).ok, true);
 });
@@ -197,7 +207,7 @@ test('G 预推否决：baseCycle 把强迫跑者循环为得分，出局数与�
 
 // ── #804 防守方换人 ──────────────────────────────────────────
 
-test('防守队打席中换投：门禁放行、fieldingPitcherIds 与 activeAbContext 同步、落定归属新投手', () => {
+test('防守队打席中换投：门禁放行、fieldingPitcherIds 更新、落定归属新投手', () => {
   const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
   engine.syncBenchPool('home', [benchRow(300, 'RP1', 'P')]);
   engine.recordBall('ball'); // 打席打开（投手 205）
@@ -210,7 +220,7 @@ test('防守队打席中换投：门禁放行、fieldingPitcherIds 与 activeAbC
   assert.equal(res.pitchingChange, true);
   let st = engine.getState();
   assert.equal(st.fieldingPitcherIds.home, 300);
-  assert.equal(st.activeAbContext.pitcherPlayerId, 300, '打席上下文投手应同步为替补');
+  assert.ok(!('pitcherPlayerId' in st.activeAbContext), '死字段已移除（评审 Minor 2：归属由 fieldingPitcherIds 于落定时读取）');
   // 打席继续：三坏凑四坏 → BB 落定，playEvent 归属新投手
   engine.recordBall('ball');
   engine.recordBall('ball');
@@ -234,7 +244,6 @@ test('防守队打席中换野手：不触发换投、投手归属不变', () =>
   assert.equal(res.pitchingChange, false);
   const st = engine.getState();
   assert.equal(st.fieldingPitcherIds.home, 205);
-  assert.equal(st.activeAbContext.pitcherPlayerId, 205);
   assert.equal(st.lineup.home[0].playerId, 301);
 });
 
@@ -274,4 +283,98 @@ test('换人 undo：lineup/bench/substitutions 台账全部回滚', () => {
   assert.ok(st.bench.away.some((r) => r.playerId === 110), '替补回板凳');
   assert.ok(!st.bench.away.some((r) => r.playerId === 100), '原占用者不在板凳');
   assert.equal(st.substitutions.length, 0);
+});
+
+// ── #804 评审修复补测 ──────────────────────────────────────
+
+test('moveRunner 得分 origin 映射：PB→PASSED_BALL、WP→WILD_PITCH、OTHER→NORMAL（评审 Major 1）', () => {
+  const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
+  const origins = [];
+  for (const cause of ['PASSED_BALL', 'WILD_PITCH', 'OTHER']) {
+    hitSingle(engine); // 每次新打者上一垒（上一名跑者已得分离场）
+    assert.equal(engine.moveRunner({ from: 1, to: 'home', cause }).ok, true);
+    origins.push(engine.getState().pendingStealRuns.at(-1).origin);
+  }
+  assert.deepEqual(origins, ['PASSED_BALL', 'WILD_PITCH', 'NORMAL']);
+  // flush 后 ER 通道消费 origin：PB 落 PENDING 人审、WP 判非自责、NORMAL 自责
+  assert.equal(engine.flushPendingStealRuns(), 3);
+  const evs = engine.getState().playEvents.filter((e) => e.resultCode === 'MANUAL_RUN');
+  assert.equal(evs.length, 3);
+  assert.deepEqual(evs.map((e) => e.scoringRunners[0].origin), ['PASSED_BALL', 'WILD_PITCH', 'NORMAL']);
+  assert.ok(evs.every((e) => e.scoringRunners[0].responsiblePitcherId === 205));
+});
+
+test('moveRunner 回退移动：3→2 成功、日志与 undo 完整回滚（评审 Minor 7 案例 1）', () => {
+  const engine = makeEngine();
+  hitSingle(engine); // 1 垒 P100
+  assert.equal(engine.moveRunner({ from: 1, to: 3, cause: 'OTHER' }).ok, true);
+  const res = engine.moveRunner({ from: 3, to: 2, cause: 'WILD_PITCH' });
+  assert.deepEqual(res, { ok: true, moved: true, fromBase: 3, to: 2 });
+  let st = engine.getState();
+  assert.equal(st.bases[3], null);
+  assert.equal(st.bases[2].playerId, 100);
+  assert.equal(st.scores.away, 0, '回退移动不得得分');
+  assert.ok(st.eventLog.at(-1).includes('自三垒推进到二垒（暴投）'), '日志应含起点/目标/原因');
+  assert.equal(engine.undo().ok, true);
+  st = engine.getState();
+  assert.equal(st.bases[3].playerId, 100, 'undo 应回滚到 3 垒');
+  assert.equal(st.bases[2], null);
+});
+
+test('非三垒回本垒：引擎层不挡、正常得分（评审 Minor 7 案例 2，UI 层另有二次确认）', () => {
+  const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
+  hitSingle(engine); // 1 垒 P100
+  const res = engine.moveRunner({ from: 1, to: 'home', cause: 'OTHER' });
+  assert.deepEqual(res, { ok: true, moved: true, fromBase: 1, to: 'home' });
+  const st = engine.getState();
+  assert.equal(st.scores.away, 1);
+  assert.equal(st.bases[1], null);
+  assert.equal(st.pendingStealRuns[0].fromBase, 1);
+  assert.equal(st.pendingStealRuns[0].origin, 'NORMAL', 'OTHER 保持 NORMAL');
+});
+
+test('G 满垒 2 出局：得分先于第三出局计入半局结束（评审 Minor 7 案例 3）', () => {
+  const engine = makeEngine();
+  const strikeout = () => {
+    assert.equal(engine.recordBall('strike').ok, true);
+    assert.equal(engine.recordBall('strike').ok, true);
+    assert.equal(engine.recordBall('strike').ok, true); // 三好球 → 三振确认
+    assert.equal(engine.resolveStrikeout('swing').ok, true);
+  };
+  strikeout();
+  strikeout(); // 2 出局
+  loadBases(engine); // 满垒：3 垒 P102、2 垒 P103、1 垒 P104
+  const preview = groundOutPreview(engine); // 打者 P105
+  assert.equal(preview.fates['102'].fate, 'score');
+  assert.equal(preview.fates['103'].fate, 'base3');
+  assert.equal(preview.fates['104'].fate, 'base2');
+  assert.equal(preview.fates['105'].fate, 'out');
+  assert.equal(engine.confirmPlay().ok, true); // 打者出局 = 第 3 出局
+  const st = engine.getState();
+  assert.equal(st.scores.away, 1, '三垒跑者得分先于第三出局计入（强迫链仅三垒跑者回本垒）');
+  assert.equal(st.outs, 0, '半局已换边');
+  assert.equal(st.isTop, false);
+  assert.equal(st.halfEvents.at(-1).type, 'halfEnd');
+  assert.equal(st.halfEvents.at(-1).runs, 1);
+  assert.equal(st.innings.at(-1).runs, 1);
+});
+
+test('打席中换投后以 K 落定：投手归属替补（评审 Minor 7 案例 4，BB 路径见上）', () => {
+  const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
+  engine.syncBenchPool('home', [benchRow(300, 'RP1', 'P')]);
+  engine.recordBall('ball'); // 打席打开（投手 205）
+  const res = engine.substitute({ team: 'home', slot: 6, outPlayerId: 205, inPlayerId: 300 });
+  assert.equal(res.ok, true);
+  assert.equal(res.pitchingChange, true);
+  engine.recordBall('strike');
+  engine.recordBall('strike');
+  assert.equal(engine.recordBall('strike').ok, true); // 三好球 → 三振确认
+  assert.equal(engine.resolveStrikeout('swing').ok, true);
+  const st = engine.getState();
+  const ev = st.playEvents.at(-1);
+  assert.equal(ev.resultCode, 'K_SWING');
+  assert.equal(ev.pitcherPlayerId, 300, '落定归属应为替补投手');
+  assert.equal(ev.pitcherName, 'RP1');
+  assert.equal(st.stats['2_300_1'].pitchSo, 1, '替补投手记三振');
+  assert.equal(st.stats['1_100_0'].so, 1, '打者记三振');
 });

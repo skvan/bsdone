@@ -2221,6 +2221,8 @@
       "moveCauseError": "失策",
       "moveCauseOther": "その他の進塁",
       "moveTargetBlocked": "移動先に走者がいます",
+      "moveHomeConfirm": "走者は三壘にいません。本壘生還を確定しますか？",
+      "moveHomeConfirmOk": "得点を確定",
       "padSub": "選手交代",
       "subTitle": "選手交代",
       "subPickTeamHint": "チームを選択",

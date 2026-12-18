@@ -2357,6 +2357,8 @@
       "moveCauseError": "失誤",
       "moveCauseOther": "其他推進",
       "moveTargetBlocked": "目標壘位已有跑者",
+      "moveHomeConfirm": "跑者不在三壘，確認為本壘得分？",
+      "moveHomeConfirmOk": "確認得分",
       "padSub": "換人",
       "subTitle": "換人記錄",
       "subPickTeamHint": "選擇球隊",

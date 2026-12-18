@@ -2350,6 +2350,8 @@
       "moveCauseError": "Error",
       "moveCauseOther": "Advance (other)",
       "moveTargetBlocked": "Destination occupied",
+      "moveHomeConfirm": "Runner is not on third. Score at home?",
+      "moveHomeConfirmOk": "Confirm score",
       "padSub": "Substitution",
       "subTitle": "Player Substitution",
       "subPickTeamHint": "Select team",

@@ -81,6 +81,28 @@
             </div>
           </template>
 
+          <!-- #804 修复（评审 Minor 6）：非三垒跑者选回本垒物理上不成立，sheet 内二次确认 -->
+          <template v-else-if="homeConfirm">
+            <p class="qst__ask">{{ t('admin.quickRecord.moveHomeConfirm') }}</p>
+            <p class="qst__hint">{{ pickedLabel }} → {{ t('admin.quickRecord.stealToHome') }}</p>
+            <div class="qst__actions">
+              <button
+                type="button"
+                class="qst__pick qst__pick--ok"
+                @click="confirmHome"
+              >
+                <b>{{ t('admin.quickRecord.moveHomeConfirmOk') }}</b>
+              </button>
+              <button
+                type="button"
+                class="qst__pick qst__pick--fail"
+                @click="homeConfirm = false"
+              >
+                <b>‹ {{ t('admin.quickRecord.moveTargetHint') }}</b>
+              </button>
+            </div>
+          </template>
+
           <template v-else-if="!target">
             <p class="qst__hint">{{ t('admin.quickRecord.moveTargetHint') }}：{{ pickedLabel }}</p>
             <div class="qst__grid" role="listbox" :aria-label="t('admin.quickRecord.moveTargetHint')">
@@ -130,6 +152,8 @@
 // 结果经 pick({fromBase, success}) 上抛，由页面调 engine.stealAttempt 后刷新视图。
 // #803 扩充跑者移动模式（mode='move'）：跑者 → 目标（空垒/本垒，占用禁用）→ 原因；
 // 结果经 move({fromBase, to, cause}) 上抛，由页面调 engine.moveRunner 后刷新视图。
+// #804 评审修复：steal 确认补回目标垒箭头（Minor 3）、移动原因移除 STOLEN_BASE（Minor 4）、
+// 非三垒回本垒 sheet 内二次确认（Minor 6）。
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -149,9 +173,11 @@ const { t } = useI18n();
 
 const picked = ref(null);
 const target = ref(null); // #803 move 模式已选目标（1/2/3 或 'home'）
+// #804 修复（评审 Minor 6）：非三垒回本垒二次确认态
+const homeConfirm = ref(false);
 
 watch(() => props.open, (v) => {
-  if (v) { picked.value = null; target.value = null; } // 每次打开重置选择
+  if (v) { picked.value = null; target.value = null; homeConfirm.value = false; } // 每次打开重置选择
 });
 
 function targetLabel(fromBase) {
@@ -162,7 +188,9 @@ function targetLabel(fromBase) {
 
 const pickedLabel = computed(() => {
   if (!picked.value) return '';
-  return `${t(`admin.quickRecord.stealBase${picked.value.fromBase}`)} · ${picked.value.runner.name}`;
+  const base = `${t(`admin.quickRecord.stealBase${picked.value.fromBase}`)} · ${picked.value.runner.name}`;
+  // #804 修复（评审 Minor 3）：steal 二择确认补回目标垒箭头；move 模式目标未选不加箭头
+  return props.mode === 'steal' ? `${base} → ${targetLabel(picked.value.fromBase)}` : base;
 });
 
 const sheetTitle = computed(() =>
@@ -185,9 +213,10 @@ const moveTargets = computed(() => {
   return opts;
 });
 
-// #803 移动原因选项（与引擎 MOVE_RUN_CAUSES 同序）
+// #803 移动原因选项（与引擎 MOVE_RUN_CAUSES 同序）。
+// #804 修复（评审 Minor 4）：移除 STOLEN_BASE——盗垒一律走盗垒 sheet（含 CS 语义与记功），
+// 避免移动选单出现与盗垒统计口径不一致的同名按钮（引擎移动不记 sb）。
 const moveCauses = [
-  { value: 'STOLEN_BASE', key: 'moveCauseStolenBase' },
   { value: 'WILD_PITCH', key: 'moveCauseWildPitch' },
   { value: 'PASSED_BALL', key: 'moveCausePassedBall' },
   { value: 'ERROR', key: 'moveCauseError' },
@@ -205,7 +234,18 @@ const movePickedLabel = computed(() => {
 
 function pickTarget(opt) {
   if (opt.disabled) return;
+  // #804 修复（评审 Minor 6）：非三垒跑者选回本垒物理上不成立，sheet 内二次确认；
+  // 引擎层保留纠错自由（不挡）
+  if (opt.value === 'home' && picked.value?.fromBase !== 3) {
+    homeConfirm.value = true;
+    return;
+  }
   target.value = opt.value;
+}
+
+function confirmHome() {
+  target.value = 'home';
+  homeConfirm.value = false;
 }
 
 function pickCause(cause) {

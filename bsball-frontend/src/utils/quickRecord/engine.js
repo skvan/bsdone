@@ -62,8 +62,10 @@ import * as T from './texts.js';
 
 export const PITCH_KINDS = ['ball', 'strike', 'swing', 'foul', 'hbp', 'ibb'];
 
-// #803 跑者移动原因（runCause 映射；UI 原因按钮与引擎校验共用）
-export const MOVE_RUN_CAUSES = ['STOLEN_BASE', 'WILD_PITCH', 'PASSED_BALL', 'ERROR', 'OTHER'];
+// #803 跑者移动原因（runCause 映射；UI 原因按钮与引擎校验共用）。
+// #804 修复（评审 Minor 4）：不含 STOLEN_BASE——盗垒一律走盗垒 sheet（含 CS 语义与
+// sb/catcherSb 记功），移动选单若出现同名按钮会与盗垒统计口径冲突。
+export const MOVE_RUN_CAUSES = ['WILD_PITCH', 'PASSED_BALL', 'ERROR', 'OTHER'];
 
 const MAX_UNDO = 20;
 
@@ -305,11 +307,9 @@ export function createQuickRecordEngine(config = {}) {
   // 打席上下文：首个动作时快照（ ballsBefore/strikesBefore 即打席起算球数）
   function openAbContext() {
     if (state.activeAbContext) return;
-    const dp = defensePitcher();
+    // 打席投手归属由 fieldingPitcherIds 于落定时读取（defensePitcher()），换投只需更新 fieldingPitcherIds
     state.activeAbContext = {
       batterId: Number(currentBatter()?.playerId) || null,
-      // #804：打席起点投手；打席中换投由 substitute 同步此栏，落定责任归属一致
-      pitcherPlayerId: dp ? Number(dp.playerId) : null,
       ballsBefore: state.balls,
       strikesBefore: state.strikes,
       outsBefore: state.outs,
@@ -760,6 +760,7 @@ export function createQuickRecordEngine(config = {}) {
   // 垒包变化由下一打席 basesBefore/basesAfter 承载；第三出局走既有半局结束流程。
   // 仅限无进行中打席（activeAbContext 为空）时可用：保证盗本垒得分不会混入下一打席
   // playEvent 的 scoreDelta（ctx.scoreBefore 快照口径），与 UI 入口条件一致。
+  // #804 修复（评审 Minor 5）：盗本垒得分需现任投手（无则 fail），同 moveRunner 门禁。
   function stealAttempt({ fromBase, success } = {}) {
     const guard = guardActionable();
     if (guard) return fail(guard);
@@ -770,6 +771,10 @@ export function createQuickRecordEngine(config = {}) {
     const runner = state.bases[base];
     if (!runner) return fail(`${base} 垒没有跑者`);
     if (base < 3 && state.bases[base + 1]) return fail('目标垒有人，无法盗垒');
+    // #804 修复（评审 Minor 5）：盗本垒得分与跑者移动得分同孔——无现任投手时台账
+    // responsiblePitcherId 为 null，ER 通道 normalizeScoringRunners 会丢掉该跑者
+    // 导致漏分（半局重建 409），先挡下；CS 不写台账不受此限。
+    if (base === 3 && success && !defensePitcher()) return fail('请先设置防守投手');
     snapshot();
     const runnerRow = batterRowFor(Number(runner.playerId));
     const catcher = defenseCatcher();
@@ -835,8 +840,9 @@ export function createQuickRecordEngine(config = {}) {
 
   // ── 跑者移动（#803）：与盗垒同窗口（无进行中打席）的跑者调度 ─────
   // to=空垒：跑者移位（前进或回退，目标占用即拒绝）；to='home'：得分——写 pendingStealRuns
-  // 台账（同款欄位：origin:'NORMAL'，runCause 由 cause 映射，responsiblePitcherId 按现行
-  // 责任投手规则＝当前防御投手；保存前 flushPendingStealRuns 落独立 MANUAL_RUN playEvent）。
+  // 台账（同款欄位：origin 按原因映射——PB/ERROR/WP→cause、其余 NORMAL，评审 Major 1：
+  // ER 通道只消费 origin 不读 runCause；responsiblePitcherId＝当前防御投手，无现任投手
+  // 先挡下（评审 Minor 5）；保存前 flushPendingStealRuns 落独立 MANUAL_RUN playEvent）。
   // 不产生 playEvent、不动球数；走快照式 undo（与 stealAttempt 同级一致性）。
   // 移动不记 sb/cs（盗垒统计专属）；回本垒得分照记 r。
   function moveRunner({ from, to, cause } = {}) {
@@ -849,12 +855,15 @@ export function createQuickRecordEngine(config = {}) {
     if (!runner) return fail(`${fromBase} 垒没有跑者`);
     if (!MOVE_RUN_CAUSES.includes(cause)) return fail(`未知的移动原因 ${cause}`);
     if (to === 'home' || Number(to) === 4) {
+      // #804 修复（评审 Minor 5）：无现任投手时台账 responsiblePitcherId 为 null，
+      // ER 通道 normalizeScoringRunners 会丢掉该跑者导致漏分（半局重建 409），先挡下
+      const pitcher = defensePitcher();
+      if (!pitcher) return fail('请先设置防守投手');
       snapshot();
       const runnerRow = batterRowFor(Number(runner.playerId));
       state.bases[fromBase] = null;
       addRuns(1);
       runnerRow.r += 1;
-      const pitcher = defensePitcher();
       const batter = currentBatter();
       state.pendingStealRuns.push({
         runs: 1,
@@ -863,7 +872,9 @@ export function createQuickRecordEngine(config = {}) {
         runnerNumber: runner.number ?? null,
         fromBase,
         responsiblePitcherId: pitcher ? Number(pitcher.playerId) : null,
-        origin: 'NORMAL',
+        // #804 修复（评审 Major 1）：origin 按原因映射——PB 进 PENDING 人审、ERROR/WP 判
+        // 非自责，均为 ER 通道消费 origin 的既定规则（后端不读 runCause）；其余保持 NORMAL
+        origin: (cause === 'PASSED_BALL' || cause === 'ERROR' || cause === 'WILD_PITCH') ? cause : 'NORMAL',
         runCause: cause,
         // 归属上下文在移动时点捕获：半局翻转后 flush 也不会把上半局的分挂到下半局
         inning: state.inning,
@@ -991,10 +1002,6 @@ export function createQuickRecordEngine(config = {}) {
       if (!state.pitchersUsed[team].some((id) => id === inId)) state.pitchersUsed[team].push(inId);
       const key = statKey(state.teamIds[team], inId, true);
       if (!state.stats[key]) state.stats[key] = blankPitcherRow(); // 新投手行另起，outsRecorded 从 0
-      // #804：打席中换投同步打席上下文投手（finishPlateAppearance 落定时的责任投手一致）
-      if (state.activeAbContext && team === defenseSide()) {
-        state.activeAbContext.pitcherPlayerId = inId;
-      }
     }
     // 台账十栏（buildSubstitutionEvents 形状；changeType 恒 SUBSTITUTION，out≠in 已守卫）
     state.substitutions.push({
