@@ -126,6 +126,7 @@
             :can-undo="view.canUndo"
             :can-redo="view.canRedo"
             :steal-available="stealAvailable"
+            :move-available="moveAvailable"
             :sub-available="subAvailable"
             @pitch="onPitch"
             @hit="run('startHit')"
@@ -133,6 +134,7 @@
             @redo="run('redo')"
             @next="run('nextBatter')"
             @steal="stealSheetOpen = true"
+            @move="moveSheetOpen = true"
             @sub="subSheetOpen = true"
           />
 
@@ -181,12 +183,16 @@
             @cancel="run('undo')"
           />
 
-          <!-- T2 盗垒浮层：跑者清单 → 成功/失败二择；结果走 engine.stealAttempt -->
+          <!-- T2 盗垒浮层：跑者清单 → 成功/失败二择；结果走 engine.stealAttempt。
+               #803 同组件复用跑者移动模式（mode='move'）：跑者 → 目标 → 原因；走 engine.moveRunner -->
           <QrStealSheet
-            :open="stealSheetOpen && view.phase === 'pitch'"
+            :open="(stealSheetOpen || moveSheetOpen) && view.phase === 'pitch'"
+            :mode="moveSheetOpen ? 'move' : 'steal'"
             :rows="stealRows"
+            :bases="view.bases"
             @pick="onStealPick"
-            @cancel="stealSheetOpen = false"
+            @move="onRunnerMove"
+            @cancel="onRunnerSheetCancel"
           />
 
           <!-- T3 换人浮层：选球队 → 选槽位（换下＝当前占用者自动）→ 选上（名册池）→ 确认摘要；
@@ -759,6 +765,27 @@ const stealAvailable = computed(() =>
 function onStealPick({ fromBase, success }) {
   stealSheetOpen.value = false;
   run('stealAttempt', { fromBase, success });
+}
+
+// ── #803 跑者移动接线：与盗垒同窗口（无进行中打席＋垒上有跑者）；浮层复用 QrStealSheet
+// 移动模式（跑者 → 目标 → 原因），结果走 engine.moveRunner（空垒移位/本垒走台账得分）──
+const moveSheetOpen = ref(false);
+
+const moveAvailable = computed(() =>
+  view.value?.phase === 'pitch'
+  && view.value?.activeAb === false
+  && stealRows.value.length > 0
+);
+
+function onRunnerMove({ fromBase, to, cause }) {
+  moveSheetOpen.value = false;
+  run('moveRunner', { from: fromBase, to, cause });
+}
+
+/** 盗垒/跑者移动共用浮层：关闭时两标志一起清（互斥不会同时为真，兜底防悬挂） */
+function onRunnerSheetCancel() {
+  stealSheetOpen.value = false;
+  moveSheetOpen.value = false;
 }
 
 // ── T3 换人接线：门禁同引擎守卫（getSubstitutionView().available：未完赛且无进行中打席）；

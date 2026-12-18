@@ -94,9 +94,33 @@ export function csLine({ fielderPos, runner, from, to, outsCum = 0, total = 0 } 
   return outsCum > 0 ? `${head}，本棒次${outsCum}人出局，已累计${total}人出局` : head;
 }
 
-/** 盗本垒得分 flush 独立 playEvent 的 resultText（完整版 MANUAL_RUN 兜底文案的盗本垒变体） */
-export function pendingStealRunText({ name } = {}) {
-  return `${name ?? '跑者'}: 盗本垒得分（保存前补记自责分）`;
+// ── 跑者移动文案（#803；值域对齐后端 runCause）──────────
+
+/** 跑者移动原因 → 日志用原因名（OTHER=无归属的推进） */
+export const MOVE_CAUSE_CN = {
+  STOLEN_BASE: '盗垒',
+  WILD_PITCH: '暴投',
+  PASSED_BALL: '捕手漏接',
+  ERROR: '失误',
+  OTHER: '推进'
+};
+
+/** 跑者移动行：{跑者名}: 自X垒推进到Y垒（原因）/ 自X垒回本垒得分（原因）（to>=4 记本垒） */
+export function runnerMoveLine({ name, from, to, cause } = {}) {
+  const who = name ?? '跑者';
+  const why = MOVE_CAUSE_CN[cause] ?? '推进';
+  const fromName = BASE_NAME[Number(from)] ?? `${from}垒`;
+  if (Number(to) >= 4) return `${who}: 自${fromName}回本垒得分（${why}）`;
+  const toName = BASE_NAME[Number(to)] ?? `${to}垒`;
+  return `${who}: 自${fromName}推进到${toName}（${why}）`;
+}
+
+/** 跑者回本垒得分 flush 独立 playEvent 的 resultText（完整版 MANUAL_RUN 兜底文案变体；
+ * STOLEN_BASE/缺省保持盗本垒原文案，其余 cause 走通用得分文案） */
+export function pendingStealRunText({ name, cause } = {}) {
+  const who = name ?? '跑者';
+  if (!cause || cause === 'STOLEN_BASE') return `${who}: 盗本垒得分（保存前补记自责分）`;
+  return `${who}: ${MOVE_CAUSE_CN[cause] ?? '推进'}回本垒得分（保存前补记）`;
 }
 
 // ── 换人文案（T3；对齐完整版 liveSubstitutionMode.summarizeTeamDiff 权威）──

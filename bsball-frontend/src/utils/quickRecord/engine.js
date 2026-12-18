@@ -62,6 +62,9 @@ import * as T from './texts.js';
 
 export const PITCH_KINDS = ['ball', 'strike', 'swing', 'foul', 'hbp', 'ibb'];
 
+// #803 跑者移动原因（runCause 映射；UI 原因按钮与引擎校验共用）
+export const MOVE_RUN_CAUSES = ['STOLEN_BASE', 'WILD_PITCH', 'PASSED_BALL', 'ERROR', 'OTHER'];
+
 const MAX_UNDO = 20;
 
 function blankBatterRow() {
@@ -827,6 +830,67 @@ export function createQuickRecordEngine(config = {}) {
     return ok({ caughtStealing: true, fromBase: base, outs: state.outs });
   }
 
+  // ── 跑者移动（#803）：与盗垒同窗口（无进行中打席）的跑者调度 ─────
+  // to=空垒：跑者移位（前进或回退，目标占用即拒绝）；to='home'：得分——写 pendingStealRuns
+  // 台账（同款欄位：origin:'NORMAL'，runCause 由 cause 映射，responsiblePitcherId 按现行
+  // 责任投手规则＝当前防御投手；保存前 flushPendingStealRuns 落独立 MANUAL_RUN playEvent）。
+  // 不产生 playEvent、不动球数；走快照式 undo（与 stealAttempt 同级一致性）。
+  // 移动不记 sb/cs（盗垒统计专属）；回本垒得分照记 r。
+  function moveRunner({ from, to, cause } = {}) {
+    const guard = guardActionable();
+    if (guard) return fail(guard);
+    if (state.activeAbContext) return fail('请先完成当前打席');
+    const fromBase = Number(from);
+    if (fromBase !== 1 && fromBase !== 2 && fromBase !== 3) return fail('移动起点必须是 1/2/3 垒');
+    const runner = state.bases[fromBase];
+    if (!runner) return fail(`${fromBase} 垒没有跑者`);
+    if (!MOVE_RUN_CAUSES.includes(cause)) return fail(`未知的移动原因 ${cause}`);
+    if (to === 'home' || Number(to) === 4) {
+      snapshot();
+      const runnerRow = batterRowFor(Number(runner.playerId));
+      state.bases[fromBase] = null;
+      addRuns(1);
+      runnerRow.r += 1;
+      const pitcher = defensePitcher();
+      const batter = currentBatter();
+      state.pendingStealRuns.push({
+        runs: 1,
+        runnerId: Number(runner.playerId),
+        runnerName: runner.name,
+        runnerNumber: runner.number ?? null,
+        fromBase,
+        responsiblePitcherId: pitcher ? Number(pitcher.playerId) : null,
+        origin: 'NORMAL',
+        runCause: cause,
+        // 归属上下文在移动时点捕获：半局翻转后 flush 也不会把上半局的分挂到下半局
+        inning: state.inning,
+        half: state.isTop ? 'top' : 'bottom',
+        outs: state.outs,
+        basesAfter: {
+          1: state.bases[1]?.playerId ?? null,
+          2: state.bases[2]?.playerId ?? null,
+          3: state.bases[3]?.playerId ?? null
+        },
+        batterPlayerId: batter ? Number(batter.playerId) : null,
+        batterName: batter?.name ?? null,
+        pitcherPlayerId: pitcher ? Number(pitcher.playerId) : null,
+        pitcherName: pitcher?.name ?? null,
+        recordedAt: Date.now()
+      });
+      pushLog(T.runnerMoveLine({ name: runner.name, from: fromBase, to: 4, cause }));
+      return ok({ moved: true, fromBase, to: 'home' });
+    }
+    const toBase = Number(to);
+    if (toBase !== 1 && toBase !== 2 && toBase !== 3) return fail('目标必须是 1/2/3 垒或本垒');
+    if (toBase === fromBase) return fail('目标垒与起点相同');
+    if (state.bases[toBase]) return fail('目标垒位已有跑者');
+    snapshot();
+    state.bases[fromBase] = null;
+    state.bases[toBase] = { ...runner };
+    pushLog(T.runnerMoveLine({ name: runner.name, from: fromBase, to: toBase, cause }));
+    return ok({ moved: true, fromBase, to: toBase });
+  }
+
   // ── 换人（T3）：棒次口径对齐完整版 #444 定案（PR #469）─────────────
   // 棒次属于「该槽原来的先发」：被换下者保留棒次（battingOrder 不变、排上方），
   // 替补 battingOrder=null（BOX SCORE 首格「-」）靠 listOrder 紧排其下；判据
@@ -1029,7 +1093,7 @@ export function createQuickRecordEngine(config = {}) {
         pitcherPlayerId: entry.pitcherPlayerId ?? null,
         pitcherName: entry.pitcherName ?? null,
         resultCode: 'MANUAL_RUN',
-        resultText: T.pendingStealRunText({ name: entry.runnerName }),
+        resultText: T.pendingStealRunText({ name: entry.runnerName, cause: entry.runCause }),
         rbi: 0,
         actualOutsAdded: 0,
         reconstructedOutsAdded: 0,
@@ -1457,6 +1521,7 @@ export function createQuickRecordEngine(config = {}) {
     confirmPlay,
     nextBatter,
     stealAttempt,
+    moveRunner,
     flushPendingStealRuns,
     substitute,
     syncBenchPool,
