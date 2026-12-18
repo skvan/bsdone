@@ -6,7 +6,7 @@
         <span class="qsub__grip" aria-hidden="true"></span>
         <h3 class="qsub__title">{{ t('admin.quickRecord.subTitle') }}</h3>
 
-        <!-- 阶段 1：选球队（板凳池为空的一侧禁用：没有可上场球员） -->
+        <!-- 阶段 1：选球队（板凳池为空或 #804 打席中禁止换的一侧禁用：没有可上场球员／进攻队须等打席结束） -->
         <template v-if="step === 1">
           <p class="qsub__hint">{{ t('admin.quickRecord.subPickTeamHint') }}</p>
           <div class="qsub__teams">
@@ -15,14 +15,18 @@
               :key="team.side"
               type="button"
               class="qsub__team"
-              :disabled="!team.pool.length"
-              :title="team.pool.length ? undefined : t('admin.quickRecord.subPoolEmpty')"
+              :disabled="!team.pool.length || team.canSub === false"
+              :title="teamAbBlockedReason(team)"
               @click="pickTeam(team)"
             >
               <b>{{ team.teamName || teamLabel(team.side) }}</b>
               <span>{{ t('admin.quickRecord.subPoolCount', { n: team.pool.length }) }}</span>
             </button>
           </div>
+          <!-- #804：打席中进攻队列灰的原因提示 -->
+          <p v-if="activeAbBlockedHint" class="qsub__ab-blocked" role="status">
+            {{ activeAbBlockedHint }}
+          </p>
         </template>
 
         <!-- 阶段 2：选槽位（换下＝该槽当前占用者，自动带出；显示守位与现任投手徽标） -->
@@ -119,7 +123,7 @@ import { useI18n } from 'vue-i18n';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
-  // 引擎 getSubstitutionView() 输出：{available, teams:[{side, teamName, slots, pool, fieldingPitcherId}]}
+  // 引擎 getSubstitutionView() 输出：{available, teams:[{side, canSub, teamName, slots, pool, fieldingPitcherId}]}
   view: { type: Object, default: null }
 });
 
@@ -143,6 +147,21 @@ watch(() => props.open, (v) => {
 });
 
 const teams = computed(() => props.view?.teams ?? []);
+
+// #804：打席中存在禁用侧（进攻队 canSub=false）时的统一提示文案；非打席中返回空
+const activeAbBlockedHint = computed(() => {
+  if (props.view?.activeAb !== true) return '';
+  return teams.value.some((team) => team.canSub === false)
+    ? t('admin.quickRecord.subAbBlocked')
+    : '';
+});
+
+/** 阶段 1 球队按钮禁用原因：打席中禁用提示优先，其次板凳池为空 */
+function teamAbBlockedReason(team) {
+  if (team.canSub === false && props.view?.activeAb) return t('admin.quickRecord.subAbBlocked');
+  if (!team.pool.length) return t('admin.quickRecord.subPoolEmpty');
+  return undefined;
+}
 
 function teamLabel(side) {
   return side === 'home' ? t('admin.quickRecord.teamHome') : t('admin.quickRecord.teamAway');
@@ -257,6 +276,14 @@ function confirm() {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--bs-space-xs);
+}
+
+/* #804：打席中进攻队禁用提示 */
+.qsub__ab-blocked {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--bs-text-muted);
+  text-align: center;
 }
 
 .qsub__team {

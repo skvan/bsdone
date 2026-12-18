@@ -2221,6 +2221,7 @@
       "padSub": "선수 교체",
       "subTitle": "선수 교체 기록",
       "subPickTeamHint": "팀 선택",
+      "subAbBlocked": "타석 진행 중, 공격 팀은 타석 종료까지 기다려야 합니다",
       "subPickSlotHint": "교체할 타순 선택",
       "subPickInHint": "투입할 선수 선택",
       "subPoolEmpty": "벤치에 교체 가능한 선수가 없습니다",

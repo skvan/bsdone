@@ -196,7 +196,8 @@
           />
 
           <!-- T3 换人浮层：选球队 → 选槽位（换下＝当前占用者自动）→ 选上（名册池）→ 确认摘要；
-               结果走 engine.substitute；门禁与引擎守卫同口径（subAvailable） -->
+               结果走 engine.substitute；入口为全局门禁（subAvailable），
+               #804 打席中按队门禁（防守队可换/进攻队列灰）下沉到 QrSubSheet -->
           <QrSubSheet
             :open="subSheetOpen && view.phase === 'pitch'"
             :view="subView"
@@ -788,7 +789,8 @@ function onRunnerSheetCancel() {
   moveSheetOpen.value = false;
 }
 
-// ── T3 换人接线：门禁同引擎守卫（getSubstitutionView().available：未完赛且无进行中打席）；
+// ── T3 换人接线：入口为全局门禁（getSubstitutionView().available：未完赛且无待确认局面）；
+// #804 打席中按队门禁（防守队可换/进攻队列灰）下沉到 QrSubSheet 的 teams[].canSub；
 // 浮层数据源为引擎换人视图（槽位占用者/守位/名册池），确认后经 run('substitute') 落引擎 ──
 const subSheetOpen = ref(false);
 

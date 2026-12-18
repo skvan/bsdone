@@ -2353,6 +2353,7 @@
       "padSub": "Substitution",
       "subTitle": "Player Substitution",
       "subPickTeamHint": "Select team",
+      "subAbBlocked": "At-bat in progress: offense must wait until it ends",
       "subPickSlotHint": "Select the slot to substitute out",
       "subPickInHint": "Select incoming player",
       "subPoolEmpty": "No available players on the bench",

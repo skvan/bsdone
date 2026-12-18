@@ -195,4 +195,83 @@ test('G 预推否决：baseCycle 把强迫跑者循环为得分，出局数与�
   assert.equal(st.bases[3], null);
 });
 
-// ── #804 防守方换人用例随 feat(#804) commit 入集（与引擎 B1/B2 改动同批）──
+// ── #804 防守方换人 ──────────────────────────────────────────
+
+test('防守队打席中换投：门禁放行、fieldingPitcherIds 与 activeAbContext 同步、落定归属新投手', () => {
+  const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
+  engine.syncBenchPool('home', [benchRow(300, 'RP1', 'P')]);
+  engine.recordBall('ball'); // 打席打开（投手 205）
+  // 视图：打席中防守队可换、进攻队列灰
+  const view = engine.getSubstitutionView();
+  assert.equal(view.teams.find((t) => t.side === 'home').canSub, true);
+  assert.equal(view.teams.find((t) => t.side === 'away').canSub, false);
+  const res = engine.substitute({ team: 'home', slot: 6, outPlayerId: 205, inPlayerId: 300 });
+  assert.equal(res.ok, true);
+  assert.equal(res.pitchingChange, true);
+  let st = engine.getState();
+  assert.equal(st.fieldingPitcherIds.home, 300);
+  assert.equal(st.activeAbContext.pitcherPlayerId, 300, '打席上下文投手应同步为替补');
+  // 打席继续：三坏凑四坏 → BB 落定，playEvent 归属新投手
+  engine.recordBall('ball');
+  engine.recordBall('ball');
+  engine.recordBall('ball');
+  st = engine.getState();
+  assert.equal(st.activeAbContext, null, '打席应已落定');
+  const ev = st.playEvents.at(-1);
+  assert.equal(ev.resultCode, 'BB');
+  assert.equal(ev.pitcherPlayerId, 300);
+  assert.equal(ev.pitcherName, 'RP1');
+  // 打席结束后进攻队恢复可换
+  assert.equal(engine.getSubstitutionView().teams.find((t) => t.side === 'away').canSub, true);
+});
+
+test('防守队打席中换野手：不触发换投、投手归属不变', () => {
+  const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
+  engine.syncBenchPool('home', [benchRow(301, 'DEF1')]);
+  engine.recordBall('ball');
+  const res = engine.substitute({ team: 'home', slot: 1, outPlayerId: 200, inPlayerId: 301 });
+  assert.equal(res.ok, true);
+  assert.equal(res.pitchingChange, false);
+  const st = engine.getState();
+  assert.equal(st.fieldingPitcherIds.home, 205);
+  assert.equal(st.activeAbContext.pitcherPlayerId, 205);
+  assert.equal(st.lineup.home[0].playerId, 301);
+});
+
+test('进攻队打席中换人拒绝：substitute fail 且视图 canSub=false', () => {
+  const engine = makeEngine({ fieldingPitcherIds: { home: 205 } });
+  engine.syncBenchPool('away', [benchRow(110, 'SUB1')]);
+  engine.recordBall('ball');
+  const res = engine.substitute({ team: 'away', slot: 1, outPlayerId: 100, inPlayerId: 110 });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, '打席进行中，进攻方需等打席结束');
+  assert.equal(engine.getSubstitutionView().teams.find((t) => t.side === 'away').canSub, false);
+});
+
+test('#804 再上场放開：被换下者可再次上场，unavailable 仅记录语义', () => {
+  const engine = makeEngine();
+  engine.syncBenchPool('away', [benchRow(110, 'SUB1'), benchRow(111, 'SUB2')]);
+  assert.equal(engine.substitute({ team: 'away', slot: 1, outPlayerId: 100, inPlayerId: 110 }).ok, true);
+  let st = engine.getState();
+  assert.ok(st.bench.away.some((r) => r.playerId === 100 && r.unavailable === true), '换下者回板凳标 unavailable');
+  // 旧硬挡「该球员已被换下，不可再次上场」已移除：换回原球员成功
+  const res = engine.substitute({ team: 'away', slot: 1, outPlayerId: 110, inPlayerId: 100 });
+  assert.equal(res.ok, true);
+  st = engine.getState();
+  assert.equal(st.lineup.away[0].playerId, 100);
+  // 换人视图不再过滤 unavailable：换下者（110）可见于板凳池
+  const pool = engine.getSubstitutionView().teams.find((t) => t.side === 'away').pool;
+  assert.ok(pool.some((p) => p.playerId === 110));
+});
+
+test('换人 undo：lineup/bench/substitutions 台账全部回滚', () => {
+  const engine = makeEngine();
+  engine.syncBenchPool('away', [benchRow(110, 'SUB1')]);
+  assert.equal(engine.substitute({ team: 'away', slot: 1, outPlayerId: 100, inPlayerId: 110 }).ok, true);
+  assert.equal(engine.undo().ok, true);
+  const st = engine.getState();
+  assert.equal(st.lineup.away[0].playerId, 100);
+  assert.ok(st.bench.away.some((r) => r.playerId === 110), '替补回板凳');
+  assert.ok(!st.bench.away.some((r) => r.playerId === 100), '原占用者不在板凳');
+  assert.equal(st.substitutions.length, 0);
+});

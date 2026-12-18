@@ -2360,6 +2360,7 @@
       "padSub": "換人",
       "subTitle": "換人記錄",
       "subPickTeamHint": "選擇球隊",
+      "subAbBlocked": "打席進行中，進攻方需等打席結束",
       "subPickSlotHint": "選擇被換下的槽位",
       "subPickInHint": "選擇換上球員",
       "subPoolEmpty": "板凳池沒有可上場的球員",

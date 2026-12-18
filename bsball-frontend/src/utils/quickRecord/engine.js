@@ -305,8 +305,11 @@ export function createQuickRecordEngine(config = {}) {
   // 打席上下文：首个动作时快照（ ballsBefore/strikesBefore 即打席起算球数）
   function openAbContext() {
     if (state.activeAbContext) return;
+    const dp = defensePitcher();
     state.activeAbContext = {
       batterId: Number(currentBatter()?.playerId) || null,
+      // #804：打席起点投手；打席中换投由 substitute 同步此栏，落定责任归属一致
+      pitcherPlayerId: dp ? Number(dp.playerId) : null,
       ballsBefore: state.balls,
       strikesBefore: state.strikes,
       outsBefore: state.outs,
@@ -901,8 +904,11 @@ export function createQuickRecordEngine(config = {}) {
   // 追加登板序、新投手统计行另起（outsRecorded 从 0）、原投手行保留；
   // 进攻方被换下者若在垒上由替补继承跑者（对齐完整版 substitutionModeRebindRunner）；
   // 台账十栏（buildSubstitutionEvents 形状，topBottom 为 'top'/'bottom'，
-  // transactionId 每笔 uuid 唯一）；被换下者回板凳标 unavailable（垒球再进场规则暂不处理）。
-  // 门禁：比赛未结束/无待确认局面/无进行中打席（activeAbContext===null，与 T2 盗垒同口径）。
+  // transactionId 每笔 uuid 唯一）；被换下者回板凳标 unavailable——#804 再上场放开后
+  // 该标记仅保留记录语义（快照通道向下兼容，与 LiveGame 垒球再上场规则
+  // liveSubstitutionMode 的差异点：快速页按 issue 诉求不校验再上场限制）。
+  // 门禁（#804 拆分）：比赛未结束/无待确认局面；防守队打席中也可换（含换投），
+  // 进攻队维持打席间（activeAbContext 非空时仅防守队放行）。
   // 走快照式 undo：lineup/bench/lineupStarters/slotSubHistory/substitutions/pitchersUsed
   // 全部随快照回滚。
   function subTransactionId() {
@@ -913,8 +919,11 @@ export function createQuickRecordEngine(config = {}) {
   function substitute({ team, slot, outPlayerId, inPlayerId } = {}) {
     const guard = guardActionable();
     if (guard) return fail(guard);
-    if (state.activeAbContext) return fail('请先完成当前打席');
     if (team !== 'away' && team !== 'home') return fail('球队必须是 away 或 home');
+    // #804 门禁拆分：防守队（与当前半局进攻方相反）打席中也可换（含换投）；进攻队维持打席间
+    if (state.activeAbContext && team !== defenseSide()) {
+      return fail('打席进行中，进攻方需等打席结束');
+    }
     const rows = state.lineup[team];
     const slotIdx = Number(slot) - 1;
     if (!Number.isInteger(slotIdx) || slotIdx < 0 || slotIdx >= rows.length) {
@@ -931,7 +940,7 @@ export function createQuickRecordEngine(config = {}) {
     if (findPlayer(inId)) return fail('换上球员已在场上阵容中');
     const benchRow = state.bench[team].find((r) => Number(r.playerId) === inId);
     if (!benchRow) return fail('换上球员不在板凳池中');
-    if (benchRow.unavailable) return fail('该球员已被换下，不可再次上场');
+    // #804：再上场放开（按 issue 诉求不设限制）；unavailable 仅保留记录语义
     snapshot();
     // 冻结先发（_r() 口径：仅首次；调用时点在 lineup 数组被覆写之前）。
     // 快照还原可能带回「先发已冻结但历史缺失/不齐」（LiveGame yr 矩阵短于阵容）——
@@ -982,6 +991,10 @@ export function createQuickRecordEngine(config = {}) {
       if (!state.pitchersUsed[team].some((id) => id === inId)) state.pitchersUsed[team].push(inId);
       const key = statKey(state.teamIds[team], inId, true);
       if (!state.stats[key]) state.stats[key] = blankPitcherRow(); // 新投手行另起，outsRecorded 从 0
+      // #804：打席中换投同步打席上下文投手（finishPlateAppearance 落定时的责任投手一致）
+      if (state.activeAbContext && team === defenseSide()) {
+        state.activeAbContext.pitcherPlayerId = inId;
+      }
     }
     // 台账十栏（buildSubstitutionEvents 形状；changeType 恒 SUBSTITUTION，out≠in 已守卫）
     state.substitutions.push({
@@ -1035,36 +1048,41 @@ export function createQuickRecordEngine(config = {}) {
     return ok({ added, poolSize: pool.length });
   }
 
-  /** T3：换人视图（QrSubSheet 数据源；available 为入口门禁，口径与 substitute 守卫一致） */
+  /** T3：换人视图（QrSubSheet 数据源；available=全局门禁，teams[].canSub=#804 按队门禁） */
   function getSubstitutionView() {
-    const available = !guardActionable() && !state.activeAbContext;
-    const teamView = (side) => ({
-      side,
-      teamId: state.teamIds[side],
-      teamName: state.teamNames[side],
-      fieldingPitcherId: state.fieldingPitcherIds[side],
-      slots: state.lineup[side].map((row, i) => ({
-        slot: i + 1,
-        playerId: Number(row.playerId),
-        name: row.name,
-        number: row.number ?? null,
-        position: row.position || '',
-        battingOrder: row.battingOrder ?? null,
-        // 现任防御投手（换投提示用）
-        isCurrentPitcher: state.fieldingPitcherIds[side] != null
-          && Number(row.playerId) === Number(state.fieldingPitcherIds[side])
-      })),
-      pool: state.bench[side]
-        .filter((r) => !r.unavailable && !state.lineup[side].some((x) => Number(x.playerId) === Number(r.playerId)))
-        .map((r) => ({
-          playerId: Number(r.playerId),
-          name: r.name,
-          number: r.number ?? null,
-          position: r.position || ''
-        }))
-    });
+    const gameOk = !guardActionable();
+    const teamView = (side) => {
+      // #804 门禁拆分：防守队打席中可换；进攻队须等打席结束
+      const canSub = gameOk && (side === defenseSide() || !state.activeAbContext);
+      return {
+        side,
+        canSub,
+        teamId: state.teamIds[side],
+        teamName: state.teamNames[side],
+        fieldingPitcherId: state.fieldingPitcherIds[side],
+        slots: state.lineup[side].map((row, i) => ({
+          slot: i + 1,
+          playerId: Number(row.playerId),
+          name: row.name,
+          number: row.number ?? null,
+          position: row.position || '',
+          battingOrder: row.battingOrder ?? null,
+          // 现任防御投手（换投提示用）
+          isCurrentPitcher: state.fieldingPitcherIds[side] != null
+            && Number(row.playerId) === Number(state.fieldingPitcherIds[side])
+        })),
+        pool: state.bench[side]
+          .filter((r) => !state.lineup[side].some((x) => Number(x.playerId) === Number(r.playerId)))
+          .map((r) => ({
+            playerId: Number(r.playerId),
+            name: r.name,
+            number: r.number ?? null,
+            position: r.position || ''
+          }))
+      };
+    };
     return {
-      available,
+      available: gameOk,
       gameEnd: state.gameEnd,
       activeAb: !!state.activeAbContext,
       pending: !!state.pending,

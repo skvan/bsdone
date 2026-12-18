@@ -2224,6 +2224,7 @@
       "padSub": "選手交代",
       "subTitle": "選手交代",
       "subPickTeamHint": "チームを選択",
+      "subAbBlocked": "打席中のため、攻撃側は打席終了までお待ちください",
       "subPickSlotHint": "交代する打順を選択",
       "subPickInHint": "交代で入る選手を選択",
       "subPoolEmpty": "ベンチに交代できる選手がいません",
