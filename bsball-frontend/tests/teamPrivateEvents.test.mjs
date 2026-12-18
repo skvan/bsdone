@@ -24,7 +24,7 @@ test('MY TEAM 私人纪录分区：区块结构（标题/描述/新建按钮/比
   }
 });
 
-test('MY TEAM 私人纪录列表项：状态/比分/按钮分流（live|scheduled 继续记录，final 查看记录表）', () => {
+test('MY TEAM 私人纪录列表项：状态/比分/按钮分流（live|scheduled 继续记录，final 查看记录表；写入仅主队）', () => {
   const src = read('../src/components/portal/myteam/MyTeamStatsPanel.vue');
   for (const need of [
     "t('portal.myTeam.privateGames.continueRecord')",
@@ -36,7 +36,11 @@ test('MY TEAM 私人纪录列表项：状态/比分/按钮分流（live|schedule
     'pgScore(g)',
     'opponentName(g)',
     // 任务 #73（M3 聚合）：本队可为客队，对手名按主/客判断取
-    'g?.homeTeamId === props.team.id ? g?.awayTeamId : g?.homeTeamId'
+    'g?.homeTeamId === props.team.id ? g?.awayTeamId : g?.homeTeamId',
+    // 任务 #72（M3 收尾）：写入仅主队——客队场次非 final 不渲染「继续记录」且跳转兜底 return
+    // （后端写守卫对客队 403，渲染层前置拦截防死路；final 的「查看记录表」按钮客队照旧可看）
+    "g?.homeTeamId === props.team.id && (g?.status === 'live' || g?.status === 'scheduled')",
+    'if (g?.homeTeamId !== props.team.id) return;'
   ]) {
     assert.ok(src.includes(need), `缺少列表项接线：${need}`);
   }

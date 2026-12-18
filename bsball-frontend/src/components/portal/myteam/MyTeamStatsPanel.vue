@@ -442,8 +442,10 @@ function pgScore(g) {
   return '— : —';
 }
 
+// 任务 #72（M3 收尾）：私人比赛写入仅主队——客队场次（本队为客队）非 final 不渲染「继续记录」
+// （后端写守卫对客队 403，渲染层前置拦截防死路；final 场次的「查看记录表」按钮不受影响，客队可查看）
 function canContinueRecord(g) {
-  return g?.status === 'live' || g?.status === 'scheduled';
+  return g?.homeTeamId === props.team.id && (g?.status === 'live' || g?.status === 'scheduled');
 }
 
 function openCreateDialog() {
@@ -482,6 +484,8 @@ async function submitPrivateGame() {
 function goQuickRecord(g) {
   // 任务 #73（M3 聚合）：games 含客队参赛场次，每场 eventId 可能不同——按项取，不用全局 pgEventId
   if (g?.eventId == null || g?.id == null) return;
+  // 任务 #72（M3 收尾）：客队场次写入会被后端 403——渲染层已滤「继续记录」，跳转兜底 return
+  if (g?.homeTeamId !== props.team.id) return;
   if (!canQuickRecord.value) {
     ElMessage.warning(t('portal.myTeam.privateGames.noQuickAccess'));
     return;
