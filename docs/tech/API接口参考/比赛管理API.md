@@ -239,6 +239,7 @@ EventService --> EventRepository
 - GET /event/{id}
   - 作用：获取单个赛事详情
   - 响应：附带 `specialRules` 字段（`{extraBatter, forceHalf, ohtaniRule}` 联赛特殊规则生效值；未挂联赛 / 无记录按默认兜底；Issue #275/#525，见文末专题）
+  - 门户 404（任务 #70 数据边界二期 D1）：非管理上下文请求 `event_scope=team_private` 的私人赛事返回 404（文案「赛事不存在或已删除」），与不存在口径一致不泄露存在性；管理上下文（manage 头）不受限可见，admin 保留控制权。契约细节见文末专题「球队私人赛事与私人比赛通道」。
   - 参考：`EventApi.java:57-64`
 - POST /event/create
   - 作用：创建赛事
@@ -281,6 +282,10 @@ EventService --> EventRepository
 - POST /game/create
   - 作用：创建比赛
   - 参考：`GameApi.java:95-99`
+- POST /game/private
+  - 作用：快录新建私人比赛（任务 #70 数据边界二期；MY TEAM 门户入口，不走正式赛程逻辑）
+  - 契约：主队/对手必填，时间/场地可选；固定挂本队私人赛事（lazy 创建）、`status=scheduled`、比分 0:0；返回 `{id, eventId}` 供前端直接跳快速记录页。**旁路排赛报名制门槛**（见「排赛报名制门槛」小节的例外说明）。权限/守卫/可见性见文末专题「球队私人赛事与私人比赛通道」。
+  - 参考：`GameApi.java:157-167`
 - PUT /game/update/{id}
   - 作用：更新比赛
   - 参考：`GameApi.java:101-105`
@@ -506,6 +511,7 @@ EventService --> EventRepository
 - 历史赛事（require_roster=false）不校验（决策 8 宽松口径，照顾存量比赛）。
 - `require_roster` 创建时定型：编辑赛事一律沿用存量值（无 UI 开关，防请求体缺省把存量 false 赛事翻转）。
 - 排赛选队候选：`GET /event/{eventId}/game-team-options`（见《球队球员API》）；联盟解散守卫同步改为「名下赛事全部 ended 才可解散」（决策 6）。
+- 例外（任务 #70 数据边界二期）：`POST /game/private` 不走本门槛——私人赛事 `requireRoster=false` 且建赛时主客两队自动补登 `bs_event_team`（confirmed），见文末专题。
 
 ## 特殊规则：联赛收费能力 + 赛事级规则（Issue #275 / #274 / #525 / #479）
 
@@ -603,6 +609,38 @@ EventService --> EventRepository
 - 并发保存：`expectedVersion` 与当前人工行指纹不一致：业务码 409「赛事荣誉已被他人修改，请刷新后重试」。
 - 保存对赛事行加悲观锁（`EventRepository.findByIdForUpdate`）串行化并发写入；保存后返回与 GET 相同结构。
 - 迁移：`V20261202100000__event_best_lineup_slot.sql`（`bs_event_best_lineup_slot`，唯一约束 `(event_id, position)`，最佳阵容人工行）与 `V20261202110000__event_award.sql`（`bs_event_award`，唯一约束 `(event_id, award_type, position)`，个人奖项人工行）。两表均只存人工调整行，系统推荐不落库。
+
+## 球队私人赛事与私人比赛通道（任务 #70 数据边界二期）
+
+### 私人赛事自动维护（getOrCreateTeamPrivateEvent）
+
+- 归属锚点：`bs_event.owner_team_id`（迁移 `V20261218110000__event_owner_team_id.sql`，BIGINT NULL）。选 owner_team_id 专列而非 name 匹配：name 可被 admin 改，不作查找依据；部分唯一索引 `uq_event_owner_team_active`（`WHERE deleted_at IS NULL AND event_scope='team_private'`）保证每队至多一个在世私人赛事，lazy 首建的并发由唯一约束兜底（捕获冲突后重查，幂等）。
+- 创建时机：首次快录建赛触发（`getOrCreateTeamPrivateEvent(tenantId, teamId)`，宿主 `EventService`，`EventRegistrationService` 转发）；不做历史批量补建；未建过时查询端点返回 `eventId=null`（不「浏览即建」）。
+- 固定值：`name='{球队名}私人纪录'`（简体）、`leagueId=null`、`eventScope='team_private'`、`status='draft'`（赛事状态不参与统计过滤；门戶赛事列表一期已强制 official，天然不可见）、`requireRoster=false`。
+- admin 控制权：管理端赛事列表天然可见可编辑（一期机制）；受限身份守卫 `assertCanManageEvent` 对 `leagueId=null` 的私人赛事一律 403（非其联盟举办，联盟管理员无特殊权）。球队软删/解散不级联删除私人赛事（最小做法：私人赛事与比赛记录保留，受 admin 管辖；解散守卫会先被「存在未开打的比赛」拦下）。
+- 参考：`EventService.java:162-192`
+
+### POST /game/private（快录新建私人比赛）
+
+- 权限（`ResourceGuard.assertCanCreatePrivateGame`）：不受限 admin 直通；受限身份须同时满足 `quick_record` 功能授权 ＋ 操作者绑定球队含主队（homeTeamId），否则 403「无权创建私人比赛」。本端点未登记 `sys_api`（`ApiPermissionService` 对未登记路径默认放行），服务层守卫是唯一权限闸门。
+- 请求体：`homeTeamId`（主队＝操作者绑定球队，必填）、`awayTeamId`（对手，必填；校验本租户存在、未软删、与主队互异）、`gameTime`（可选 String）、`venue`（可选）、`remark`（可选）；`gameday` 由后端从 `gameTime` 前 10 字符派生。
+- 固定行为：挂 `getOrCreateTeamPrivateEvent` 的私人赛事；`status='scheduled'`、比分 0:0、`gameMode` 沿用赛事值、赛制字段走 `normalizeTournamentFields`；**旁路 `assertGameTeamsEligible` 报名门槛**（私人赛事无报名流程），主客两队幂等补登 `bs_event_team`（status=confirmed）。
+- 返回：`Result.ok({id, eventId})`——前端直接跳快速记录页 `events/:eventId/games/:gameId/quick`（路由守卫 `meta.feature=quick_record` 走 `hasQuickRecordGate`）。
+- 参考：`GameApi.java:157-167`、`GameService.java:615`
+
+### GET /team/{teamId}/private-games（MY TEAM 私人纪录分区数据源）
+
+- 守卫：`assertCanManageTeam(teamId)`（MY TEAM 管理上下文，显式 `X-Scope-Context: manage` 头）。
+- 响应：`{eventId, privateEventName, games[], opponentOptions[]}`——`games` 为该私人赛事下未删比赛（按 id 升序，`GameResponseDTO`，无队名，前端用 opponentOptions 映射）；`opponentOptions` 为同租户未删球队（宽读投影 `TeamOptionDto`，已滤本队）；未建过私人赛事时 `eventId=null`、`games=[]`（只读不建）。
+- 参考：`TeamApi.java:126-145`
+
+### 归属校验与可见性
+
+- 写入守卫（`ResourceGuard.hasQuickRecordGrantForGame`）：比赛所属赛事 `event_scope=team_private` 时，quick_record 通道要求操作者绑定球队含**主队**才可写（save-live / live-snapshot / lineup-snapshot 全走此守卫）；正式比赛沿用既有「或」口径不变；不受限 admin 直通。读取同口径：私人比赛详情/快照限主队∨客队∨admin（客队绑定账号可读参赛上下文，管理上下文名册/球员统计由既有 manage 域查询天然包含）。
+- 赛事级可见（visibleEventIds）：私人比赛创建时主客两队幂等补登 `bs_event_team`（confirmed），`ScopeQuerySupport.visibleEventIds` 的「球队参赛派生」天然覆盖主客两队绑定账号——`GameService.get/list` 管理上下文可见性零特判，前端比赛列表/快录入口自然可见。
+- 门戶 404 收口（D1）：`EventService.get` 非 manage 上下文对 `team_private` 返回 404（`EventService.java:124`）；`GameService.list` 带 `eventId` 且非 manage 上下文命中 `team_private` 赛事返回空列表（`GameService.java:155`，不泄露）。
+- 弱边界（PR 标注）：公开记分页按比赛 ID 直达仍可看——产品口径「不进全库资料」已由统计收口达成，记分表展示不属数据边界。
+- MY TEAM 展示：球员数据 tab 顶部「私人纪录」分区（比赛列表：时间/对手/状态/比分；live/scheduled「继续记录」跳快录，final「查看记录表」跳 AdminGameDetail）＋「正式数据」区块分區展示；i18n 五語 `portal.myTeam.privateGames`。admin 赛程列表（Games）不需改动（admin 不受限天然可见）。
 
 ---
 
