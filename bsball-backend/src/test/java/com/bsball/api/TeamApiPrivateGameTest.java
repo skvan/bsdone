@@ -2,15 +2,18 @@ package com.bsball.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.GameResponseDTO;
 import com.bsball.model.dto.TeamOptionDto;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
 import com.bsball.model.entity.Game;
+import com.bsball.model.entity.Team;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
@@ -30,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 /**
  * MY TEAM 私人纪录聚合（任务 #73 M3，D-1 拍板=聚合）：两路合并——本队为 owner 的私人赛事
  * ∨ 本队 confirmed 登记派生的私人赛事；按 gameTime 升序（nullsLast）＋ id 次序排序。
+ * PR #813 评审 Blocker 2：入口按 tid 校验球队归属（requireTeam 口径）＋ owner 路带租户过滤。
  * 纯单元测试（Mockito mock，不启动 Spring）。
  */
 @ExtendWith(MockitoExtension.class)
@@ -67,7 +71,8 @@ class TeamApiPrivateGameTest {
     @SuppressWarnings("unchecked")
     void privateGames_registeredAwayTeamSeesItsPrivateGames() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
-        when(eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(TEAM_B, Event.SCOPE_TEAM_PRIVATE))
+        when(teamRepository.findById(TEAM_B)).thenReturn(java.util.Optional.of(team(TEAM_B, TENANT_ID)));
+        when(eventRepository.findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(TEAM_B, TENANT_ID, Event.SCOPE_TEAM_PRIVATE))
                 .thenReturn(java.util.Optional.empty());
         when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(TEAM_B))
                 .thenReturn(List.of(reg(EVENT_ID, EventTeam.STATUS_CONFIRMED)));
@@ -100,7 +105,8 @@ class TeamApiPrivateGameTest {
     @SuppressWarnings("unchecked")
     void privateGames_ownerPathAndRegistrationPathDedupe() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
-        when(eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(TEAM_A, Event.SCOPE_TEAM_PRIVATE))
+        when(teamRepository.findById(TEAM_A)).thenReturn(java.util.Optional.of(team(TEAM_A, TENANT_ID)));
+        when(eventRepository.findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(TEAM_A, TENANT_ID, Event.SCOPE_TEAM_PRIVATE))
                 .thenReturn(java.util.Optional.of(privateEvent(EVENT_ID, TEAM_A)));
         // owner 路保底：登记行同样 confirmed（两路同赛事 put 覆盖去重），不移除登记行仍可见
         when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(TEAM_A))
@@ -125,7 +131,8 @@ class TeamApiPrivateGameTest {
     @SuppressWarnings("unchecked")
     void privateGames_pendingRegistrationDoesNotDerivePrivateEvent() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
-        when(eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(TEAM_B, Event.SCOPE_TEAM_PRIVATE))
+        when(teamRepository.findById(TEAM_B)).thenReturn(java.util.Optional.of(team(TEAM_B, TENANT_ID)));
+        when(eventRepository.findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(TEAM_B, TENANT_ID, Event.SCOPE_TEAM_PRIVATE))
                 .thenReturn(java.util.Optional.empty());
         when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(TEAM_B))
                 .thenReturn(List.of(reg(EVENT_ID, EventTeam.STATUS_INVITED)));
@@ -137,6 +144,34 @@ class TeamApiPrivateGameTest {
         assertNull(data.get("eventId"));
         assertTrue(((List<?>) data.get("games")).isEmpty());
         verifyNoInteractions(gameRepository);
+    }
+
+    @Test
+    @DisplayName("Blocker 2：跨租户 teamId → 400「球队不存在或不属于当前租户」（不受限 admin 直通守卫也拦），不触赛事/比赛查询")
+    void privateGames_crossTenantTeam_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        // B 租户球队 + 本租户（A 租户）不受限 admin：assertCanManageTeam 直通（mock 不抛异常），入口归属校验拦截。
+        when(teamRepository.findById(TEAM_A)).thenReturn(java.util.Optional.of(team(TEAM_A, 2L)));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> api.privateGames(TEAM_A));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("球队不存在或不属于当前租户", ex.getMessage());
+        verifyNoInteractions(eventRepository, gameRepository, eventTeamRepository);
+    }
+
+    @Test
+    @DisplayName("Blocker 2：软删球队 → 400（requireTeam 口径）")
+    void privateGames_deletedTeam_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Team deleted = team(TEAM_A, TENANT_ID);
+        deleted.setDeletedAt(java.time.LocalDateTime.now());
+        when(teamRepository.findById(TEAM_A)).thenReturn(java.util.Optional.of(deleted));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> api.privateGames(TEAM_A));
+
+        assertEquals(400, ex.getCode());
+        verifyNoInteractions(eventRepository, gameRepository, eventTeamRepository);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -156,6 +191,13 @@ class TeamApiPrivateGameTest {
         r.setEventId(eventId);
         r.setStatus(status);
         return r;
+    }
+
+    private Team team(long id, long tenantId) {
+        Team t = new Team();
+        t.setId(id);
+        t.setTenantId(tenantId);
+        return t;
     }
 
     private Game game(long id, String gameTime) {

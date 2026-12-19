@@ -31,6 +31,7 @@ import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
 import com.bsball.model.entity.Game;
 import com.bsball.model.entity.Team;
+import com.bsball.exception.BusinessException;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
@@ -125,7 +126,10 @@ public class TeamApi {
      * 派生的私人赛事（含客队参赛场次，方案 A 建赛补登行派生）；跨赛事比赛按 gameTime 升序
      * （nullsLast）＋ id 次序聚合。eventId/privateEventName 仅指向本队 owner 赛事（新建私人比赛
      * 的挂载点，未建过时 null）；games 每项自带 eventId，跳转按项取。</p>
-     * <p>权限：assertCanManageTeam（unrestricted 直通；受限须 teamIds 命中本队）。</p>
+     * <p>权限：assertCanManageTeam（unrestricted 直通；受限须 teamIds 命中本队）＋入口按 tid
+     * 校验球队归属（PR #813 评审 Blocker 2，沿用 requireTeam 口径——不受限 admin 直通时不校验
+     * 球队租户，A 租户管理员传 B 租户 teamId 原可读取 B 租户私人赛事名与全部比赛）；owner 路
+     * 查询带租户过滤作防御纵深。</p>
      * <p>返回：{eventId, privateEventName, games[], opponentOptions[]}——opponentOptions 为本租户
      * 全量未删球队（排除本队；GameResponseDTO 无队名，对手名（主/客判断后）由其 id→name 映射）。</p>
      */
@@ -133,8 +137,14 @@ public class TeamApi {
     public Result<Map<String, Object>> privateGames(@PathVariable Long teamId) {
         this.resourceGuard.assertCanManageTeam(teamId);
         long tid = this.tenantQueryPolicyService.requiredTenantId();
-        // 路一：本队为 owner 的私人赛事（保底：登记行被移除仍可看到自己 owner 的赛事）
-        Event owned = this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE).orElse(null);
+        // PR #813 评审 Blocker 2：入口先按 tid 校验球队归属（沿用 requireTeam 口径）——
+        // assertCanManageTeam 对不受限 admin 直通且不校验球队租户，跨租户 teamId 在此拦截。
+        Team team = this.teamRepository.findById(teamId).orElse(null);
+        if (team == null || team.getDeletedAt() != null || !Objects.equals(team.getTenantId(), Long.valueOf(tid))) {
+            throw new BusinessException(400, "球队不存在或不属于当前租户");
+        }
+        // 路一：本队为 owner 的私人赛事（带租户过滤作防御纵深；保底：登记行被移除仍可看到自己 owner 的赛事）
+        Event owned = this.eventRepository.findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(teamId, Long.valueOf(tid), Event.SCOPE_TEAM_PRIVATE).orElse(null);
         Map<Long, Event> privateEvents = new LinkedHashMap<Long, Event>();
         if (owned != null) {
             privateEvents.put(owned.getId(), owned);

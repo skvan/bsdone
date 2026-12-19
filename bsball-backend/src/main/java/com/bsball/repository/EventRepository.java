@@ -73,5 +73,8 @@ extends JpaRepository<Event, Long> {
 
     /** 任务 #70（数据边界二期）：球队私人赛事查找锚点（EventService.getOrCreateTeamPrivateEvent 消费方）。 */
     public Optional<Event> findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(Long ownerTeamId, String eventScope);
+
+    /** PR #813 评审 Blocker 2：owner 路私人赛事查找带租户过滤（TeamApi.privateGames 消费方，防跨租户读取）。 */
+    public Optional<Event> findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(Long ownerTeamId, Long tenantId, String eventScope);
 }
 
