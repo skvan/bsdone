@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -174,10 +175,10 @@ class EventServiceTeamPrivateEventTest {
         verify(eventRepository, never()).save(any(Event.class));
     }
 
-    // ===== 并发首建：唯一索引兜底 + REQUIRES_NEW 新事务重查（任务 #73 M4） =====
-    
+    // ===== 并发首建：唯一索引兜底 + 「查+建」整体 REQUIRES_NEW（任务 #73 M4；PR #813 Major 5） =====
+
     @Test
-    @DisplayName("并发首建冲突：save 抽唯一索引冲突 → REQUIRES_NEW 新事务重查既有行返回（真事务路径）")
+    @DisplayName("并发首建冲突：「查+建」REQUIRES_NEW 内层回滚，新事务重查既有行返回（PR #813 Major 5）")
     void getOrCreate_uniqueIndexConflict_requeriesExisting() {
         when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         Event winner = new Event();
@@ -190,13 +191,15 @@ class EventServiceTeamPrivateEventTest {
         when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team("流星队")));
         when(eventRepository.save(any(Event.class)))
                 .thenThrow(new DataIntegrityViolationException("uq_event_owner_team_active"));
-    
+
         Event result = service.getOrCreateTeamPrivateEvent(TENANT_ID, TEAM_ID);
-    
+
         assertSame(winner, result);
-        // M4 契约：重查发生在新事务（TransactionTemplate.execute 内 getTransaction → callback → commit）
-        verify(transactionManager).getTransaction(any());
-        verify(transactionManager).commit(any(TransactionStatus.class));
+        // Major 5 契约：第一次事务承载「查+建」（冲突 → rollback，外层事务不再被殃及 aborted），
+        // 第二次事务重查既有行（getTransaction×2 + rollback×1 + commit×1）。
+        verify(transactionManager, times(2)).getTransaction(any());
+        verify(transactionManager, times(1)).rollback(any(TransactionStatus.class));
+        verify(transactionManager, times(1)).commit(any(TransactionStatus.class));
     }
     
     @Test

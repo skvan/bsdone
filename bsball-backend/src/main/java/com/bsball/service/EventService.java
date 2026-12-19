@@ -160,6 +160,12 @@ public class EventService {
      * 私人赛事仅租户内不受限 admin 可编辑（admin 控制权）。</p>
      * <p>幂等：先查后建；并发首建由部分唯一索引 uq_event_owner_team_active 兜底，
      * 冲突时重查返回既有行。</p>
+     * <p>PR #813 评审 Major 5：「查+建」整体放 REQUIRES_NEW 独立事务——原实现以 REQUIRED
+     * 加入外层事务（GameService.createPrivateGame），唯一索引冲突后外层 PG 事务已 aborted
+     * （25P02），catch 中 REQUIRES_NEW 重查虽拿到 winner，返回后外层 save 仍在已中止事务上
+     * 执行 → 真实链路 500。改后冲突只回滚内层独立事务（异常自然传播触发 rollback-on-exception，
+     * 无 aborted-commit 问题），winner 重查再开一层 REQUIRES_NEW；外层事务全程未触失败语句
+     * 保持可用 → 并发首建幂等成功。</p>
      * <p>球队软删/解散不级联删除私人赛事（最小做法，规格拍板）：私人赛事与比赛记录保留，
      * admin 控制权管辖不变；球队解散前须先处理未结束比赛（含私人比赛，既有解散守卫自然拦隔）。</p>
      */
@@ -168,6 +174,27 @@ public class EventService {
         if (teamId == null) {
             throw new BusinessException(400, "球队不能为空");
         }
+        try {
+            if (this.requiresNewTemplate != null) {
+                // 有事务管理器：「查+建」整体进 REQUIRES_NEW 内层事务；冲突异常自然传播 →
+                // TransactionTemplate 对内层 rollback-on-exception，外层/当前事务不受殃及。
+                return this.requiresNewTemplate.execute(status -> this.doGetOrCreateTeamPrivateEvent(tenantId, teamId));
+            }
+            // 无事务管理器环境（单测手工构造传 null）：直查直建，语义同内层。
+            return this.doGetOrCreateTeamPrivateEvent(tenantId, teamId);
+        } catch (DataIntegrityViolationException e) {
+            // PG 下 IDENTITY 主键 save() 即 INSERT，唯一索引冲突后内层事务 aborted，
+            // 重查必须另开新事务（REQUIRES_NEW）；查不到（异常非唯一索引冲突）时抛原异常。
+            Event winner = this.requeryTeamPrivateEventInNewTx(teamId);
+            if (winner != null) {
+                return winner;
+            }
+            throw e;
+        }
+    }
+
+    /** 「查+建」主体（无 @Transactional，由调用方事务策略管理）：先查后建，冲突异常直接传播不 catch。 */
+    private Event doGetOrCreateTeamPrivateEvent(long tenantId, Long teamId) {
         Event existing = this.eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(teamId, Event.SCOPE_TEAM_PRIVATE).orElse(null);
         if (existing != null) {
             return existing;
@@ -186,18 +213,7 @@ public class EventService {
         ev.setStatus("draft");
         // 报名制关闭：私人比赛不走报名名单门槛（快录阵容选人自然回落全量在役行）
         ev.setRequireRoster(Boolean.FALSE);
-        try {
-            return this.eventRepository.save(ev);
-        } catch (DataIntegrityViolationException e) {
-            // 任务 #73（M4，D-3 拍板=直接修）：PG 下 IDENTITY 主键 save() 即 INSERT，唯一索引冲突后
-            // 当前事务已 aborted（25P02），同事务重查必抽 → REQUIRES_NEW 新事务重查既有行
-            // （幂等语义真库成立）；新事务仍查不到（异常非唯一索引冲突）时抛原异常。
-            Event winner = this.requeryTeamPrivateEventInNewTx(teamId);
-            if (winner != null) {
-                return winner;
-            }
-            throw e;
-        }
+        return this.eventRepository.save(ev);
     }
 
     /** M4：新事务重查既有私人赛事（原事务 aborted 后同事务任何查询都会失败）。 */
