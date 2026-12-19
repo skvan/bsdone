@@ -97,6 +97,7 @@ class Event {
 +String endDate
 +String status
 +String gameMode
++String eventScope %official=正式（默认）/ team_private=球队私人（任务 #67）%
 +Boolean requireRoster
 +String description
 +Integer sort
@@ -116,6 +117,8 @@ Event --|> BaseEntity : "继承"
 > - `third_place` / `bracket_size`：是否三四名、单败淘汰签表规模。
 >
 > 创建/更新赛事接口携带这些字段；`EventService` 负责默认值和合法性校验（支持赛制、积分 0-99、小组 1-8、晋级 1-4、签表 2/4/8/16/32）。编辑时缺省字段沿用存量值，避免旧客户端把配置重置。存量赛事由迁移回填为单循环 + 2-1-0，零配置即可生成积分榜。
+
+> 变更（任务 #67，数据边界一期，2026-12-18）：`eventScope`（`bs_event.event_scope`，`VARCHAR(20) NOT NULL DEFAULT 'official'`，迁移 `V20261218100000__event_scope.sql`）为**赛事类型**收口字段——取值域 `official`＝正式赛事（默认，入公开统计）／`team_private`＝球队私人赛事（不入排行与公开数据）。排行/球员数据库/积分榜/荣誉等公开统计仅纳入 official（mapper 收口 + 荣誉 repository）；球队内部查询按上下文分流（管理看全部 + 来源标签；门户仅正式赛事）。存量数据靠 DEFAULT 即 official，零 UPDATE；一期 admin 可编辑纠偏，二期由系统自动维护。
 
 ### 接口层：EventApi
 - 列表查询：支持分页、排序参数
@@ -209,6 +212,7 @@ Event 作为赛事主数据，具备清晰的字段定义与完善的权限控�
 - 时间信息：startDate、endDate
 - 分类信息：status（默认草稿）、gameMode（BASEBALL/SOFTBALL）
 - 报名制：requireRoster（新建默认 true；存量回填 false，Issue #318 决策 11）
+- 赛事类型：eventScope（official=正式赛事，默认／team_private=球队私人，任务 #67 一期；不入排行与公开数据，二期由系统自动维护）
 - 关联信息：leagueId（所属联赛）
 - 特殊规则（瞬态）：specialRules（`Map<String,Boolean>`，Issue #275/#525）——GET /event/{id} 详情装配 `{specialRulesEnabled, hasEventRules, extraBatter, forceHalf, ohtaniRule}`；update/create 可携带 `{extraBatter, forceHalf, ohtaniRule}` 写入赛事规则；不落 Event 表
 
