@@ -1486,7 +1486,12 @@
       "pitchSh": "SH",
       "pitchSf": "SF",
       "pitchIo": "IO"
-    }
+    },
+    "qualificationToggleLabel": "기준 충족 선수만 표시",
+    "qualificationDisabled": "기준 미달 선수도 표시됩니다(출전 기록이 있는 선수만). 순위는 비교용입니다",
+    "qualificationNotMet": "기준 미달",
+    "qualificationDisabledByPosition": "수비 포지션 필터 적용 시 기준을 적용하지 않습니다",
+    "fieldingPositionsHintOff": "기준 필터 해제됨(출전 기록이 있는 선수만). 순위는 비교용입니다"
   },
   "player": {
     "profile": "프로필",

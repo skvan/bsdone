@@ -51,11 +51,10 @@ public final class StatsLeadersOrderBy {
             p = "era";
             d = "ASC";
         }
-        String primary = switch (p) {
-            case "pitchInsideParkHr" -> "q.pitch_inside_park_hr " + d;
-            default -> "q." + p + " " + d;
-        };
-        return primary + ", q.gp DESC, q.playerid ASC";
+        // Issue #763：与打击榜一致加 NULL 置后守卫。去掉资格线后 outs=0 的行 whip/era 为 NULL，
+        // PostgreSQL 默认 DESC 时 NULL 在前，会导致空值行置顶。
+        String col = "pitchInsideParkHr".equals(p) ? "q.pitch_inside_park_hr" : "q." + p;
+        return String.format("CASE WHEN %s IS NULL THEN 1 ELSE 0 END, %s %s", col, col, d) + ", q.gp DESC, q.playerid ASC";
     }
 
     public static String fieldingPositions(String sortProp, String sortOrder) {

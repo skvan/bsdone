@@ -102,7 +102,7 @@ class EventHonorsServiceTest {
         lenient().when(this.tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         lenient().when(this.tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(false);
         lenient().when(this.statsLeadersMapper.selectFieldingPositionLeadersPage(any(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()))
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()))
                 .thenReturn(List.of());
         lenient().when(this.statsLeadersMapper.selectFieldingLeadersPage(any(), any(), any(), any(),
                 any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyLong()))
@@ -883,7 +883,7 @@ class EventHonorsServiceTest {
             java.util.function.Function<String, List<Map<String, Object>>> byPosition) {
         lenient().when(this.statsLeadersMapper.selectFieldingPositionLeadersPage(any(), any(), any(),
                 any(), any(), any(), org.mockito.ArgumentMatchers.anyString(), any(), any(), any(),
-                any(), anyInt(), anyLong()))
+                any(), any(), anyInt(), anyLong()))
                 .thenAnswer(invocation -> byPosition.apply(invocation.getArgument(6)));
     }
 
