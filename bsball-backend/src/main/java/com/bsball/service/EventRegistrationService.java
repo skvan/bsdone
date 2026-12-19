@@ -369,7 +369,12 @@ public class EventRegistrationService {
     public void withdrawRegistration(Long eventId, Long teamId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.resourceGuard.assertCanManageTeam(teamId);
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // PR #813 评审 Minor 6：私人赛事（team_private）登记行由方案 A 建赛时幂等补登（confirmed），
+        // 撤销会软删该行 → 本队私人纪录消失，主队负责人可能失去 assertCanManageGame 主队分支权限。
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "私人赛事不支持撤销报名");
+        }
         EventTeam reg = this.requireRegistrationForUpdate(eventId, teamId, tid);
         if (!EventTeam.STATUS_CONFIRMED.equals(reg.getStatus())) {
             throw new BusinessException(400, "仅已确认参赛的球队可撤销报名");
@@ -618,12 +623,16 @@ public class EventRegistrationService {
         }
     }
 
-    /** 确认参加（仅 invited 可操作；confirmed 幂等；declined → 400 引导重邀）。 */
+    /** 确认参加（仅 invited 可操作；confirmed 幂等；declined → 400 引导重邀）；
+     * PR #813 评审 Minor 6：私人赛事（评审所指 attest 即本方法）直接拒绝——登记行非报名流程产物。 */
     @Transactional(rollbackFor = Exception.class)
     public EventTeamDto confirm(Long eventId, Long teamId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.resourceGuard.assertCanManageTeam(teamId);
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "私人赛事无需报名确认");
+        }
         EventTeam reg = this.requireRegistration(eventId, teamId, tid);
         if (EventTeam.STATUS_CONFIRMED.equals(reg.getStatus())) {
             return this.toDto(reg);
@@ -665,7 +674,11 @@ public class EventRegistrationService {
     public EventTeamDto submitRoster(Long eventId, Long teamId, List<Long> playerIds) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.resourceGuard.assertCanManageTeam(teamId);
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // PR #813 评审 Minor 6：私人赛事无报名流程（快录阵容不走名单提交链路），直接拒绝。
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "私人赛事无需提交报名名单");
+        }
         EventTeam reg = this.requireRegistrationForUpdate(eventId, teamId, tid);
         if (Boolean.TRUE.equals(reg.getRosterLocked())) {
             throw new BusinessException(403, "名单已锁定，无法修改");

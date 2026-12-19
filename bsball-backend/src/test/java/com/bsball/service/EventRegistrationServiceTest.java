@@ -1265,7 +1265,7 @@ class EventRegistrationServiceTest {
     }
 
     @Test
-    @DisplayName("M2：管理上下文查私人赛事参赛列表 → 正常返回（admin 控制权不受 限）")
+    @DisplayName("M2：管理上下文查私人赛事参赛列表 → 正常返回（admin 控制权不受限）")
     void listEventTeams_manageContext_privateEvent_allowed() {
         ScopeContextHolder.setManage(true);
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
@@ -1333,5 +1333,52 @@ class EventRegistrationServiceTest {
 
         assertEquals(1, out.size());
         assertEquals(Long.valueOf(EVENT_ID), out.get(0).eventId());
+    }
+
+    // ===== Minor 6：私人赛事的报名操作链路直接拒绝（防软删方案 A 补登行） =====
+
+    @Test
+    @DisplayName("Minor 6：私人赛事 withdraw → 400（防软删方案 A 补登行，保住私人纪录与主队写权）")
+    void withdraw_privateEvent_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.withdrawRegistration(EVENT_ID, TEAM_ID));
+
+        assertEquals(400, ex.getCode());
+        verifyNoInteractions(eventTeamRepository);
+    }
+
+    @Test
+    @DisplayName("Minor 6：私人赛事 confirm（attest） → 400（登记行非报名流程产物）")
+    void confirm_privateEvent_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirm(EVENT_ID, TEAM_ID));
+
+        assertEquals(400, ex.getCode());
+        verifyNoInteractions(eventTeamRepository);
+    }
+
+    @Test
+    @DisplayName("Minor 6：私人赛事 submitRoster → 400（快录阵容不走名单提交链路）")
+    void submitRoster_privateEvent_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.submitRoster(EVENT_ID, TEAM_ID, List.of(11L)));
+
+        assertEquals(400, ex.getCode());
+        verifyNoInteractions(eventTeamRepository);
     }
 }
