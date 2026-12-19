@@ -42,6 +42,8 @@ public class BattingLeaderDTO {
     private Double obp;
     private Double slg;
     private Double sbPct;
+    /** 是否达到标准上榜线（Issue #763）：按球队应赛场次门槛在聚合 SQL 中判定，与请求开关解耦。 */
+    private Boolean qualified;
 
     @Generated
     public BattingLeaderDTO() {
@@ -200,6 +202,16 @@ public class BattingLeaderDTO {
     @Generated
     public Double getSbPct() {
         return this.sbPct;
+    }
+
+    @Generated
+    public Boolean getQualified() {
+        return this.qualified;
+    }
+
+    @Generated
+    public void setQualified(Boolean qualified) {
+        this.qualified = qualified;
     }
 
     @Generated

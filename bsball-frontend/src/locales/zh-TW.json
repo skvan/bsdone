@@ -1618,7 +1618,12 @@
       "gsFielding": "GS",
       "pitchAb": "AB",
       "bbHp": "BB+HBP"
-    }
+    },
+    "qualificationToggleLabel": "僅顯示達到上榜條件的球員",
+    "qualificationDisabled": "已顯示未達上榜條件的球員（僅包含有出賽統計紀錄的球員），排名僅供比較",
+    "qualificationNotMet": "未達上榜條件",
+    "qualificationDisabledByPosition": "按守備位置篩選時不適用上榜條件",
+    "fieldingPositionsHintOff": "已取消上榜條件篩選（僅包含有出賽統計紀錄的球員），排名僅供比較"
   },
   "player": {
     "profile": "球員資料",
