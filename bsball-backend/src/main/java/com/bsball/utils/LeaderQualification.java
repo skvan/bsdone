@@ -15,6 +15,8 @@ import java.util.Map;
 public final class LeaderQualification {
     public static final double BATTING_PA_COEFF = 1.3;
     public static final int PITCHING_IP_PER_SCHEDULED_GAME = 1;
+    /** 守备位置榜标准上榜线：至少 9 个守备出局（3 局）。供 minOuts 默认值与行 qualified 判定共用（Issue #763）。 */
+    public static final int FIELDING_POSITION_MIN_OUTS = 9;
 
     private LeaderQualification() {
     }

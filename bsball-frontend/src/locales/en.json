@@ -1614,7 +1614,12 @@
       "gsFielding": "GS",
       "pitchAb": "AB",
       "bbHp": "BB+HBP"
-    }
+    },
+    "qualificationToggleLabel": "Show qualified players only",
+    "qualificationDisabled": "Players below the qualification line are now shown (players with recorded stats only); rankings are for comparison only",
+    "qualificationNotMet": "Below qualification",
+    "qualificationDisabledByPosition": "Qualification does not apply when filtering by defensive position",
+    "fieldingPositionsHintOff": "Qualification filter disabled (players with recorded stats only); rankings are for comparison only"
   },
   "player": {
     "profile": "Profile",
