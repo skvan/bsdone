@@ -82,6 +82,34 @@ class StatsServiceLeaderOrderByTest {
     }
 
     @Test
+    @DisplayName("投球榜默认 ERA 排序以 CASE WHEN NULL 置后守卫开头（Issue #763）")
+    void pitchingOrderByPrependsNullGuardForDefaultEra() {
+        givenEmptyPitchingPage();
+
+        service.getPitchingLeaders(null, null, null, null, null, null, null, null, null, null,
+                1, 20, null, null);
+
+        String orderBy = capturedPitchingOrderBy();
+        // 缺省方向为 dir(null)=DESC；断言完整前缀 + 精确方向，防止仅靠 contains 蒙混
+        assertTrue(orderBy.startsWith("CASE WHEN q.era IS NULL THEN 1 ELSE 0 END, q.era DESC"), orderBy);
+    }
+
+    @Test
+    @DisplayName("投球榜降序指标同样带对应列 NULL 置后前缀（被场内本垒打走列名映射分支）")
+    void pitchingOrderByPrependsNullGuardForDescendingMetric() {
+        givenEmptyPitchingPage();
+
+        service.getPitchingLeaders(null, null, null, null, null, null, null, null, null, null,
+                1, 20, "pitchInsideParkHr", "desc");
+
+        String orderBy = capturedPitchingOrderBy();
+        // pitchInsideParkHr 映射为 q.pitch_inside_park_hr：断言完整前缀 + 精确列名，防止仅靠 contains 蒙混
+        assertTrue(orderBy.startsWith(
+                "CASE WHEN q.pitch_inside_park_hr IS NULL THEN 1 ELSE 0 END, q.pitch_inside_park_hr DESC"), orderBy);
+        assertFalse(orderBy.contains("q.pitchInsideParkHr"), orderBy);
+    }
+
+    @Test
     @DisplayName("守备榜默认按 TC 排序，不得回退到打击 avg")
     void fieldingLeadersUseFieldingOrderBy() {
         givenEmptyFieldingPage();
@@ -165,16 +193,16 @@ class StatsServiceLeaderOrderByTest {
     @DisplayName("按位置守备榜默认按 INN（outs）降序，不回退球员守备/打击排序")
     void fieldingPositionsDefaultSortByInnings() {
         when(statsLeadersMapper.countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
         when(statsLeadersMapper.selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
         service.getFieldingPositionLeaders(null, null, null, null, null, null, null, null, 9, 1, 20, null, null);
 
         ArgumentCaptor<String> orderBy = ArgumentCaptor.forClass(String.class);
         verify(statsLeadersMapper).selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 orderBy.capture(), anyInt(), anyLong());
         assertTrue(orderBy.getValue().contains("q.outs DESC"), orderBy.getValue());
         assertFalse(orderBy.getValue().contains("q.tc"), orderBy.getValue());
@@ -200,9 +228,9 @@ class StatsServiceLeaderOrderByTest {
         row.put("catcherCs", Integer.valueOf(1));
         row.put("catcherSb", Integer.valueOf(3));
         when(statsLeadersMapper.countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1L);
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(1L);
         when(statsLeadersMapper.selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 anyString(), anyInt(), anyLong())).thenReturn(List.of(row));
 
         Map<String, Object> out = service.getFieldingPositionLeaders(null, null, null, null, "中外", "CF", null, null, null, 1, 20, null, null).getList().get(0);
@@ -226,16 +254,16 @@ class StatsServiceLeaderOrderByTest {
     @DisplayName("按位置守备榜：支持按 PO/A/E/TC/TC% 排序")
     void fieldingPositionsSortByCreditColumns() {
         when(statsLeadersMapper.countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
         when(statsLeadersMapper.selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
         service.getFieldingPositionLeaders(null, null, null, null, null, null, null, null, null, 1, 20, "po", "desc");
 
         ArgumentCaptor<String> orderBy = ArgumentCaptor.forClass(String.class);
         verify(statsLeadersMapper).selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 orderBy.capture(), anyInt(), anyLong());
         assertTrue(orderBy.getValue().contains("q.po DESC"), orderBy.getValue());
     }
@@ -244,16 +272,16 @@ class StatsServiceLeaderOrderByTest {
     @DisplayName("按位置守备榜：catcherCs 排序映射到 PostgreSQL 小写别名")
     void fieldingPositionsSortByCatcherCs() {
         when(statsLeadersMapper.countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
         when(statsLeadersMapper.selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
         service.getFieldingPositionLeaders(null, null, null, null, null, null, null, null, null, 1, 20, "catcherCs", "desc");
 
         ArgumentCaptor<String> orderBy = ArgumentCaptor.forClass(String.class);
         verify(statsLeadersMapper).selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 orderBy.capture(), anyInt(), anyLong());
         assertTrue(orderBy.getValue().contains("q.catchercs DESC"), orderBy.getValue());
     }
@@ -262,9 +290,9 @@ class StatsServiceLeaderOrderByTest {
     @DisplayName("按位置守备榜：minOuts 缺省 9，并回传 meta.minOuts")
     void fieldingPositionsDefaultMinOuts() {
         when(statsLeadersMapper.countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
         when(statsLeadersMapper.selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
         PageResult<Map<String, Object>> page =
@@ -272,7 +300,7 @@ class StatsServiceLeaderOrderByTest {
 
         ArgumentCaptor<Integer> minOuts = ArgumentCaptor.forClass(Integer.class);
         verify(statsLeadersMapper).countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), minOuts.capture());
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), minOuts.capture(), any());
         assertEquals(9, minOuts.getValue());
         assertEquals(9, page.getMeta().get("minOuts"));
     }
@@ -281,9 +309,9 @@ class StatsServiceLeaderOrderByTest {
     @DisplayName("按位置守备榜：minOuts 越界钳制到 0..999，非法排序回落局数降序")
     void fieldingPositionsClampMinOutsAndRejectUnknownSort() {
         when(statsLeadersMapper.countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
         when(statsLeadersMapper.selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
         service.getFieldingPositionLeaders(null, null, null, null, null, null, null, null, -5, 1, 20, "avg", "asc");
@@ -292,9 +320,9 @@ class StatsServiceLeaderOrderByTest {
         ArgumentCaptor<Integer> minOuts = ArgumentCaptor.forClass(Integer.class);
         ArgumentCaptor<String> orderBy = ArgumentCaptor.forClass(String.class);
         verify(statsLeadersMapper, times(2)).countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), minOuts.capture());
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), minOuts.capture(), any());
         verify(statsLeadersMapper, times(2)).selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 orderBy.capture(), anyInt(), anyLong());
         assertEquals(List.of(0, 999), minOuts.getAllValues());
         assertTrue(orderBy.getAllValues().get(0).contains("q.outs DESC"), orderBy.getAllValues().get(0));
@@ -305,16 +333,16 @@ class StatsServiceLeaderOrderByTest {
     @DisplayName("按位置守备榜：homeAway 归一化后传给 Mapper")
     void fieldingPositionsNormalizeHomeAway() {
         when(statsLeadersMapper.countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(0L);
         when(statsLeadersMapper.selectFieldingPositionLeadersPage(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
                 anyString(), anyInt(), anyLong())).thenReturn(List.of());
 
         service.getFieldingPositionLeaders(null, null, null, null, null, "CF", "AWAY", null, null, 1, 20, null, null);
 
         ArgumentCaptor<String> homeAway = ArgumentCaptor.forClass(String.class);
         verify(statsLeadersMapper).countFieldingPositionLeaders(
-                any(), any(), any(), any(), any(), any(), any(), homeAway.capture(), any(), any());
+                any(), any(), any(), any(), any(), any(), any(), homeAway.capture(), any(), any(), any());
         assertEquals("away", homeAway.getValue());
     }
 }

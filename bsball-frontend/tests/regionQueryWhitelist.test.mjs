@@ -51,6 +51,7 @@ test('PortalStats：URL 白名单接管 region/provinceAdcode 且 ut() 从 store
   assert.ok(ha, '未找到 ha 白名单');
   assert.ok(ha[1].includes('"region"'), 'ha 必须包含 region（否则清除后 URL 残留）');
   assert.ok(ha[1].includes('"provinceAdcode"'), 'ha 必须包含 provinceAdcode');
+  assert.ok(ha[1].includes('"qual"'), 'ha 必须包含 qual（#763 上榜条件开关，否则 qual=0 深链被抹掉）');
   assert.match(stats, /Ra\.region&&\(e\.region=Ra\.region\)/, 'ut() 必须从 store 重新发射 region');
   assert.match(stats, /Ra\.provinceAdcode&&\(e\.provinceAdcode=Ra\.provinceAdcode\)/, 'ut() 必须发射 provinceAdcode');
   // 比赛样本（年份候选）按区拉取；赛事目录保持全区
