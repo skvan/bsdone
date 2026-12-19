@@ -97,8 +97,9 @@ class StatsServiceRegionFilterTest {
 
     private static PageResult<?> callBattingWithRegion(StatsService service, List<Long> teamIds,
             String region, String provinceAdcode) {
+        // Issue #763：region 重载新增 applyQualification 透传参数；本测试沿用缺省语义 true
         return service.getBattingLeaders(null, null, null, teamIds, null, null, null, null, null, null,
-                1, 20, null, null, region, provinceAdcode);
+                1, 20, null, null, region, provinceAdcode, true);
     }
 
     @Test

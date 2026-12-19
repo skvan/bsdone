@@ -32,20 +32,24 @@ public class StatsLeadersApi {
     private final StatsService statsService;
 
     @GetMapping(value={"/leaders/batting"})
-    public Result<PageResult<Map<String, Object>>> leadersBatting(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
+    public Result<PageResult<Map<String, Object>>> leadersBatting(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode, @RequestParam(required=false) Boolean applyQualification) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getBattingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
+        // Issue #763：缺省（未传）视为 true = 维持既有上榜条件行为
+        boolean aq = applyQualification == null || applyQualification;
+        PageResult pr = this.statsService.getBattingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode, aq);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 
     @GetMapping(value={"/leaders/pitching"})
-    public Result<PageResult<Map<String, Object>>> leadersPitching(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
+    public Result<PageResult<Map<String, Object>>> leadersPitching(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String teamIds, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String playerName, @RequestParam(required=false) String position, @RequestParam(required=false) String homeAway, @RequestParam(required=false) String batterHand, @RequestParam(required=false) String pitcherHand, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode, @RequestParam(required=false) Boolean applyQualification) {
         List tids;
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getPitchingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode);
+        // Issue #763：缺省（未传）视为 true = 维持既有上榜条件行为
+        boolean aq = applyQualification == null || applyQualification;
+        PageResult pr = this.statsService.getPitchingLeaders(eventId, eids, yrs = this.parseStringList(years), tids = this.resolveTeamIds(teamIds, teamId), playerName, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, region, provinceAdcode, aq);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 

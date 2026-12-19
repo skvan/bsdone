@@ -1536,7 +1536,12 @@
       "pitchSh": "SH",
       "pitchSf": "SF",
       "pitchIo": "IO"
-    }
+    },
+    "qualificationToggleLabel": "ランキング条件を満たす選手のみ表示",
+    "qualificationDisabled": "条件未達の選手も表示しています（出場記録のある選手のみ）。順位は比較用です",
+    "qualificationNotMet": "条件未達",
+    "qualificationDisabledByPosition": "守備位置で絞り込み中はランキング条件を適用しません",
+    "fieldingPositionsHintOff": "ランキング条件フィルタをオフにしました（出場記録のある選手のみ）。順位は比較用です"
   },
   "player": {
     "profile": "プロフィール",

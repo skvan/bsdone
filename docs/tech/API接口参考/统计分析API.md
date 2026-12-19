@@ -106,13 +106,15 @@ A-->>C : Result<PageResult>
   - teamIds/teamId：队伍过滤
   - region/provinceAdcode：大区/省份过滤（语义与求交规则见上节「按大区/省份过滤」）
   - playerName：选手关键词
-  - position：位置过滤
+  - position：位置过滤（选中位置时跳过资格线，见下）
   - homeAway：主客场
   - batterHand/pitcherHand：左右打者/左右投手
   - gameMode：BASEBALL/SOFTBALL
   - page/pageSize：分页
   - sortProp/sortOrder：排序字段与方向
+  - applyQualification（可选，默认 true，Issue #763）：是否套用上榜资格线。缺省或 true = 既有行为（PA ≥ ⌈球队已赛场次×1.3⌉）；false = 去掉资格线，展示「有打击统计记录但未达门槛」的球员（仍排除 0 打席/0 打数的空行；0 出场球员不展示）
 - 返回结构：Result<PageResult<Map<String,Object>>>，包含数据列表、总数与元信息（如资格线）
+- 行字段新增 `qualified`（boolean，Issue #763）：是否达到**标准上榜线**，与请求的 applyQualification 解耦——即使 applyQualification=false 或按位置筛选（该路径本就跳过资格线），仍按标准线逐行判定，供前端标注「未达上榜条件」；判定口径与资格线 HAVING 完全一致（由聚合 SQL 用同一表达式产出）
 - 处理流程
   - 参数归一化（空值、大小写、范围限制）
   - 动态排序构建（白名单校验）
@@ -139,6 +141,8 @@ MapRows --> Return["返回PageResult"]
   - ERA = 9×ER/IP；WHIP = (H+BB)/IP，不含 HBP；旧数据只有 BBHP 合计时用合计减 HBP 回退
   - 资格线与最大计划场次同样参与元数据
   - 默认排序按 ERA 升序，使用投手榜专用排序器
+  - applyQualification（可选，默认 true，Issue #763）：false = 去掉资格线（出局数 ≥ 球队已赛场次×3），保留「有投球记录」基础过滤（ip>0 且出局数>0），0 投球局球员不展示；行字段同样返回 `qualified`（按标准线判定，与请求解耦）
+  - 去资格线后 whip/era 可能为 NULL（0 出局行），排序器已统一加 NULL 置后守卫（与打击榜一致），空值行不会在 DESC 时置顶
 
 ### 防守数据统计接口
 - 路径与方法：GET /stats/leaders/fielding
@@ -163,9 +167,9 @@ MapRows --> Return["返回PageResult"]
 - 关键参数
   - position（可选）：守备位置码（P/C/1B…LF/RF，区分大小写，与 save-live 写入的大写位置码一致；OF/IF/DH 无对应逐位置行），不传为全部位置
   - homeAway（可选）：home/away，按 `f.team_id` 与比赛主客队比较
-  - minOuts（可选，默认 9）：资格线，按 `SUM(outs) >= minOuts` 过滤；传 0 关闭资格线
+  - minOuts（可选，默认 9）：资格线，按 `SUM(outs) >= minOuts` 过滤；传 0 关闭资格线（Issue #763 前端「取消上榜条件」即传 0，有位置记录的行全部入榜）
   - 其余筛选（年份/赛事/球队/比赛模式/关键字/大区 region、provinceAdcode）与个人排行榜一致；区域队集与 teamIds 取交集，为空直接空页
-- 返回行字段：playerId、playerName、teamId、teamName、position、gp（该位置出场场次）、gs（该位置先发场次）、inn（局数，3 出局=1.0 口径）、po/a/e（该位置接杀/助杀/失误）、dp/pb/catcherCs/catcherSb（该位置双杀/捕逸/盗垒阻杀/被盗垒）、tc（守备机会=po+a+e）、tcPct（守备率，tc=0 时为 0）；不返回原始 outs
+- 返回行字段：playerId、playerName、teamId、teamName、position、gp（该位置出场场次）、gs（该位置先发场次）、inn（局数，3 出局=1.0 口径）、po/a/e（该位置接杀/助杀/失误）、dp/pb/catcherCs/catcherSb（该位置双杀/捕逸/盗垒阻杀/被盗垒）、tc（守备机会=po+a+e）、tcPct（守备率，tc=0 时为 0）、qualified（boolean，Issue #763：是否达到标准线 9 出局，与请求 minOuts 解耦——即使 minOuts=0 仍按标准线判定，供前端标注）；不返回原始 outs
 - 排序白名单：gp/gs/inn/tc/po/a/e/dp/pb/catcherCs/catcherSb/tcPct（默认 `SUM(outs) DESC`，即局数降序；`inn` 排序按 outs、`tcPct` 排序按派生守备率）；非法字段回落默认
 - 返回 meta 含 `minOuts`，便于前端展示资格线
 
