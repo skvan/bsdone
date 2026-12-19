@@ -518,11 +518,13 @@ async function loadRegistrations() {
   registrations.value = (await myTeamRegistrations(props.team.id)) ?? [];
 }
 
-// ---- 联盟口径（任务 #806）：战绩卡（standings 本队行，口径=standings 现状 final+official，零后端改动） ----
+// ---- 联盟口径（任务 #806）：战绩卡（standings 本队行，口径=standings 现状 final+official） ----
+// 任务 #815 评审 Major 1：端点支持 teamId 行级过滤——不再拉前 200 行后 find（租户球队>200 时截断丢行）
 async function loadStanding() {
   standingError.value = null;
   try {
     const data = await statsApi.getStandings({
+      teamId: props.team.id,
       eventIds: selectedEvents.value,
       years: selectedYears.value,
       gameMode: gameMode.value || undefined,

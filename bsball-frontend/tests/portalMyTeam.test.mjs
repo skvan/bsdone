@@ -328,3 +328,13 @@ test('#806 评审修复：胜率 formatPct 口径＋标题分流＋postponed 状
     assert.ok(teamWatchBody.includes(token), `换队 watch 未重置 ${token}`);
   }
 });
+
+test('#815 评审 Major 1：战绩卡 standings 传 teamId 行级过滤（>200 租户截断不丢本队行）', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  assert.ok(src.includes('teamId: props.team.id,'), '战绩卡未传 teamId 行级过滤参数');
+  const api = read('api/business.js');
+  assert.ok(
+    api.includes('if (params?.teamId != null) parts.push(`teamId=${params.teamId}`);'),
+    'standingsQuery 未支持 teamId 参数'
+  );
+});

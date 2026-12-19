@@ -95,10 +95,11 @@ public class StatsLeadersApi {
     }
 
     @GetMapping(value={"/standings"})
-    public Result<PageResult<Map<String, Object>>> standings(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
+    public Result<PageResult<Map<String, Object>>> standings(@RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) String gameMode, @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int pageSize, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode, @RequestParam(required=false) Long teamId) {
         List yrs;
         List eids = this.parseLongList(eventIds);
-        PageResult pr = this.statsService.getStandings(eventId, eids, yrs = this.parseStringList(years), gameMode, page, pageSize, region, provinceAdcode);
+        // 任务 #815 评审 Major 1：teamId 行级过滤（战绩卡只取本队行，>200 租户截断不丢行）
+        PageResult pr = this.statsService.getStandings(eventId, eids, yrs = this.parseStringList(years), gameMode, page, pageSize, region, provinceAdcode, teamId);
         return pr.getTotal() == 0L ? Result.okEmpty(pr) : Result.ok(pr);
     }
 

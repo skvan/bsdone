@@ -1352,6 +1352,17 @@ public class StatsService {
      * 已解散球队的历史口径（由队名解析标注 dissolved）；按区时不再包含已解散球队行。</p>
      */
     public PageResult<Map<String, Object>> getStandings(Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String region, String provinceAdcode) {
+        return this.getStandings(eventId, eventIds, years, gameMode, page, pageSize, region, provinceAdcode, null);
+    }
+
+    /**
+     * 任务 #815 评审 Major 1：teamId 行级过滤（战绩卡只取本队行）。
+     *
+     * <p>照 region 过滤同模式：战绩仍按全部比赛计算，产出整张积分榜后只保留本队行，
+     * {@code total} 为过滤后的行数，分页切片与之一致——租户球队数超过前端分页截断时，
+     * 本队行不会因排序截断而丢失（此前前端拉前 200 行再 find 本队行，>200 时静默无数据）。</p>
+     */
+    public PageResult<Map<String, Object>> getStandings(Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String region, String provinceAdcode, Long teamId) {
         int ps;
         long tid = this.resolveTenantId();
         String gm = StatsService.normalizeGameMode(gameMode);
@@ -1361,6 +1372,9 @@ public class StatsService {
         if (regionTeamIds != null) {
             Set<Long> allowed = new HashSet<Long>(regionTeamIds);
             all = all.stream().filter(row -> allowed.contains((Long)row.get("teamId"))).toList();
+        }
+        if (teamId != null) {
+            all = all.stream().filter(row -> Objects.equals(teamId, (Long)row.get("teamId"))).toList();
         }
         long total = all.size();
         if (total == 0L) {

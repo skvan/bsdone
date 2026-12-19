@@ -461,6 +461,8 @@ function standingsQuery(params) {
   if (params?.eventIds?.length) parts.push(`eventIds=${params.eventIds.join(',')}`);
   if (params?.years?.length) parts.push(`years=${params.years.join(',')}`);
   if (params?.gameMode) parts.push(`gameMode=${encodeURIComponent(params.gameMode)}`);
+  // 任务 #815 评审 Major 1：teamId 行级过滤（战绩卡只取本队行）
+  if (params?.teamId != null) parts.push(`teamId=${params.teamId}`);
   // #751 P2 region：积分榜按区收窄
   if (params?.region) parts.push(`region=${encodeURIComponent(params.region)}`);
   if (params?.provinceAdcode) parts.push(`provinceAdcode=${encodeURIComponent(params.provinceAdcode)}`);
