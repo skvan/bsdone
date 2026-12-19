@@ -27,6 +27,8 @@ import { register } from 'node:module';
 import { createQuickRecordEngine, teamErrorsOfState } from '../src/utils/quickRecord/engine.js';
 // M1（#814 评审）：setup 流守位落码（lineupBoardRules 纯函数链，node 可直接 import）
 import { applyPitcherPosition, buildSetupLineupPayload, buildAwayRowsFromCreated } from '../src/utils/quickRecord/setup.js';
+// M2（#814 评审）：快录↔完整版互操作共享层（LiveGame 同款实现，测试消费真实代码不再内联复刻）
+import { fallbackErrorsFromSnapshot, totalEWithFallback, mergePlayerStatsSections } from '../src/utils/quickRecord/liveInterop.js';
 // persistence.js 依赖链 stub（api/business、api/request）＋无扩展名补全；随后的动态 import 走钩子
 register('./quickRecordResolveHooks.mjs', import.meta.url);
 const { buildSaveLiveDto, buildSnapshotPayload } = await import('../src/utils/quickRecord/persistence.js');
@@ -213,13 +215,12 @@ test('M1：快照 playerStatsById 出站带 fielding 段（e>0），E 可达完�
   const incoming = snap.playerStatsById[204];
   assert.ok(incoming, 'playerStatsById 行应存在');
   assert.equal(incoming.stats.fielding?.e, 1, 'e>0 行应补 emit fielding:{e}（快照互操作出站通道）');
-  // 模拟完整版合并规则（LiveGame L8149-8163）：只合并行内带 fielding 键的段——
-  // 完整版自身行无 fielding 键（kf() 默认全 0 形状），快录 fielding:{e} 合入后 E 不被抹 0
-  const kfDefaultFielding = { po: 0, a: 0, e: 0, ip: 0, dp: 0, pb: 0, catcherSb: 0, catcherCs: 0 };
+  // 消费真实实现（Minor 4：不再内联复刻完整版合并逻辑）——LiveGame j() 同款
+  // mergePlayerStatsSections：仅行内带 fielding 键的段参与合并；完整版自身行无
+  // fielding 键（kf() 默认全 0 形状），快录 fielding:{e} 合入后 E 不被抹 0
   const liveRowStats = { batting: { h: 1 }, pitching: {} }; // 完整版自己的行（无 fielding 键）
-  const merged = { ...liveRowStats };
-  if (incoming.stats.fielding) merged.fielding = { ...kfDefaultFielding, ...incoming.stats.fielding };
-  assert.equal(merged.fielding?.e, 1, 'E 应可达完整版 fielding.e 计算面（Σ 后 homeE/awayE 不被抹 0）');
+  mergePlayerStatsSections(liveRowStats, incoming.stats);
+  assert.equal(liveRowStats.fielding?.e, 1, 'E 应可达完整版 fielding.e 计算面（Σ 后 homeE/awayE 不被抹 0）');
 });
 
 test('M1：e=0 的行不携带 fielding 键（防反向覆盖完整版自己的守备数据）', () => {
@@ -463,4 +464,83 @@ test('M3：e 承载行唯一化——有投球数据落投手行 _1、打击行 
   assert.equal(st.stats['2_208_1']?.e, 1, '有投球数据：e 落投手行 _1');
   assert.equal(st.stats['2_208_0']?.e ?? 0, 0, '打击行 _0 不承载（不双计）');
   assert.deepEqual(engine.getView().teamErrors, { away: 0, home: 1 }, '聚合只算一次');
+});
+
+// ── M2（#814 评审）：兜底 errorsBySide 完整版出站通道（快录↔完整版双向兼容） ─────
+// 评审：完整版 LiveGame 还原只合并 playerStatsById、忽略 quickRecordErrorsBySide，
+// 保存 homeE/awayE 只算 Σ fielding.e——快照经完整版保存一轮后兜底 E 归 0（单向断裂）。
+// 修复＝liveInterop 共享层：完整版还原播种（fallbackErrorsFromSnapshot）、保存相加
+// （totalEWithFallback）、快照透传（pa() 带键）、j() 行合并抽共享实现。
+
+test('M2：liveInterop 纯函数——fallbackErrorsFromSnapshot 兼容旧快照缺键', () => {
+  assert.deepEqual(fallbackErrorsFromSnapshot({ quickRecordErrorsBySide: { away: 1, home: 2 } }), { away: 1, home: 2 });
+  assert.deepEqual(fallbackErrorsFromSnapshot({}), { away: 0, home: 0 }, '旧快照缺键→0（兼容，纯完整版场次语义不变）');
+  assert.deepEqual(fallbackErrorsFromSnapshot({ quickRecordErrorsBySide: null }), { away: 0, home: 0 });
+  assert.deepEqual(fallbackErrorsFromSnapshot({ quickRecordErrorsBySide: { away: -1 } }), { away: 0, home: 0 }, '负值铔 0、缺段补 0');
+  assert.deepEqual(fallbackErrorsFromSnapshot(null), { away: 0, home: 0 }, '空快照安全');
+});
+
+test('M2：totalEWithFallback——Σ fielding.e 与兜底相加、两路互斥不双计', () => {
+  assert.equal(totalEWithFallback(2, 3), 5);
+  assert.equal(totalEWithFallback(0, 1), 1, '纯完整版场次（Σ=0）兜底生效');
+  assert.equal(totalEWithFallback(2, 0), 2, '纯球员级（兜底 0）语义不变');
+  assert.equal(totalEWithFallback(undefined, undefined), 0, '缺参安全');
+});
+
+test('M2：mergePlayerStatsSections——仅带键段参与合并（LiveGame j() 同语义）', () => {
+  const target = { batting: { h: 1, ab: 3 }, pitching: {} };
+  const merged = mergePlayerStatsSections(target, { batting: { h: 2, rbi: 1 } });
+  assert.equal(merged, true);
+  assert.deepEqual(target.batting, { h: 2, ab: 3, rbi: 1 }, '目标段现值在前、incoming 覆盖在后');
+  assert.deepEqual(target.pitching, {}, 'incoming 缺 pitching 段→目标保留');
+  const t2 = { fielding: { po: 1, a: 2, e: 3 } };
+  mergePlayerStatsSections(t2, { fielding: {} });
+  assert.deepEqual(t2.fielding, { po: 1, a: 2, e: 3 }, '空段不覆盖（防反向清掉完整版守备数据）');
+  assert.equal(mergePlayerStatsSections({ batting: {} }, {}), false, '完全不带键→未合并');
+});
+
+test('M2：LiveGame 源码门禁——还原播种/保存相加/快照透传/行合并共享实现', () => {
+  const lg = read('views/admin/LiveGame.js');
+  assert.ok(lg.includes("from '../../utils/quickRecord/liveInterop'"), 'LiveGame 应 import liveInterop 共享层');
+  assert.ok(lg.includes('qrFallbackE.value=fallbackErrorsFromSnapshot(e)'), '还原应播种兜底 E（Vl()）');
+  assert.ok(lg.includes('totalEWithFallback(zr.value,qrFallbackE.value.home)'), '保存 homeE 应含兜底');
+  assert.ok(lg.includes('totalEWithFallback(Kr.value,qrFallbackE.value.away)'), '保存 awayE 应含兜底');
+  assert.ok(lg.includes('quickRecordErrorsBySide:{away:qrFallbackE.value.away,home:qrFallbackE.value.home}'), '快照应透传兜底键（pa()）');
+  assert.ok(lg.includes('mergePlayerStatsSections(se.stats,_e)'), 'j() 行合并应走共享实现（不再内联复刻）');
+});
+
+test('M2：整链路往返——快录 E（球员级＋兜底）经完整版消费/保存再还原不丢（消费真实实现）', () => {
+  // 快录：1 球员级（SS→204 e=1）＋1 兜底（守位异常 errorsBySide.home=1）
+  const engine = makeEngine();
+  assert.equal(playError(engine, 'SS').ok, true);
+  for (const row of engine.getState().lineup.home) row.position = 'XX';
+  assert.equal(playError(engine, 'SS').ok, true);
+  const snap = buildSnapshotPayload(engine, { gameId: 900 });
+  // ── 完整版侧（消费 liveInterop 真实实现，同 LiveGame 接线语义）──
+  const fallbackE = fallbackErrorsFromSnapshot(snap); // 还原播种
+  assert.deepEqual(fallbackE, { away: 0, home: 1 });
+  const liveRows = {
+    204: { batting: { ab: 0, h: 0 }, pitching: {} }, // 完整版自己的行（无 fielding 键）
+    100: { batting: { ab: 1, h: 0 }, pitching: {} }
+  };
+  for (const [pid, incoming] of Object.entries(snap.playerStatsById)) {
+    mergePlayerStatsSections(liveRows[pid] ?? (liveRows[pid] = {}), incoming.stats);
+  }
+  const sumFielding = Object.values(liveRows).reduce((acc, s) => acc + Number(s.fielding?.e ?? 0), 0);
+  const homeE = totalEWithFallback(sumFielding, fallbackE.home);
+  const awayE = totalEWithFallback(0, fallbackE.away);
+  assert.equal(sumFielding, 1, '球员级 E 已随 fielding.e 合并进完整版行');
+  assert.equal(homeE, 2, '1 球员级＋1 兜底＝2（修复前完整版保存后归 1——兜底丢失）');
+  assert.equal(awayE, 0);
+  // ── 回程：完整版保存的快照（透传键＋换算行）再还原回快录引擎 ──
+  const snap2 = {
+    ...snap,
+    playerStatsById: Object.fromEntries(Object.entries(liveRows).map(([pid, s]) => [
+      pid,
+      { id: Number(pid), name: '', position: '', teamId: Number(pid) >= 200 ? 2 : 1, stats: s }
+    ]))
+  };
+  const engine2 = makeEngine();
+  assert.equal(engine2.restoreFromSnapshot(snap2).ok, true);
+  assert.deepEqual(engine2.getView().teamErrors, { away: 0, home: 2 }, '往返后口径一致（球员级 1＋兜底 1，双向不丢）');
 });

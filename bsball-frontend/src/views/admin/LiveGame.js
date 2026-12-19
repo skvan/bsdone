@@ -39,6 +39,8 @@ import { usePermission as ad } from '../../composables/usePermission';
 // #40：快速记录入口闸门（saveResult 权限 OR quick_record 功能＋球队绑定，拍板口径见 utils/quickRecordGate.js）
 import { useAuthStore } from '../../stores/auth';
 import { hasQuickRecordGate } from '../../utils/quickRecordGate';
+// M2（#814 评审）：快录↔完整版 E 互操作——兜底 errorsBySide 还原播种/保存相加/快照透传与 j() 行合并共用
+import { fallbackErrorsFromSnapshot, totalEWithFallback, mergePlayerStatsSections } from '../../utils/quickRecord/liveInterop';
 import { POSITION_LABELS as It } from '../../utils/playerOptions';
 import { parseStoredLiveRecord as Yo } from '../../utils/liveGameStorage';
 // #445 打序重建：解析不到的球员保留槽位（不丢位）＋按该队已完成打席数回溯当前打者指针（纯函数模块）
@@ -7043,6 +7045,11 @@ var sg={
       const t=cn.value;
       return t?t[e]??null:l.runners[e]
     }
+    // M2（#814 评审）：快录兜底 E 镜像（quickRecordErrorsBySide）——还原播种（Vl()）、保存相加（hsRun）、
+    // 快照透传（pa()）；纯完整版场次恒 0（旧快照缺键兼容）。球员级 E 已随 fielding.e 聚合，两路互斥不双计
+    const qrFallbackE=x({
+      away:0,home:0
+    });
     const vn=$(()=>({
       1:xn(Qi(1)),2:xn(Qi(2)),3:xn(Qi(3))
     }
@@ -7859,7 +7866,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
             }
             
           }
-          ,eventLog:[...ke.value],atBatSummaries:JSON.parse(JSON.stringify(Me.value)),playEvents:JSON.parse(JSON.stringify(f.playEvents)),playEventsComplete:earnedRunPlayEventsTrusted,playerStatsIncludeFieldingAdjustments,runLedger:snapshotRunLedger(),playerStatsById:kf(),spraySentRids:[...sentHitSprayRids].slice(-500),...t?{
+          ,eventLog:[...ke.value],atBatSummaries:JSON.parse(JSON.stringify(Me.value)),playEvents:JSON.parse(JSON.stringify(f.playEvents)),playEventsComplete:earnedRunPlayEventsTrusted,playerStatsIncludeFieldingAdjustments,runLedger:snapshotRunLedger(),playerStatsById:kf(),quickRecordErrorsBySide:{away:qrFallbackE.value.away,home:qrFallbackE.value.home},spraySentRids:[...sentHitSprayRids].slice(-500),...t?{
             undoHistory:An($e.value),redoHistory:An(Ne.value)
           }
           :{
@@ -8144,25 +8151,9 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           for(const z of d)for(const se of Array.isArray(z)?z:[z]){
             if(!se||Et(se))continue;
             const _e=E[String(se.id)];
-            _e&&(se.stats||(se.stats=Pt()),_e.batting&&(se.stats.batting={
-              ...se.stats.batting??{
-                
-              }
-              ,..._e.batting
-            }
-            ),_e.pitching&&(se.stats.pitching={
-              ...se.stats.pitching??{
-                
-              }
-              ,..._e.pitching
-            }
-            ),_e.fielding&&(se.stats.fielding={
-              ...se.stats.fielding??{
-                
-              }
-              ,..._e.fielding
-            }
-            ),U++)
+            // M2：行合并抽入 liveInterop.mergePlayerStatsSections（仅 incoming 带键段参与，
+            // 语义逐字对齐原实现）；与测试共用真实实现（Minor 4：不再内联复刻）
+            _e&&(se.stats||(se.stats=Pt()),mergePlayerStatsSections(se.stats,_e),U++)
           }
           return U
         };
@@ -8186,6 +8177,10 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
           }
           
         }
+        // M2（#814 评审）：还原播种快录兜底 E——此前完整版忽略该私有键，快照经完整版保存后
+        // homeE/awayE 归 0（互操作单向断裂）；旧快照缺键播种 {away:0,home:0}；undo/redo 条目
+        // 为 pa() 产物随键回滚（播种幂等）
+        qrFallbackE.value=fallbackErrorsFromSnapshot(e);
         const V=[...q.value,...X.value,...ye.value,...ae.value];
         for(const E of V)ue(E);
         xe.value&&ue(xe.value),De.value&&ue(De.value);
@@ -12595,7 +12590,7 @@ G:"滚地球",SH:"牺牲触击",FC:"野手选择",DP:"双杀",TP:"三杀"
         }
         ,s=a(o.home.innings),r=a(o.away.innings),p=vc(),fieldingPositions=buildFieldingPositions(),payload={
           game:{
-            homeScore:o.home.score,awayScore:o.away.score,homeScoreByInning:s.length?s:void 0,awayScoreByInning:r.length?r:void 0,homeH:Yr.value,awayH:Xr.value,homeE:zr.value,awayE:Kr.value,status:(finalReviewMode||l.isGameEnd)?"final":"live",gameEndTime:(finalReviewMode||l.isGameEnd)?new Date().toISOString().slice(0,19).replace("T"," "):void 0,inning:l.inning,topBottom:l.isTop?"top":"bottom"
+            homeScore:o.home.score,awayScore:o.away.score,homeScoreByInning:s.length?s:void 0,awayScoreByInning:r.length?r:void 0,homeH:Yr.value,awayH:Xr.value,homeE:totalEWithFallback(zr.value,qrFallbackE.value.home),awayE:totalEWithFallback(Kr.value,qrFallbackE.value.away),status:(finalReviewMode||l.isGameEnd)?"final":"live",gameEndTime:(finalReviewMode||l.isGameEnd)?new Date().toISOString().slice(0,19).replace("T"," "):void 0,inning:l.inning,topBottom:l.isTop?"top":"bottom"
           }
           ,stats:p,statsIncludeFieldingAdjustments:playerStatsIncludeFieldingAdjustments
         };
