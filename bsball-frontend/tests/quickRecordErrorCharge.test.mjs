@@ -303,6 +303,9 @@ test('记分卡显示契约：QrStatusBar E chip＋teamErrors prop＋调用方�
   assert.ok(bar.includes('defErrors'), 'QrStatusBar 缺防守侧 E computed');
   assert.ok(/v-if="defErrors > 0"/.test(bar), 'E chip 应条件渲染（有失误才出现，最小 chip）');
   assert.ok(bar.includes("t('admin.quickRecord.statusErrorsN'"), 'E chip 缺五语无障碍文案');
+  // Minor5（#814 评审）：390px 窄屏 E chip 挤压队名——专属修饰类＋压缩 media query
+  assert.ok(bar.includes('qsb__inning qsb__inning--error'), 'E chip 应带专属修饰类（窄屏压缩样式钩子）');
+  assert.ok(/@media \(max-width: 430px\)[\s\S]*?\.qsb__inning--error/.test(bar), '窄屏应有 E chip 压缩 media query');
   const page = read('views/admin/LiveGameQuickRecord.vue');
   assert.ok(page.includes(':team-errors="view.teamErrors"'), '调用方未传 teamErrors');
   const eng = read('utils/quickRecord/engine.js');
@@ -543,4 +546,68 @@ test('M2：整链路往返——快录 E（球员级＋兜底）经完整版消�
   const engine2 = makeEngine();
   assert.equal(engine2.restoreFromSnapshot(snap2).ok, true);
   assert.deepEqual(engine2.getView().teamErrors, { away: 0, home: 2 }, '往返后口径一致（球员级 1＋兜底 1，双向不丢）');
+});
+
+// ── Minor4（#814 评审）：补测试缺口 ────
+// 评审点：无 direction 的 E、兜底路径 undo/redo、缺 e/缺 quickRecordErrorsBySide
+// 的旧快照（其余缺口已在 M1/M2/M3 用例覆盖：setup 产物集成、liveInterop 真实
+// 实现消费、整链路往返、缺键兼容）。
+
+test('Minor4：无 direction 的 E 直接落球队级兜底（UI 无方向选择路径）', () => {
+  const engine = makeEngine();
+  assert.equal(engine.startHit().ok, true);
+  assert.equal(engine.setResult('E').ok, true, 'E 无 direction 应可落定（不强制方向）');
+  assert.equal(engine.confirmPlay().ok, true);
+  const st = engine.getState();
+  assert.equal(st.errorsBySide.home, 1, '无 direction → 兜底记当前防守侧');
+  const eRows = Object.values(st.stats).filter((r) => Number(r?.e) > 0);
+  assert.equal(eRows.length, 0, '球员行不承载（两路互斥不双计）');
+  assert.deepEqual(engine.getView().teamErrors, { away: 0, home: 1 }, '记分卡口径含兜底');
+});
+
+test('Minor4：兜底路径 undo/redo 快照式回滚（与球员级同机制）', () => {
+  const engine = makeEngine();
+  assert.equal(engine.startHit().ok, true);
+  assert.equal(engine.setResult('E').ok, true);
+  assert.equal(engine.confirmPlay().ok, true);
+  assert.equal(engine.getState().errorsBySide.home, 1);
+  assert.equal(engine.undo().ok, true);
+  assert.equal(engine.getState().errorsBySide.home ?? 0, 0, 'undo 回滚兜底计数');
+  assert.equal(engine.redo().ok, true);
+  assert.equal(engine.getState().errorsBySide.home, 1, 'redo 恢复兜底计数');
+  // 混合：兜底＋球员级两次打席，undo 一层只回滚最后一层
+  assert.equal(playError(engine, 'SS').ok, true); // 球员级：204 e=1
+  assert.equal(engine.undo().ok, true);
+  assert.equal(engine.getState().stats['2_204_0']?.e ?? 0, 0, 'undo 只回滚球员级层');
+  assert.equal(engine.getState().errorsBySide.home, 1, '兜底层不受影响');
+  assert.equal(engine.redo().ok, true);
+  assert.equal(engine.getState().stats['2_204_0']?.e, 1, 'redo 恢复球员级');
+});
+
+test('Minor4：旧版快照兼容——行缺 e 键可继续归责、缺 quickRecordErrorsBySide 兜底重建', () => {
+  const engine = makeEngine();
+  const snap = {
+    gameMode: 'BASEBALL',
+    awayLineup: lineup(100),
+    homeLineup: lineup(200),
+    setupForm: { awayTeamId: 1, homeTeamId: 2 },
+    gameState: { inning: 1, isTop: true, outs: 0, balls: 0, strikes: 0, batterIndex: { away: 0, home: 0 } },
+    teamsData: { away: { score: 0, innings: [] }, home: { score: 0, innings: [] } },
+    playEvents: [],
+    eventLog: [],
+    // T4 之前的旧版 quickRecordStats：行无 e 键；快照无 quickRecordErrorsBySide 键
+    quickRecordStats: {
+      '1_100_0': { pa: 1, ab: 1, h: 0, r: 0, rbi: 0 }
+    }
+  };
+  const res = engine.restoreFromSnapshot(snap);
+  assert.equal(res.ok, true);
+  assert.deepEqual(engine.getState().errorsBySide, { away: 0, home: 0 }, '缺 quickRecordErrorsBySide → 兜底重建为 0');
+  assert.deepEqual(engine.getView().teamErrors, { away: 0, home: 0 }, '缺键旧快照不误报');
+  // 旧行（无 e 键）再录 E：兼容 Number(undefined)||0 起步，不 NaN
+  assert.equal(playError(engine, 'SS').ok, true);
+  assert.equal(engine.getState().stats['2_204_0']?.e, 1, '旧行继续归责正常计数');
+  assert.deepEqual(engine.getView().teamErrors, { away: 0, home: 1 });
+  const dto = buildSaveLiveDto(engine);
+  assert.equal(dto.game.homeE, 1, '旧行无 e 键场景 DTO 聚合不 NaN');
 });

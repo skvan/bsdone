@@ -30,10 +30,11 @@
         <div class="qsb__inning">
           <span class="qsb__inning-label">{{ isTop ? t('admin.quickRecord.statusInningTopHalf', { n: inning }) : t('admin.quickRecord.statusInningBottomHalf', { n: inning }) }}</span>
         </div>
-        <!-- T4：守备失误 chip（当前防守侧本场累计 E；E 为通用棒球记号，无障碍文案走五语 i18n） -->
+        <!-- T4：守备失误 chip（当前防守侧本场累计 E；E 为通用棒球记号，无障碍文案走五语 i18n）；
+             Minor5：专属修饰类供窄屏压缩样式钩子 -->
         <div
           v-if="defErrors > 0"
-          class="qsb__inning"
+          class="qsb__inning qsb__inning--error"
           role="img"
           :aria-label="t('admin.quickRecord.statusErrorsN', { n: defErrors })"
         >
@@ -204,6 +205,22 @@ function baseNumber(runner) {
   line-height: 1.2;
   color: var(--bs-ink);
   white-space: nowrap;
+}
+
+/* Minor5（#814 评审）：≤430px 窄屏（含 390px）压缩比分行——E chip 出现时两个
+   flex:1 队名区被挤压，缩 padding/字号/间距把空间还给队名（ellipsis 优先保队名可读） */
+@media (max-width: 430px) {
+  .qsb__score {
+    gap: var(--bs-space-xs);
+  }
+
+  .qsb__inning {
+    padding: 3px 6px;
+  }
+
+  .qsb__inning--error .qsb__inning-label {
+    font-size: 0.8125rem;
+  }
 }
 
 /* ── 右列：比分 + 垒包 ── */
