@@ -165,13 +165,17 @@ public class GameService {
             return PageResult.of((List)List.of(), (long)0L);
         }
         Pageable p = this.buildPageable(page, pageSize, sortProp, sortOrder);
-        Specification spec = this.buildListSpec(tid, visibleEventIds, teamId, eventId, eventIds, years, regionSelection);
+        // PR #813 评审 Major 3：非 manage 上下文统一在 spec 中排除私人赛事的比赛——D1 短路只覆盖
+        // 单赛事直查（eventId 指向 team_private）；公开球队主页按 teamId 聚合、eventIds 批量查询
+        // 等不带 eventId 的路径原宽读，私人比赛的比分/时间/场地/对手在门户公开可见。
+        boolean excludeTeamPrivate = !ScopeContextHolder.isManage();
+        Specification spec = this.buildListSpec(tid, visibleEventIds, teamId, eventId, eventIds, years, regionSelection, excludeTeamPrivate);
         Page result = this.gameRepository.findAll((Specification)spec, p);
         return PageResult.of((List)result.getContent(), (long)result.getTotalElements());
     }
 
     private Specification<Game> buildListSpec(Long tid, List<Long> visibleEventIds, Long teamId, Long eventId,
-            List<Long> eventIds, List<Integer> years, ChinaRegionGroups.Selection regionSelection) {
+            List<Long> eventIds, List<Integer> years, ChinaRegionGroups.Selection regionSelection, boolean excludeTeamPrivate) {
         return (root, q, cb) -> {
             ArrayList<Predicate> preds = new ArrayList<Predicate>();
             preds.add(cb.isNull((Expression)root.get("deletedAt")));
@@ -180,6 +184,16 @@ public class GameService {
             }
             if (visibleEventIds != null) {
                 preds.add(root.get("eventId").in((Collection)visibleEventIds));
+            }
+            // PR #813 评审 Major 3：非 manage 上下文统一排除私人赛事的比赛（eventId 不在
+            // team_private 赛事集合）；manage 上下文（管理端含窄读球队负责人，可见域已由
+            // visibleEventIds 约束）行为不变。
+            if (excludeTeamPrivate) {
+                Subquery<Long> privateEventIds = q.subquery(Long.class);
+                Root<Event> pe = privateEventIds.from(Event.class);
+                privateEventIds.select(pe.<Long>get("id"));
+                privateEventIds.where(cb.equal((Expression)pe.get("eventScope"), Event.SCOPE_TEAM_PRIVATE));
+                preds.add(cb.not((Expression)root.<Long>get("eventId").in(privateEventIds)));
             }
             if (teamId != null) {
                 preds.add(cb.or((Expression)cb.equal((Expression)root.get("homeTeamId"), (Object)teamId), (Expression)cb.equal((Expression)root.get("awayTeamId"), (Object)teamId)));
