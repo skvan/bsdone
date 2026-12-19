@@ -1,6 +1,6 @@
 // PortalStats —— 行为保真移植自编译产物 Stats-C7x8tpLY（recon-gen-b3.mjs 生成，勿手改）
 // 别名身份经 recon-probe2.mjs 运行时探针实证；body 为编译产物正文原样
-import { ElRadioGroup as Ol, ElRadioButton as Bl, ElPagination as Dl, ElIcon as Ml, ElTableColumn as Hl, ElInput as Nl, ElPopover as Ul, ElTable as Gl, ElTabs as Kl, ElOption as Yl, ElButton as Wl, ElTabPane as jl, ElBadge as Xl, ElSelect as Zl, vLoading as ql, ElTooltip as en } from 'element-plus';
+import { ElRadioGroup as Ol, ElRadioButton as Bl, ElPagination as Dl, ElIcon as Ml, ElTableColumn as Hl, ElInput as Nl, ElPopover as Ul, ElTable as Gl, ElTabs as Kl, ElOption as Yl, ElButton as Wl, ElTabPane as jl, ElBadge as Xl, ElSelect as Zl, ElCheckbox as Cb, vLoading as ql, ElTooltip as en } from 'element-plus';
 import { nextTick as N, createElementBlock as A, defineComponent as zl, createTextVNode as G, computed as Z, toDisplayString as k, createElementVNode as F, unref as i, normalizeClass as ot, createBlock as x, ref as n, createVNode as s, withDirectives as bt, openBlock as d, withCtx as r, onUnmounted as Ql, Fragment as we, resolveComponent as $l, watch as z, onMounted as Jl, renderList as ze, createCommentVNode as ge } from 'vue';
 import { Setting as Vl } from '@element-plus/icons-vue';
 import { useI18n as tn } from 'vue-i18n';
@@ -43,9 +43,10 @@ import '../../styles/legacy/portal-stats.css';
 import PortalRegionBar from '../../components/portal/PortalRegionBar.vue';
 import { usePortalRegion as Ur } from '../../composables/usePortalRegion';
 import { parseRegionQuery as parseRegionScope } from '../../utils/portalRegionQuery';
+// #763 上榜条件开关（qual）：本文件为行为保真移植产物，zq/applyQualification/qual 相关改动为登记性移植偏差
 // #751 P2 评审 m4：regionOnlyQuery 抽到 utils/portalRegionQuery.js（纯函数，可 node --test 直测）
 import { sameQueryExceptRegion as regionOnlyQuery } from '../../utils/portalRegionQuery';
-var ha=["tab","years","eventIds","teamIds","position","homeAway","gameMode","player","scope","sort","order","row","rank","col","page","pageSize","hscroll","region","provinceAdcode"],_n=new Set(["batRow","pitRow","fldRow","stdRow","batCol","pitCol","fldCol","batRank","pitRank","fldRank","stdPage","batPage","pitPage","fldPage","batSort","batOrder","pitSort","pitOrder","fldSort","fldOrder"]),bn=new Set(["gp","pa","ab","r","h","doubles","triples","hr","gdp","sh","sf","insideParkHr","rbi","bb","ibb","hbp","io","so","sb","cs","avg","obp","slg","ops","tb"]),wn=new Set(["w","l","era","gp","gs","cg","sv","svo","ip","pitchH","pitchDoubles","pitchTriples","pitchR","er","unearnedR","pendingR","pitchHr","pitchInsideParkHr","pitchSh","pitchSf","pitchHbp","pitchBb","pitchIbb","pitchIo","pitchSo","whip","pitchPa","pitchBf","np"]),kn=new Set(["gp","gs","inn","tc","po","a","e","dp","pb","catcherCs","catcherSb","tcPct"]),Qe={
+var ha=["tab","years","eventIds","teamIds","position","homeAway","gameMode","player","scope","sort","order","row","rank","col","page","pageSize","hscroll","region","provinceAdcode","qual"],_n=new Set(["batRow","pitRow","fldRow","stdRow","batCol","pitCol","fldCol","batRank","pitRank","fldRank","stdPage","batPage","pitPage","fldPage","batSort","batOrder","pitSort","pitOrder","fldSort","fldOrder"]),bn=new Set(["gp","pa","ab","r","h","doubles","triples","hr","gdp","sh","sf","insideParkHr","rbi","bb","ibb","hbp","io","so","sb","cs","avg","obp","slg","ops","tb"]),wn=new Set(["w","l","era","gp","gs","cg","sv","svo","ip","pitchH","pitchDoubles","pitchTriples","pitchR","er","unearnedR","pendingR","pitchHr","pitchInsideParkHr","pitchSh","pitchSf","pitchHbp","pitchBb","pitchIbb","pitchIo","pitchSo","whip","pitchPa","pitchBf","np"]),kn=new Set(["gp","gs","inn","tc","po","a","e","dp","pb","catcherCs","catcherSb","tcPct"]),Qe={
   prop:"avg",order:"descending"
 }
 ,Ye={
@@ -287,6 +288,8 @@ var En={
       }
       ,t=m.value;
       e.tab=t,e.scope=T.value;
+      // #763 上榜条件开关：仅取消勾选时写 qual=0（默认链接/旧深链不变）
+      zq.value||(e.qual="0");
       // #751 P2 region：URL 保留大区参数（region/provinceAdcode 由本页接管，避免被 h() 抹掉）
       const Ra=Rq();
       Ra.region&&(e.region=Ra.region),Ra.provinceAdcode&&(e.provinceAdcode=Ra.provinceAdcode),X.value.length&&(e.years=[...X.value].sort((S,g)=>S-g).join(",")),V.value.length&&(e.eventIds=$a(V.value)??""),$.value.length&&(e.teamIds=$a($.value)??"");
@@ -363,6 +366,9 @@ var En={
       We.value=!0;
       try{
         T.value=(Array.isArray(e.scope)?e.scope[0]:e.scope)==="team"?"team":"player";
+        // #763 上榜条件开关：URL qual=0 回填为未勾选；缺省/其它值保持默认勾选
+        const qp=Array.isArray(e.qual)?e.qual[0]:e.qual;
+        zq.value=qp!=="0";
         const t=Array.isArray(e.tab)?e.tab[0]:e.tab;
         t==="standings"||t==="pitching"||t==="batting"||t==="fielding"||t==="fieldingPositions"?T.value==="player"&&t==="standings"?m.value="pitching":m.value=t:m.value=T.value==="team"?"standings":"pitching",X.value=Pn(e.years);
         const l=Ya(e.eventIds),b=Ya(e.teamIds);
@@ -543,6 +549,11 @@ var En={
     }
     );
     const fe=n("avg"),me=n("descending"),he=n(null),at=n(null),lt=n(null),nt=n(null),Nt=n(null),Ut=n(null),Vt=n(null);
+    // #763 上榜条件开关（登记性移植偏差）：默认勾选；qual=0 深链=取消；仅取消时写 URL；位置筛选时禁用
+    const zq=n(!0);
+    function Jq(a){
+      zq.value=a,L.value=1,C.value=1,E.value=1,U(),h(),M()
+    }
     function it(){
       const e=Pe.value;
       if(e<=0)return;
@@ -760,14 +771,14 @@ var En={
         }
         else if(e==="batting"){
           const l=await ke.getBatting({
-            ...t,page:L.value,sortProp:fe.value,sortOrder:me.value
+            ...t,page:L.value,sortProp:fe.value,sortOrder:me.value,applyQualification:zq.value?void 0:!1
           }
           );
           Re.value=l?.list??[],ce.value=l?.total??0,zt.value=l?.meta?.qualification??null
         }
         else if(e==="pitching"){
           const l=await ke.getPitching({
-            ...t,page:C.value,sortProp:ye.value,sortOrder:Se.value
+            ...t,page:C.value,sortProp:ye.value,sortOrder:Se.value,applyQualification:zq.value?void 0:!1
           }
           );
           Le.value=l?.list??[],de.value=l?.total??0,Bt.value=l?.meta?.qualification??null
@@ -1314,7 +1325,19 @@ var En={
       ,null,8,["current-page","page-size","page-sizes","total","layout","pager-count","size"])],2)],8,In)),[[Ke,q.value]]):m.value==="pitching"?bt((d(),A("div",{
         key:1,class:"leaders-wrap","element-loading-text":i(o)("common.loading")
       }
-      ,[T.value==="player"?(d(),A("div",Qn,[F("span",Yn,k(i(o)("stats.qualificationTitle")),1),F("span",null,k(ml.value),1)])):ge("",!0),F("div",$n,[T.value==="player"?(d(),x(pa,{
+      ,[T.value==="player"?(d(),A("div",Qn,[F("span",Yn,k(i(o)("stats.qualificationTitle")),1),F("span",{
+        class:"leader-qualification-notice__body"
+      }
+      ,zq.value?k(ml.value):k(i(o)("stats.qualificationDisabled")),1),s(en,{
+        disabled:!ee.value,content:i(o)("stats.qualificationDisabledByPosition"),placement:"top"
+      }
+      ,{
+        default:r(()=>[s(Cb,{
+          modelValue:zq.value,"onUpdate:modelValue":t[18]||(t[18]=a=>Jq(a)),disabled:!!ee.value,class:"leader-qualification-check",label:i(o)("stats.qualificationToggleLabel"),id:"leader-qualification-toggle",name:"leader-qualification-toggle"
+        }
+        ,null,8,["modelValue","disabled","label"])]),_:1
+      }
+      ,8,["disabled","content"])])):ge("",!0),F("div",$n,[T.value==="player"?(d(),x(pa,{
         key:0,ref_key:"pitchingTableRef",ref:lt,onHScroll:Fe,rows:Le.value,"row-key":i(J),"highlight-row-key":ne.value,"is-mobile":y.value,"team-column-width":cl.value,"empty-text":i(o)("stats.noData"),"default-sort":{
           prop:ye.value,order:Se.value
         }
@@ -1383,7 +1406,19 @@ var En={
       ,null,8,["current-page","page-size","page-sizes","total","layout","pager-count","size"])],2)],8,Kn)),[[Ke,q.value]]):m.value==="batting"?bt((d(),A("div",{
         key:2,class:"leaders-wrap","element-loading-text":i(o)("common.loading")
       }
-      ,[T.value==="player"?(d(),A("div",Jn,[F("span",qn,k(i(o)("stats.qualificationTitle")),1),F("span",null,k(fl.value),1)])):ge("",!0),F("div",ei,[T.value==="player"?(d(),x(pa,{
+      ,[T.value==="player"?(d(),A("div",Jn,[F("span",qn,k(i(o)("stats.qualificationTitle")),1),F("span",{
+        class:"leader-qualification-notice__body"
+      }
+      ,zq.value?k(fl.value):k(i(o)("stats.qualificationDisabled")),1),s(en,{
+        disabled:!ee.value,content:i(o)("stats.qualificationDisabledByPosition"),placement:"top"
+      }
+      ,{
+        default:r(()=>[s(Cb,{
+          modelValue:zq.value,"onUpdate:modelValue":t[19]||(t[19]=a=>Jq(a)),disabled:!!ee.value,class:"leader-qualification-check",label:i(o)("stats.qualificationToggleLabel"),id:"leader-qualification-toggle",name:"leader-qualification-toggle"
+        }
+        ,null,8,["modelValue","disabled","label"])]),_:1
+      }
+      ,8,["disabled","content"])])):ge("",!0),F("div",ei,[T.value==="player"?(d(),x(pa,{
         key:0,ref_key:"battingTableRef",ref:at,onHScroll:Fe,rows:Re.value,"row-key":i(J),"highlight-row-key":le.value,"is-mobile":y.value,"team-column-width":dl.value,"empty-text":i(o)("stats.noData"),"default-sort":{
           prop:fe.value,order:me.value
         }
@@ -1518,7 +1553,7 @@ var En={
       ,[s(Ve,{
         "current-page":E.value,"onUpdate:currentPage":t[15]||(t[15]=a=>E.value=a),"page-size":_.value,"onUpdate:pageSize":t[16]||(t[16]=a=>_.value=a),"page-sizes":i(wt),total:ve.value,layout:pt.value,"pager-count":gt.value,size:vt.value,background:"",onCurrentChange:Zt,onSizeChange:Jt
       }
-      ,null,8,["current-page","page-size","page-sizes","total","layout","pager-count","size"])],2)],8,ni)),[[Ke,q.value]]):m.value==="fieldingPositions"?(d(),x(PortalFieldingPositions,{key:5,years:X.value,eventIds:V.value,teamIds:$.value,position:T.value==="team"?"":ee.value,homeAway:T.value==="team"?"":ue.value,gameMode:te.value,scope:T.value,playerName:T.value==="team"?"":Ae.value},null,8,["years","eventIds","teamIds","position","homeAway","gameMode","scope","playerName"])):ge("",!0),m.value==="batting"||m.value==="pitching"||m.value==="fielding"?(d(),x(Ge,{
+      ,null,8,["current-page","page-size","page-sizes","total","layout","pager-count","size"])],2)],8,ni)),[[Ke,q.value]]):m.value==="fieldingPositions"?(d(),x(PortalFieldingPositions,{key:5,years:X.value,eventIds:V.value,teamIds:$.value,position:T.value==="team"?"":ee.value,homeAway:T.value==="team"?"":ue.value,gameMode:te.value,scope:T.value,playerName:T.value==="team"?"":Ae.value,qualificationOn:zq.value,"onUpdate:qualificationOn":Jq},null,8,["years","eventIds","teamIds","position","homeAway","gameMode","scope","playerName","qualificationOn"])):ge("",!0),m.value==="batting"||m.value==="pitching"||m.value==="fielding"?(d(),x(Ge,{
         key:4,visible:j.value,placement:"left",width:220,trigger:"manual","popper-class":"field-settings-guide"
       }
       ,{

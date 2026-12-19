@@ -444,6 +444,8 @@ function statsQuery(params) {
   if (params?.pitcherHand) parts.push(`pitcherHand=${encodeURIComponent(params.pitcherHand)}`);
   if (params?.gameMode) parts.push(`gameMode=${encodeURIComponent(params.gameMode)}`);
   if (params?.minOuts != null) parts.push(`minOuts=${params.minOuts}`);
+  // #763 上榜条件开关：默认开启（缺省不传 = 后端 true）；仅取消勾选时显式传 false
+  if (params?.applyQualification === false) parts.push('applyQualification=false');
   if (params?.page != null) parts.push(`page=${params.page}`);
   if (params?.pageSize != null) parts.push(`pageSize=${params.pageSize}`);
   if (params?.sortProp) parts.push(`sortProp=${encodeURIComponent(params.sortProp)}`);

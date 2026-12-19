@@ -1650,7 +1650,12 @@
       "gsFielding": "GS",
       "pitchAb": "AB",
       "bbHp": "BB+HBP"
-    }
+    },
+    "qualificationToggleLabel": "仅显示达到上榜条件的球员",
+    "qualificationDisabled": "已显示未达上榜条件的球员（仅包含有出赛统计记录的球员），排名仅供比较",
+    "qualificationNotMet": "未达上榜条件",
+    "qualificationDisabledByPosition": "按守备位置筛选时不适用上榜条件",
+    "fieldingPositionsHintOff": "已取消上榜条件筛选（仅包含有出赛统计记录的球员），排名仅供比较"
   },
   "player": {
     "profile": "球员资料",

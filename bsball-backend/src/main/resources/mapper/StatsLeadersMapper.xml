@@ -159,9 +159,14 @@
     </sql>
 
     <!-- 位置筛选榜只按实际出赛守位决定入榜，不套用打击资格线。 -->
+    <!-- Issue #763：applyQualification=false 且未按守位筛选时保留基础过滤（有打击统计记录的行），
+         排除 0 打席/0 打数的空行（AVG 为 NULL）；开启资格线时语义不变。 -->
     <sql id="battingLeaderHaving">
         <if test="applyQualification != null and applyQualification and (positionCode == null or positionCode == '')">
             HAVING COALESCE(SUM(s.pa), SUM(s.ab), 0) &gt;= <include refid="battingMinPaThresholdExpr"/>
+        </if>
+        <if test="(applyQualification == null or !applyQualification) and (positionCode == null or positionCode == '')">
+            HAVING COALESCE(SUM(s.pa), SUM(s.ab), 0) &gt; 0
         </if>
     </sql>
 
@@ -262,7 +267,9 @@
             CASE WHEN (COALESCE(SUM(s.sb), 0) + COALESCE(SUM(s.cs), 0)) > 0
                 THEN ROUND(CAST(100.0 * SUM(s.sb) / (SUM(s.sb) + SUM(s.cs)) AS numeric), 1)
                 ELSE NULL
-            END AS sbPct
+            END AS sbPct,
+            <!-- Issue #763：按标准上榜线逐行判定达标（与请求 applyQualification 解耦，供前端标注） -->
+            CASE WHEN COALESCE(SUM(s.pa), SUM(s.ab), 0) &gt;= <include refid="battingMinPaThresholdExpr"/> THEN true ELSE false END AS qualified
         FROM bs_game_player_stat s
         JOIN bs_game g ON s.game_id = g.id
         JOIN bs_event e ON g.event_id = e.id
@@ -411,7 +418,9 @@
             CASE WHEN COALESCE(SUM(s.fo), 0) > 0
                 THEN ROUND(CAST(1.0 * SUM(s.go) / SUM(s.fo) AS numeric), 2)
                 ELSE NULL
-            END AS goFo
+            END AS goFo,
+            <!-- Issue #763：按标准上榜线逐行判定达标（与请求 applyQualification 解耦，供前端标注） -->
+            CASE WHEN COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) &gt;= <include refid="pitchingMinIpOutsThresholdExpr"/> THEN true ELSE false END AS qualified
         FROM bs_game_player_stat s
         JOIN bs_game g ON s.game_id = g.id
         JOIN bs_event e ON g.event_id = e.id
@@ -809,7 +818,9 @@
                 WHEN COALESCE(SUM(f.po), 0) + COALESCE(SUM(f.a), 0) + COALESCE(SUM(f.e), 0) = 0 THEN 0
                 ELSE 100.0 * (COALESCE(SUM(f.po), 0) + COALESCE(SUM(f.a), 0))
                     / (COALESCE(SUM(f.po), 0) + COALESCE(SUM(f.a), 0) + COALESCE(SUM(f.e), 0))
-            END AS tcPct
+            END AS tcPct,
+            <!-- Issue #763：按标准线（LeaderQualification.FIELDING_POSITION_MIN_OUTS，与请求 minOuts 解耦）逐行判定达标 -->
+            CASE WHEN COALESCE(SUM(f.outs), 0) &gt;= #{qualificationMinOuts} THEN true ELSE false END AS qualified
         FROM bs_game_fielding_pos_stat f
         JOIN bs_game g ON f.game_id = g.id
         JOIN bs_event e ON g.event_id = e.id

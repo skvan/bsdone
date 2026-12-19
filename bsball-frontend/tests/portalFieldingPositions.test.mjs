@@ -45,10 +45,25 @@ test('位置守备榜不占用旧榜加载器（组件自行加载）', () => {
   assert.ok(portalStats.includes('e==="standings"&&qt()'), 'al() 只在积分榜切换时加载积分榜');
 });
 
-test('榜单组件：端点、资格线、列与筛选监听齐全', () => {
+test('榜单组件：端点、资格线开关、列与筛选监听齐全', () => {
   assert.ok(board.includes('statsApi.getFieldingPositions'), '组件未调用 getFieldingPositions');
-  assert.ok(board.includes('const minOuts = 9'), '资格线应为 9 出局');
-  assert.ok(board.match(/minOuts,\s*\n\s*page:/), '请求未携带 minOuts');
+  // #763：默认勾选=标准线 9；取消勾选=0 去掉门槛；球队 scope 恒为标准线 9（qualified 恒按标准线由后端判定）
+  assert.ok(board.includes('const FIELDING_POSITION_MIN_OUTS = 9'), '标准线上榜线应为 9 出局');
+  assert.ok(
+    board.includes("minOuts: props.scope === 'team' || qualifyOn.value ? FIELDING_POSITION_MIN_OUTS : 0"),
+    '请求未按 scope/开关切换 minOuts'
+  );
+  assert.ok(board.includes('qualificationOn: { type: Boolean, default: true }'), '缺少 qualificationOn prop（URL qual=0 回填）');
+  // 双向接线：勾选变化只 emit 给父组件（父级 zq 统一写 URL），不做本地 v-model 状态分叉
+  assert.ok(board.includes("defineEmits(['update:qualificationOn'])"), '缺少 update:qualificationOn 事件定义');
+  assert.ok(board.includes("emit('update:qualificationOn', val === true)"), '勾选变化未上报父组件');
+  // 仅球员 scope 显示开关；球队 scope 保持改动前行为
+  assert.ok(board.includes("v-if=\"scope !== 'team'\""), '球队 scope 下未隐藏上榜条件开关');
+  // a11y：checkbox 带稳定 id/name
+  assert.ok(board.includes('id="fp-qualification-toggle"') && board.includes('name="fp-qualification-toggle"'), '开关缺少 id/name');
+  assert.ok(board.includes('t(\'stats.fieldingPositionsHintOff\')'), '取消勾选提示文案缺失');
+  assert.ok(board.includes('qualifyOn') && board.includes('el-checkbox'), '缺少上榜条件开关控件');
+  assert.ok(board.includes("v-if=\"row.qualified === false\"") && board.includes('leader-qual-badge'), '未达上榜条件行缺少徽标');
   assert.ok(board.includes('StatsColHeader'), '未复用统一表头组件');
   for (const prop of ['gp', 'gs', 'inn', 'po', 'a', 'e', 'dp', 'pb', 'catcherCs', 'catcherSb', 'tcPct']) {
     assert.ok(board.includes(`prop="${prop}"`), `缺少 ${prop} 列`);
@@ -90,5 +105,10 @@ test('5 语种文案齐全（Tab/标题/资格线/列名）', () => {
       assert.ok(typeof value === 'string' && value.length > 0, `${name} 缺少键 ${key}`);
     }
     assert.ok(pick(dict, 'stats.fieldingPositionsHint').includes('{n}'), `${name} 资格线文案缺少 {n} 占位`);
+    // #763：开关相关文案（勾选/取消提示、行徽标）5 语种齐全
+    for (const key of ['stats.qualificationToggleLabel', 'stats.qualificationNotMet', 'stats.fieldingPositionsHintOff']) {
+      const value = pick(dict, key);
+      assert.ok(typeof value === 'string' && value.length > 0, `${name} 缺少键 ${key}`);
+    }
   }
 });

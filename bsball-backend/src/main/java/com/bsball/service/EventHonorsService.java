@@ -463,7 +463,8 @@ public class EventHonorsService {
     private List<Map<String, Object>> queryPositionFielding(HonorsContext context, String positionCode) {
         return this.statsLeadersMapper.selectFieldingPositionLeadersPage(context.event().getTenantId(),
                 context.event().getId(), null, null, null, null, positionCode, null, context.gameMode(),
-                Integer.valueOf(0), StatsLeadersOrderBy.fieldingPositions("tcPct", "desc"),
+                Integer.valueOf(0), Integer.valueOf(LeaderQualification.FIELDING_POSITION_MIN_OUTS),
+                StatsLeadersOrderBy.fieldingPositions("tcPct", "desc"),
                 CANDIDATE_LIMIT, 0L);
     }
 
