@@ -552,12 +552,13 @@ function formatPct(value) {
 }
 
 // ---- 联盟口径（任务 #806）：逐场比赛列表（GET /team/{id}/official-games，含全部状态） ----
+// 任务 #815 评审 Minor 3：多选赛事 eventIds 全量下推＋gameMode 透传——过滤器与逐场列表口径严格对应
 async function loadOfficialGames() {
   ogError.value = null;
-  // 端点 eventId 为单值：多选时不过滤（列表显示全部；过滤器主要服务球员成绩表）
   const res = await gameApi.myTeamOfficialGames(props.team.id, {
-    eventId: selectedEvents.value.length === 1 ? selectedEvents.value[0] : undefined,
+    eventIds: selectedEvents.value.length ? selectedEvents.value : undefined,
     years: selectedYears.value,
+    gameMode: gameMode.value || undefined,
     page: ogPage.value,
     size: ogSize.value
   });

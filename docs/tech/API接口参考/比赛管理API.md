@@ -638,7 +638,7 @@ EventService --> EventRepository
 
 - 用途：MY TEAM 数据页联盟口径视图的逐场比赛列表（戰績卡复用 `/stats/standings` 零后端改动，本端点仅承载逐场列表）。
 - 守卫：`assertCanManageTeam(teamId)`（与 private-games 同模式，显式 `X-Scope-Context: manage` 头）；租户口径取 `requiredTenantId()`。
-- 查询参数：`eventId`（可选）、`years`（可选，重复参数或逗号分隔；按比赛年份 `gameday` 优先、`gameTime` 前缀回退，Java 层过滤）、`page`（默认 1）、`size`（默认 20）。
+- 查询参数：`eventIds`（可选，逗号分隔；任务 #815 评审：多值过滤，非法项跳过，优先于 `eventId`）、`eventId`（可选单值，兼容保留）、`years`（可选，重复参数或逗号分隔；按比赛年份 `gameday` 优先、`gameTime` 前缀回退，Java 层过滤）、`gameMode`（可选，任务 #815 评审：`BASEBALL`/`SOFTBALL` 大写归一，非法值不过滤；按赛事 gameMode 过滤，赛事空值回退 BASEBALL，照 standings gameFilterOptions 口径）、`page`（默认 1）、`size`（默认 20，上限 500 对齐 getStandings；任务 #815 评审：分页 long 计算，`page*size` int 溢出不再 500）。
 - 口径：本租户 + 未软删（比赛与赛事）+ `event_scope='official'`（空回退 official，JPQL `join Event e on g.eventId = e.id`）+ 主/客队＝teamId；**含全部状态**（scheduled/live/final/…，前端列表显示状态标签）；按 `gameTime` 降序（ISO 字符串降序＝时间降序，null 后置）＋ id 降序。
 - 返回：`PageResult`（`list/total`），行字段：`id/eventId/eventName/gameTime/gameday/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName`——`eventName` 由 eventId→Event.name 映射；对手名含已解散球队（`findByIdInIncludingDissolved`，历史对手仍可读，照 standings 队名口径）；`isHome` 由主/客判断后端算好。总数 0 时返回 `code=1000, msg=no_data` 与空分页。
 - 参考：`TeamApi.java` officialGames/officialGameRow、`GameRepository.findOfficialGamesForTeam`

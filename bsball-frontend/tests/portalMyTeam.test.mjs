@@ -338,3 +338,14 @@ test('#815 评审 Major 1：战绩卡 standings 传 teamId 行级过滤（>200 �
     'standingsQuery 未支持 teamId 参数'
   );
 });
+
+test('#815 评审 Minor 3：逐场列表 eventIds 全量下推＋gameMode 透传（过滤器与视图口径对应）', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  assert.ok(
+    src.includes('eventIds: selectedEvents.value.length ? selectedEvents.value : undefined,'),
+    '逐场列表未下推 eventIds 多选'
+  );
+  const ogIdx = src.indexOf('async function loadOfficialGames()');
+  const ogBody = src.slice(ogIdx, src.indexOf('async function', ogIdx + 10));
+  assert.ok(ogBody.includes('gameMode: gameMode.value || undefined,'), '逐场列表未透传 gameMode');
+});

@@ -73,7 +73,7 @@ class TeamApiOfficialGamesTest {
         when(eventRepository.findAllById(List.of(EVENT_ID))).thenReturn(List.of(event(EVENT_ID, "花城联赛")));
         when(teamRepository.findByIdInIncludingDissolved(List.of(TEAM_B))).thenReturn(List.of(team(TEAM_B, "海珠蓝鸟")));
 
-        Result<PageResult<Map<String, Object>>> result = api.officialGames(TEAM_A, null, null, null, null);
+        Result<PageResult<Map<String, Object>>> result = api.officialGames(TEAM_A, null, null, null, null, null, null);
 
         verify(resourceGuard).assertCanManageTeam(TEAM_A);
         assertEquals(200, result.getCode());
@@ -104,7 +104,7 @@ class TeamApiOfficialGamesTest {
         when(eventRepository.findAllById(List.of(EVENT_ID))).thenReturn(List.of(event(EVENT_ID, "花城联赛")));
         when(teamRepository.findByIdInIncludingDissolved(List.of(TEAM_A))).thenReturn(List.of(team(TEAM_A, "广州猎豹")));
 
-        Map<String, Object> row = api.officialGames(TEAM_B, null, null, null, null).getData().getList().get(0);
+        Map<String, Object> row = api.officialGames(TEAM_B, null, null, null, null, null, null).getData().getList().get(0);
 
         assertEquals(Boolean.FALSE, row.get("isHome"));
         assertEquals(TEAM_A, row.get("opponentId"));
@@ -127,7 +127,7 @@ class TeamApiOfficialGamesTest {
         when(teamRepository.findByIdInIncludingDissolved(List.of(TEAM_B))).thenReturn(List.of(team(TEAM_B, "海珠蓝鸟")));
 
         // eventId=5 保留 1/3/4；years=2026 保留 1/4（3 属 2025；4 无 gameday 走 gameTime 回退）
-        Result<PageResult<Map<String, Object>>> result = api.officialGames(TEAM_A, EVENT_ID, List.of("2026"), null, null);
+        Result<PageResult<Map<String, Object>>> result = api.officialGames(TEAM_A, EVENT_ID, null, List.of("2026"), null, null, null);
 
         assertEquals(2L, result.getData().getTotal());
         assertEquals(List.of(1L, 4L),
@@ -146,11 +146,11 @@ class TeamApiOfficialGamesTest {
         when(eventRepository.findAllById(List.of(EVENT_ID))).thenReturn(List.of(event(EVENT_ID, "花城联赛")));
         when(teamRepository.findByIdInIncludingDissolved(List.of(TEAM_B))).thenReturn(List.of(team(TEAM_B, "海珠蓝鸟")));
 
-        Result<PageResult<Map<String, Object>>> page2 = api.officialGames(TEAM_A, null, null, 2, 2);
+        Result<PageResult<Map<String, Object>>> page2 = api.officialGames(TEAM_A, null, null, null, null, 2, 2);
         assertEquals(3L, page2.getData().getTotal());
         assertEquals(List.of(3L), page2.getData().getList().stream().map(r -> r.get("id")).toList());
 
-        Result<PageResult<Map<String, Object>>> over = api.officialGames(TEAM_A, null, null, 9, 2);
+        Result<PageResult<Map<String, Object>>> over = api.officialGames(TEAM_A, null, null, null, null, 9, 2);
         assertEquals(200, over.getCode());
         assertEquals(3L, over.getData().getTotal());
         assertTrue(over.getData().getList().isEmpty());
@@ -162,13 +162,84 @@ class TeamApiOfficialGamesTest {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(gameRepository.findOfficialGamesForTeam(TENANT_ID, TEAM_A)).thenReturn(List.of());
 
-        Result<PageResult<Map<String, Object>>> result = api.officialGames(TEAM_A, null, null, null, null);
+        Result<PageResult<Map<String, Object>>> result = api.officialGames(TEAM_A, null, null, null, null, null, null);
 
         assertEquals(1000, result.getCode());
         assertEquals(0L, result.getData().getTotal());
         verify(eventRepository, org.mockito.Mockito.never()).findAllById(org.mockito.ArgumentMatchers.any());
         verify(teamRepository, org.mockito.Mockito.never())
                 .findByIdInIncludingDissolved(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    @DisplayName("任务 #815 评审：分页溢出（page 极大值 long 计算）不 500；size 上限裁剪 500")
+    void officialGames_pagingOverflowAndSizeCap() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findOfficialGamesForTeam(TENANT_ID, TEAM_A))
+                .thenReturn(List.of(game(1L, EVENT_ID, TEAM_A, TEAM_B, "2026-03-02", null, "final", 5, 3)));
+        when(eventRepository.findAllById(List.of(EVENT_ID))).thenReturn(List.of(event(EVENT_ID, "花城联赛")));
+        when(teamRepository.findByIdInIncludingDissolved(List.of(TEAM_B))).thenReturn(List.of(team(TEAM_B, "海珠蓝鸟")));
+
+        // page=107374184&size=20：旧实现 (p-1)*ps int 溢出为负 → subList 抛 IndexOutOfBoundsException（500）；
+        // 新实现 long 计算回空页保留 total
+        Result<PageResult<Map<String, Object>>> overflow = api.officialGames(TEAM_A, null, null, null, null, 107374184, 20);
+        assertEquals(200, overflow.getCode());
+        assertEquals(1L, overflow.getData().getTotal());
+        assertTrue(overflow.getData().getList().isEmpty());
+
+        // size=1000 裁剪到 500（对齐 getStandings 上限口径）：单行结果不受影响
+        Result<PageResult<Map<String, Object>>> capped = api.officialGames(TEAM_A, null, null, null, null, 1, 1000);
+        assertEquals(1L, capped.getData().getTotal());
+        assertEquals(List.of(1L), capped.getData().getList().stream().map(r -> r.get("id")).toList());
+    }
+
+    @Test
+    @DisplayName("任务 #815 评审：eventIds 多值过滤（逗号分隔，非法项跳过）")
+    void officialGames_eventIdsMultiValueFilter() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findOfficialGamesForTeam(TENANT_ID, TEAM_A))
+                .thenReturn(List.of(
+                        game(1L, EVENT_ID, TEAM_A, TEAM_B, "2026-03-02", null, "final", 5, 3),
+                        game(2L, 9L, TEAM_A, TEAM_B, "2026-03-01", null, "final", 1, 4)));
+        when(eventRepository.findAllById(List.of(EVENT_ID, 9L)))
+                .thenReturn(List.of(event(EVENT_ID, "花城联赛"), event(9L, "春季杯")));
+        when(teamRepository.findByIdInIncludingDissolved(List.of(TEAM_B))).thenReturn(List.of(team(TEAM_B, "海珠蓝鸟")));
+
+        Result<PageResult<Map<String, Object>>> multi = api.officialGames(TEAM_A, null, "5, 9, abc", null, null, null, null);
+
+        assertEquals(2L, multi.getData().getTotal());
+        assertEquals(List.of(1L, 2L), multi.getData().getList().stream().map(r -> r.get("id")).toList());
+        assertEquals("春季杯", multi.getData().getList().get(1).get("eventName"));
+    }
+
+    @Test
+    @DisplayName("任务 #815 评审：gameMode 过滤（大写归一＋赛事空值回退 BASEBALL，照 standings 口径）")
+    void officialGames_gameModeFilter() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findOfficialGamesForTeam(TENANT_ID, TEAM_A))
+                .thenReturn(List.of(
+                        game(1L, EVENT_ID, TEAM_A, TEAM_B, "2026-03-02", null, "final", 5, 3),
+                        game(2L, 9L, TEAM_A, TEAM_B, "2026-03-01", null, "final", 1, 4),
+                        game(3L, 10L, TEAM_A, TEAM_B, "2026-02-01", null, "final", 2, 2)));
+        Event softball = event(9L, "垒球联赛");
+        softball.setGameMode("SOFTBALL");
+        Event blankMode = event(10L, "空模式联赛");
+        blankMode.setGameMode("");
+        when(eventRepository.findAllById(List.of(EVENT_ID, 9L, 10L)))
+                .thenReturn(List.of(event(EVENT_ID, "花城联赛"), softball, blankMode));
+        when(teamRepository.findByIdInIncludingDissolved(List.of(TEAM_B))).thenReturn(List.of(team(TEAM_B, "海珠蓝鸟")));
+
+        // SOFTBALL：仅 event 9 的比赛
+        Result<PageResult<Map<String, Object>>> sb = api.officialGames(TEAM_A, null, null, null, "SOFTBALL", null, null);
+        assertEquals(List.of(2L), sb.getData().getList().stream().map(r -> r.get("id")).toList());
+
+        // 小写归一为 BASEBALL；event 10 gameMode 空串回退 BASEBALL：event 5 与 event 10 的比赛
+        Result<PageResult<Map<String, Object>>> bb = api.officialGames(TEAM_A, null, null, null, "baseball", null, null);
+        assertEquals(List.of(1L, 3L), bb.getData().getList().stream().map(r -> r.get("id")).toList());
+
+        // 非法值归一化后不过滤：全部保留
+        Result<PageResult<Map<String, Object>>> all = api.officialGames(TEAM_A, null, null, null, "INVALID", null, null);
+        assertEquals(3L, all.getData().getTotal());
     }
 
     // ------------------------------------------------------------------ helpers
