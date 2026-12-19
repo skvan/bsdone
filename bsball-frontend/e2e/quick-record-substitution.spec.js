@@ -333,7 +333,7 @@ test.describe('T3 换人·UI 级（local mocked）', () => {
     await expect(page.locator('.qsub__team', { hasText: '主队E2E' })).toContainText('3 人可上场');
     await expect(page.locator('.qsub__team', { hasText: '客队E2E' })).toBeDisabled();
 
-    // 第一次换人：第 2 棒 主2 → 主册10；摘要无换投提示（守位/棒次快照 fixture 全空位）
+    // 第一次换人：第 2 棒 主2 → 主册10；摘要无换投提示（非换投）
     await page.locator('.qsub__team', { hasText: '主队E2E' }).click();
     await page.locator('.qsub__row', { hasText: '第2棒' }).click();
     await page.locator('.qsub__row', { hasText: '主册10' }).click();
@@ -365,13 +365,12 @@ test.describe('T3 换人·UI 级（local mocked）', () => {
       expect(s.teamId).toBe(12);
       expect(s.inning).toBe(1);
       expect(s.topBottom).toBe('top');
-      expect(s.outPosition).toBeNull(); // fixture 行守位全空 → null（Eo 出口口径）
-      expect(s.inPosition).toBeNull();
       expect(typeof s.transactionId).toBe('string');
       expect(s.transactionId.length).toBeGreaterThan(10);
     }
-    expect(dto.substitutions[0]).toMatchObject({ slot: 2, outPlayerId: 102, inPlayerId: 110 });
-    expect(dto.substitutions[1]).toMatchObject({ slot: 3, outPlayerId: 103, inPlayerId: 111 });
+    // M1（#814 评审）后夹具打序行落守位码：out=槽位现任实际守位码；in=上场替补继承同槽守位
+    expect(dto.substitutions[0]).toMatchObject({ slot: 2, outPlayerId: 102, inPlayerId: 110, outPosition: 'C', inPosition: 'C' });
+    expect(dto.substitutions[1]).toMatchObject({ slot: 3, outPlayerId: 103, inPlayerId: 111, outPosition: '1B', inPosition: '1B' });
 
     // ── save-live DTO：打序行口径（棒次属该槽先发；替补 null 排其下；GS 先发 1 替补 0）──
     // away 无换人走基线（listOrder 0-9）；home 槽位循环：101→10、102→11、110→12、
@@ -408,7 +407,7 @@ test.describe('T3 换人·UI 级（local mocked）', () => {
     expect(snap.quickRecordPitchersUsed.home).toEqual([101]);
     expect(snap.homeFieldingPitcherId).toBe(101); // 非换投不变
     // 事件日志：subLine 权威格式
-    expect(snap.eventLog.at(-1)).toContain('【主队E2E】第3棒 主3(-) → 主册11(-)');
+    expect(snap.eventLog.at(-1)).toContain('【主队E2E】第3棒 主3(1B) → 主册11(1B)');
   });
 
   test('门禁（进行中打席禁用/undo 恢复/终局入口消失）＋换投（新投手行登板序/outsRecorded 从 0）', async ({ page }) => {
