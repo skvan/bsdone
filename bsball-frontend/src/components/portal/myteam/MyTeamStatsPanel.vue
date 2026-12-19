@@ -381,6 +381,9 @@ const numericSettings = reactive({ decimalPlaces: 2, rateDisplayStyle: 'leadingZ
 const localSettings = ref(readLocalSettings());
 
 let loadSeq = 0;
+// 任务 #815 评审 Minor 5：战绩卡/逐场列表独立乱序守卫序号（与球员表 loadSeq 互不干扰）
+let standingSeq = 0;
+let ogSeq = 0;
 
 function readLocalSettings() {
   const saved = readLocalJson(LOCAL_SETTINGS_KEY, null);
@@ -521,6 +524,8 @@ async function loadRegistrations() {
 // ---- 联盟口径（任务 #806）：战绩卡（standings 本队行，口径=standings 现状 final+official） ----
 // 任务 #815 评审 Major 1：端点支持 teamId 行级过滤——不再拉前 200 行后 find（租户球队>200 时截断丢行）
 async function loadStanding() {
+  // 任务 #815 评审 Minor 5：快速切视图/换队/连续改筛选时旧响应不再覆盖新状态
+  const seq = ++standingSeq;
   standingError.value = null;
   try {
     const data = await statsApi.getStandings({
@@ -531,9 +536,11 @@ async function loadStanding() {
       page: 1,
       pageSize: 200
     });
+    if (seq !== standingSeq) return;
     const list = Array.isArray(data?.list) ? data.list : [];
     standingRow.value = list.find((r) => Number(r.teamId) === Number(props.team.id)) ?? null;
   } catch (e) {
+    if (seq !== standingSeq) return;
     standingRow.value = null;
     standingError.value = e?.message ?? t('portal.myTeam.standing.empty');
   }
@@ -554,6 +561,8 @@ function formatPct(value) {
 // ---- 联盟口径（任务 #806）：逐场比赛列表（GET /team/{id}/official-games，含全部状态） ----
 // 任务 #815 评审 Minor 3：多选赛事 eventIds 全量下推＋gameMode 透传——过滤器与逐场列表口径严格对应
 async function loadOfficialGames() {
+  // 任务 #815 评审 Minor 5：旧响应不再覆盖新状态
+  const seq = ++ogSeq;
   ogError.value = null;
   const res = await gameApi.myTeamOfficialGames(props.team.id, {
     eventIds: selectedEvents.value.length ? selectedEvents.value : undefined,
@@ -562,6 +571,7 @@ async function loadOfficialGames() {
     page: ogPage.value,
     size: ogSize.value
   });
+  if (seq !== ogSeq) return;
   if (res.error) {
     ogError.value = res.error;
     ogGames.value = [];

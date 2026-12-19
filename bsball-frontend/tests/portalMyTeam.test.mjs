@@ -349,3 +349,21 @@ test('#815 评审 Minor 3：逐场列表 eventIds 全量下推＋gameMode 透传
   const ogBody = src.slice(ogIdx, src.indexOf('async function', ogIdx + 10));
   assert.ok(ogBody.includes('gameMode: gameMode.value || undefined,'), '逐场列表未透传 gameMode');
 });
+
+test('#815 评审 Minor 5：loadStanding/loadOfficialGames 独立乱序守卫', () => {
+  const src = read('components/portal/myteam/MyTeamStatsPanel.vue');
+  assert.ok(src.includes('let standingSeq = 0;') && src.includes('let ogSeq = 0;'), '缺少独立守卫序号');
+  const stIdx = src.indexOf('async function loadStanding()');
+  const stBody = src.slice(stIdx, src.indexOf('const recentRecord', stIdx));
+  assert.ok(
+    stBody.includes('const seq = ++standingSeq;')
+      && stBody.includes('if (seq !== standingSeq) return;'),
+    'loadStanding 缺乱序守卫'
+  );
+  const ogIdx = src.indexOf('async function loadOfficialGames()');
+  const ogBody2 = src.slice(ogIdx, src.indexOf('function ogResultKind', ogIdx));
+  assert.ok(
+    ogBody2.includes('const seq = ++ogSeq;') && ogBody2.includes('if (seq !== ogSeq) return;'),
+    'loadOfficialGames 缺乱序守卫'
+  );
+});
