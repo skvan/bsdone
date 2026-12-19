@@ -371,7 +371,7 @@ public class StatsService {
         return this.loadGameLog(playerId, limit, gameMode, false);
     }
 
-    /** 个人驾驶舱趋势/排名用：只取参与排名的比赛（与统计口径一致）。 */
+    /** 个人驾驶舱趋势/排名用：只取参与排名的比赛（与统计口径一致：计入排行且仅正式赛事）。 */
     public List<PlayerGameLogEntryDTO> getPlayerGameLogForRanking(Long playerId, int limit, String gameMode) {
         return this.loadGameLog(playerId, limit, gameMode, true);
     }
@@ -384,7 +384,8 @@ public class StatsService {
     /**
      * 驾驶舱表现/战报用：先按球队/赛事集合过滤再取最近 {@code limit} 场。
      * <p>{@code teamId}/{@code eventIds} 为空表示不限制该维度（全部球队/生涯）；
-     * {@code rankingOnly=true} 只取计入排行的比赛，与生涯统计口径一致。</p>
+     * {@code rankingOnly=true} 只取计入排行的比赛且仅正式赛事（event_scope=official），与生涯合计
+     * 同口径（PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑）；false 为展示口径（D2 豁免）不过滤。</p>
      */
     public List<PlayerGameLogEntryDTO> getPlayerGameLogForScope(Long playerId, Long teamId,
             List<Long> eventIds, int limit, String gameMode, boolean rankingOnly) {

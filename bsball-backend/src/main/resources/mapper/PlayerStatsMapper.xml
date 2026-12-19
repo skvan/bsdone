@@ -603,7 +603,11 @@
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          AND (#{rankingOnly} = false OR COALESCE(g.include_stats_in_ranking, true) = true)
+          <!-- PR #812 评审 Major 1：rankingOnly=true（排行/里程碑复用）与生涯合计同口径——
+               除 include_stats_in_ranking 外还须排除非 official 赛事（e.event_scope），
+               私人比赛（team_private）不得计入公开生涯里程碑；rankingOnly=false 为展示口径（D2 豁免），不过滤。 -->
+          AND (#{rankingOnly} = false OR (COALESCE(g.include_stats_in_ranking, true) = true
+               AND COALESCE(e.event_scope, 'official') = 'official'))
         <include refid="gameModeFilter"/>
     </sql>
 
