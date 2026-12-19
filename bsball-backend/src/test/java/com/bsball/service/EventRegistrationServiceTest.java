@@ -19,6 +19,7 @@ import static org.mockito.Mockito.when;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
+import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.dto.EventRosterPlayerDto;
 import com.bsball.model.dto.EventTeamDto;
 import com.bsball.model.dto.RosterPlayersDto;
@@ -40,6 +41,7 @@ import com.bsball.repository.GameRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamRepository;
+import com.bsball.service.query.ScopeQuerySupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
@@ -48,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -92,6 +95,10 @@ class EventRegistrationServiceTest {
     private ResourceGuard resourceGuard;
     @Mock
     private TenantQueryPolicyService tenantQueryPolicyService;
+    @Mock
+    private AccountScopeService accountScopeService;
+    @Mock
+    private ScopeQuerySupport scopeQuerySupport;
 
     private EventRegistrationService service;
 
@@ -101,6 +108,7 @@ class EventRegistrationServiceTest {
                 playerTeamRepository, eventTeamRepository, eventRosterPlayerRepository,
                 gamePlayerStatRepository, gameRepository, gameLineupSubmissionRepository,
                 playerService, resourceGuard, tenantQueryPolicyService,
+                accountScopeService, scopeQuerySupport,
                 org.mockito.Mockito.mock(EventService.class));
     }
 
@@ -755,6 +763,8 @@ class EventRegistrationServiceTest {
     void listEventTeams_assemblesTeamAndCounts() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EVENT_ID)));
+        // PR #813 Blocker 1 校验链：宽读语义（visibleEventIds=null 跳过校验）；Mockito 对 List 默认返回空集合，须显式 stub null。
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(null);
         EventTeam r1 = reg(EventTeam.STATUS_CONFIRMED);
         EventTeam r2 = reg(EVENT_ID, 200L, EventTeam.STATUS_INVITED);
         when(eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(EVENT_ID)).thenReturn(List.of(r1, r2));
@@ -1255,15 +1265,51 @@ class EventRegistrationServiceTest {
     }
 
     @Test
-    @DisplayName("M2：管理上下文查私人赛事参赛列表 → 正常返回（admin 控制权不受限）")
+    @DisplayName("M2：管理上下文查私人赛事参赛列表 → 正常返回（admin 控制权不受 限）")
     void listEventTeams_manageContext_privateEvent_allowed() {
         ScopeContextHolder.setManage(true);
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+        // 不受限身份可见域为 null（宽读），校验跳过。
+        when(scopeQuerySupport.visibleEventIds(any(EffectiveScope.class), eq(TENANT_ID))).thenReturn(null);
         Event ev = event(EVENT_ID);
         ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
         when(eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(EVENT_ID)).thenReturn(List.of());
-
+    
+        assertTrue(service.listEventTeams(EVENT_ID).isEmpty());
+    }
+    
+    @Test
+    @DisplayName("Blocker 1：manage 上下文受限身份查域外赛事参赛列表 → 403（可见域校验，防伪造头全量放行）")
+    void listEventTeams_manageContext_restrictedOutOfScope_403() {
+        ScopeContextHolder.setManage(true);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EVENT_ID)));
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(TEAM_ID)));
+        // 可见域不含该赛事（联盟派生 ∪ 自有球队参赛派生均未命中）
+        when(scopeQuerySupport.visibleEventIds(any(EffectiveScope.class), eq(TENANT_ID)))
+                .thenReturn(List.of(555L));
+    
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.listEventTeams(EVENT_ID));
+    
+        assertEquals(403, ex.getCode());
+        verifyNoInteractions(eventTeamRepository);
+    }
+    
+    @Test
+    @DisplayName("Blocker 1：manage 上下文受限身份查本队参赛赛事 → 正常返回（自有球队参赛派生命中）")
+    void listEventTeams_manageContext_restrictedVisibleEvent_allowed() {
+        ScopeContextHolder.setManage(true);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EVENT_ID)));
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(TEAM_ID)));
+        when(scopeQuerySupport.visibleEventIds(any(EffectiveScope.class), eq(TENANT_ID)))
+                .thenReturn(List.of(EVENT_ID));
+        when(eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(EVENT_ID)).thenReturn(List.of());
+    
         assertTrue(service.listEventTeams(EVENT_ID).isEmpty());
     }
 

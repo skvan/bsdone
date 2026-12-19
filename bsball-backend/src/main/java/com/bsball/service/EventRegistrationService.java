@@ -3,6 +3,7 @@ package com.bsball.service;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
+import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.dto.EventRosterPlayerDto;
 import com.bsball.model.dto.EventTeamDto;
 import com.bsball.model.dto.RosterPlayersDto;
@@ -23,6 +24,7 @@ import com.bsball.repository.GameRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamRepository;
+import com.bsball.service.query.ScopeQuerySupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
@@ -64,6 +66,9 @@ public class EventRegistrationService {
     private final PlayerService playerService;
     private final ResourceGuard resourceGuard;
     private final TenantQueryPolicyService tenantQueryPolicyService;
+    /** PR #813 评审 Blocker 1：listEventTeams 可见域校验（与 EventService.get 同款）的两个依赖。 */
+    private final AccountScopeService accountScopeService;
+    private final ScopeQuerySupport scopeQuerySupport;
     /** 任务 #70（数据边界二期）：球队私人赛事 lazy 创建的真实实现在 EventService；本服务转发供 GameService 消费。 */
     private final EventService eventService;
 
@@ -79,6 +84,8 @@ public class EventRegistrationService {
             PlayerService playerService,
             ResourceGuard resourceGuard,
             TenantQueryPolicyService tenantQueryPolicyService,
+            AccountScopeService accountScopeService,
+            ScopeQuerySupport scopeQuerySupport,
             EventService eventService) {
         this.eventRepository = eventRepository;
         this.teamRepository = teamRepository;
@@ -92,6 +99,8 @@ public class EventRegistrationService {
         this.playerService = playerService;
         this.resourceGuard = resourceGuard;
         this.tenantQueryPolicyService = tenantQueryPolicyService;
+        this.accountScopeService = accountScopeService;
+        this.scopeQuerySupport = scopeQuerySupport;
         this.eventService = eventService;
     }
 
@@ -261,6 +270,13 @@ public class EventRegistrationService {
         // （私人赛事情景选人池为空，无实质泄露）。
         if (!ScopeContextHolder.isManage() && Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
             throw new BusinessException(404, "赛事不存在");
+        }
+        // PR #813 评审 Blocker 1：与 EventService.get 同款可见域校验——manage 头对受限身份不构成全量放行，
+        // 须命中「可见联盟派生 ∪ 自有球队参赛派生」；域外 → 403（非 manage 上下文与不受限身份仍宽读，行为不变）。
+        EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        List<Long> visibleEventIds = this.scopeQuerySupport.visibleEventIds(scope, tid);
+        if (visibleEventIds != null && !visibleEventIds.contains(eventId)) {
+            throw new BusinessException(403, "无权查看该赛事");
         }
         List<EventTeam> regs = this.eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(eventId);
         if (regs.isEmpty()) {
