@@ -308,13 +308,16 @@ public class EventService {
         return normalized;
     }
 
-    /** 任务 #67：列表查询参数的赛事类型过滤（白名单归一；非法/缺省回 null 不过滤）。 */
+    /** 任务 #67：列表查询参数的赛事类型过滤（白名单归一；缺省 null 不过滤；非法 400，与 create/update 同口径——PR #812 评审 Minor 3）。 */
     private String normalizeScopeFilterOrNull(String value) {
         if (value == null || value.isBlank()) {
             return null;
         }
         String normalized = value.trim().toLowerCase(Locale.ROOT);
-        return EVENT_SCOPES.contains(normalized) ? normalized : null;
+        if (!EVENT_SCOPES.contains(normalized)) {
+            throw new BusinessException(400, "不支持的赛事类型：" + value);
+        }
+        return normalized;
     }
 
     private int normalizePoints(Integer value, int fallback, String label) {

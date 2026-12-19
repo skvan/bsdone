@@ -44,7 +44,7 @@
   - 全部球队 + 生涯：当前运动类型下跨全部代表球队、全部赛事的合计。
   - 全部球队 + 赛事集合：该赛事集合内该球员代表所有球队的合计；联盟范围即传入该联盟全部赛事 ID 的集合。
   - 球队 + 生涯/联盟/赛事：该球队在对应赛事集合内的合计；不使用赛事总合计代替。
-  - 球队维度只统计球员在该队出场的比赛；各范围均只计入排行的比赛（`include_stats_in_ranking`）。
+  - 球队维度只统计球员在该队出场的比赛；各范围均只计入排行的比赛（`include_stats_in_ranking`），且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计）。
   - 零数据契约：球队维度查询返回完整字段（计数为 `0`、比率类为 `"0"`、投手 `goFo` 为 `"-"`）；全部球队 + 赛事无个人统计时返回三个空 Map，某领域无数据时该领域为空 Map。前端按 `gp` / `ab` / `pa` / `ip` 判断空态，不把 `0` / `0.000` 当成真实表现展示。
 - `config`：当前用户配置（version 4；`modules[]` 含 `x`/`y`/`width`/`height` 像素几何，默认见 PUT 示例；`share.enabled` 为公开主页开关，默认 `false`）。
 - `moduleCatalog[]`：模块白名单；含 `key`、`label`、`defaultWidth`、`defaultHeight`、`minWidth`、`minHeight`、`maxWidth`（1216）、`maxHeight`（1600），共 10 个模块（含 `playerStats` 数据统计）。
@@ -108,7 +108,7 @@
 9. 总体评价：本人统计和对比池都跟随当前球队/联盟/赛事范围；无筛选时为全租户生涯。对比池取当前租户、同一运动类型、当前有效赛事集合（选球队时限制该球队）的排行榜前 500 名（打击按 PA、投球按 IP、守备按守备局降序），再按对比池参考门槛（打击 10 PA、守备 6 局、投球 3 IP）过滤用于百分位；该门槛不再拦截出分，有数据即出分。稳定门槛分别为 50 PA、30 局、15 IP，未达稳定门槛时调整分向 50 收缩（`confidenceLabel=参考值`），前端不显示「样本不足」提示，也不展示可靠性数值与置信文案（字段保留，预留后续 VIP/付费功能）。投球卡只在本人具备投手资格（主要守位 `P` 或当前范围投球局数 ≥ 5.0；4.2 = 4⅔ 不足 5.0）时返回，否则不返回投球卡、不查投球池、总体不含投球权重。各轴百分位按池内名次计算，ERA/WHIP/BB/9/HR/9 等反向指标先取反；守备优先同守位组，组内不足 5 人回退全体（`P` / `DH` 必然回退）。各分项调整分经金字塔校准分段曲线换算为 60–100 展示分；总体按角色权重合并各分项调整分后再经 overall 校准曲线换算一次。校准阈值按「租户 + 运动类型 + 分项」存于 `sys_config.clubhouseScoreCalibration`，由季度任务自动重算（每日 03:30 Asia/Shanghai 检查当季是否已校准，目标金字塔占比 D 35% / C 24% / C+ 16% / B 11% / B+ 7% / A 4% / A+ 2% / S 1%），缺失/样本不足时使用默认阈值；等级仍每 5 分一档（S 为 95–100）。
 11. 打击落点：按当前范围（球队/联盟/赛事集合、运动类型、仅计入排行的比赛）取 `bs_hit_spray` 记录；外野按落点相对本垒的极角分 7 条扇带，内野单列一区，详见独立接口。
 10. 生涯里程碑：前端仅在 `milestones` 模块启用时按需请求独立接口；全租户生涯，跨全部赛事与代表球队；只汇总计入排行且赛事类型为 `official` 的比赛日志（`event_scope`，与生涯合计同口径；PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑），且不按棒球/垒球模式过滤。累计与时间线使用同一份日志；时间线从系统记录的最早比赛开始，不能补齐系统外历史。
-12. 数据统计：本人统计与范围解析同顶部范围（`teamId`/`leagueId`/`eventId`/`gameMode`）；生涯合计、按赛季与钻取仅汇总计入排行的比赛（`include_stats_in_ranking`），范围比赛日志与旧个人详情页一致包含全部有统计行的比赛（先按球队/赛事集合过滤再取最近 30 场）。按赛季与钻取使用同一范围过滤（球队维度只统计该队，联盟/赛事展开为赛事集合）；钻取 `domain` 只接受 `batting` / `pitching` / `fielding`，指标名沿用 `/api/player/{id}/stats/drill-down/*` 的 `metric` 白名单。
+12. 数据统计：本人统计与范围解析同顶部范围（`teamId`/`leagueId`/`eventId`/`gameMode`）；生涯合计、按赛季与钻取仅汇总计入排行的比赛（`include_stats_in_ranking`）且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计），范围比赛日志与旧个人详情页一致包含全部有统计行的比赛（先按球队/赛事集合过滤再取最近 30 场）。按赛季与钻取使用同一范围过滤（球队维度只统计该队，联盟/赛事展开为赛事集合）；钻取 `domain` 只接受 `batting` / `pitching` / `fielding`，指标名沿用 `/api/player/{id}/stats/drill-down/*` 的 `metric` 白名单。
 
 ## GET /api/account/clubhouse/milestones
 
@@ -152,7 +152,7 @@
 
 - 内野优先按 `bs_hit_spray.spray_zone` 判定（`P/C/1B/2B/3B/SS/IF` → `IF`），不参与外野扇带；越界角度贴边归入 `LL`/`RL`。
 - 安打结果码：`H1`、`H2`、`H3`、`HR`、`IPHR`。
-- 只统计比赛未删除、`include_stats_in_ranking = true`、赛事未删除且运动类型一致的记录。
+- 只统计比赛未删除、`include_stats_in_ranking = true`、赛事未删除、赛事类型为 `official`（`event_scope`）且运动类型一致的记录。
 ## GET /api/account/clubhouse/player-stats
 
 按需加载当前范围的「数据统计」模块数据（`playerStats` 模块启用时调用）。参数为 `teamId` / `leagueId` / `eventId` / `gameMode`，范围解析与 `GET /api/account/clubhouse` 一致。返回 `Result<Map>`：

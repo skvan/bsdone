@@ -254,6 +254,19 @@ class EventServiceEventScopeTest {
         verify(eventRepository, never()).findByDeletedAtIsNull(any());
     }
 
+    @Test
+    @DisplayName("列表：非法 eventScope 参数 400（与 create/update 同口径，不再静默不过滤——PR #812 评审 Minor 3）")
+    void list_unknownScope_rejected() {
+        when(tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.list(1, 20, null, null, "bogus"));
+
+        assertEquals(400, ex.getCode());
+        verify(eventRepository, never()).findByDeletedAtIsNull(any());
+        verify(eventRepository, never()).findByDeletedAtIsNullAndEventScope(any(), any());
+    }
+
     private Event event(Long leagueId) {
         Event event = new Event();
         event.setId(EVENT_ID);

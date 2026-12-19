@@ -324,6 +324,11 @@ class StatsServiceScopeTest {
         PageResult<Map<String, Object>> nullTeam = statsService.getTeamPlayerStats(
                 null, null, false, null, null, null, null, 1, 20, null, null);
         assertEquals(0L, nullTeam.getTotal());
+        assertEquals("official", nullTeam.getMeta().get("statsScope"));
+
+        PageResult<Map<String, Object>> nullTeamInternal = statsService.getTeamPlayerStats(
+                null, null, true, null, null, null, null, 1, 20, null, null);
+        assertEquals("all", nullTeamInternal.getMeta().get("statsScope"));
     }
 
     @Test

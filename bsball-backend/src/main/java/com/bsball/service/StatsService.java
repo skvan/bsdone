@@ -1201,7 +1201,8 @@ public class StatsService {
      */
     public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, boolean internalView, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
         if (teamId == null) {
-            return PageResult.of(List.of(), 0L);
+            // PR #812 评审 Minor 4：早退路径同样携带 meta.statsScope（all/official），与 total==0 分支及《球队球员API》文档口径对齐
+            return PageResult.of(List.of(), 0L, Map.of("statsScope", internalView ? "all" : "official"));
         }
         if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
             return PageResult.of(List.of(), 0L);
