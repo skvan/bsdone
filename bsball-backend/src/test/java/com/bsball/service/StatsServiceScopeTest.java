@@ -369,7 +369,7 @@ class StatsServiceScopeTest {
     }
 
     @Test
-    @DisplayName("名冊數據：守備聚合映射（gp 資格行口徑分列 fieldingGp；tcPct 率值字串）")
+    @DisplayName("名冊數據：守備聚合映射（gp 資格行口徑分列 fieldingGp；tcPct 守備率百分比字串）")
     void teamPlayerStatsFieldingMapping() {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("playerid", 10L);
@@ -403,7 +403,8 @@ class StatsServiceScopeTest {
         assertEquals(1, out.get("e"));
         assertEquals(1, out.get("dp"));
         assertEquals(0, out.get("pb"));
-        assertEquals("0.5", out.get("tcPct"));
+        // 任务 #815 评审 Minor 4：mapper 0-1 率值 ×100 fmtPct 百分比口径（与其他端点同名字段一致）
+        assertEquals("50.0%", out.get("tcPct"));
     }
 
     @Test

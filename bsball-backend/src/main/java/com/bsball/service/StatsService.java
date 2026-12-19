@@ -1325,7 +1325,7 @@ public class StatsService {
         m.put("go", Integer.valueOf(go));
         m.put("fo", Integer.valueOf(fo));
         m.put("goFo", fo > 0 ? StatsFormatUtil.fmtDecimal((double)StatsService.getDouble(d, "goFo"), (int)2) : "-");
-        // 任务 #806：守备聚合映射（gp 用守备资格行 COUNT DISTINCT 口径；tcPct 率值字串原样透传）
+        // 任务 #806：守备聚合映射（gp 用守备资格行 COUNT DISTINCT 口径）
         m.put("fieldingGp", Integer.valueOf(StatsService.getInt(d, "fieldingGp")));
         m.put("fieldingGs", Integer.valueOf(StatsService.getInt(d, "fieldingGs")));
         m.put("inn", StatsService.getDouble(d, "inn"));
@@ -1337,8 +1337,10 @@ public class StatsService {
         m.put("pb", Integer.valueOf(StatsService.getInt(d, "pb")));
         m.put("catcherCs", Integer.valueOf(StatsService.getInt(d, "catcherCs")));
         m.put("catcherSb", Integer.valueOf(StatsService.getInt(d, "catcherSb")));
+        // 任务 #815 评审 Minor 4：mapper 0-1 率值 ×100 后 fmtPct 输出 "95.5%"，与 /stats/leaders/fielding、
+        // team-fielding、球员主页同名字段口径统一（fmtAvg 0-1 小数字串跨端点复用会误读 100 倍）
         double tcPct = StatsService.getDouble(d, "tcPct");
-        m.put("tcPct", tcPct > 0.0 ? StatsFormatUtil.fmtAvg((double)tcPct) : "0");
+        m.put("tcPct", tcPct > 0.0 ? StatsFormatUtil.fmtPct((Double)(100.0 * (double)tcPct)) : "0");
         return m;
     }
 
