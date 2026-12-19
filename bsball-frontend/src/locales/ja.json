@@ -2294,6 +2294,8 @@
         "pitcherOther": "守備のみ",
         "pitcherOutside": "守備のみ",
         "pitcherHint": "打順から指定するか、打順外の名簿選手を守備のみで指定できます。",
+        "positionAria": "守備位置",
+        "positionNone": "未指定",
         "next": "次へ",
         "prev": "戻る",
         "fullBoardLink": "完全なラインアップ画面を使う",

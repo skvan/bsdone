@@ -2291,6 +2291,8 @@
         "pitcherOther": "수비 전용",
         "pitcherOutside": "수비 전용",
         "pitcherHint": "타순에서 지정하거나, 타순에 없는 명단 선수를 수비 전용으로 지정할 수 있습니다.",
+        "positionAria": "수비 위치",
+        "positionNone": "미지정",
         "next": "다음",
         "prev": "이전",
         "fullBoardLink": "전체 라인업 화면 사용",

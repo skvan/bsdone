@@ -2423,6 +2423,8 @@
         "pitcherOther": "Defense only",
         "pitcherOutside": "defense only",
         "pitcherHint": "Choose from the order, or pick another roster player not in the order (defense only).",
+        "positionAria": "Fielding position",
+        "positionNone": "Unassigned",
         "next": "Next",
         "prev": "Back",
         "fullBoardLink": "Use full lineup board",

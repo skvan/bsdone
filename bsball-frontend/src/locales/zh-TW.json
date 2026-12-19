@@ -2430,6 +2430,8 @@
         "pitcherOther": "僅守備",
         "pitcherOutside": "僅守備",
         "pitcherHint": "可從打序中指定，或另選名冊中未進打序的球員（僅守備）。",
+        "positionAria": "守備位置",
+        "positionNone": "未指定",
         "next": "下一步",
         "prev": "上一步",
         "fullBoardLink": "改用完整秩序冊",

@@ -25,6 +25,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
 import { createQuickRecordEngine } from '../src/utils/quickRecord/engine.js';
+// M1（#814 评审）：setup 流守位落码（lineupBoardRules 纯函数链，node 可直接 import）
+import { applyPitcherPosition, buildSetupLineupPayload, buildAwayRowsFromCreated } from '../src/utils/quickRecord/setup.js';
 // persistence.js 依赖链 stub（api/business、api/request）＋无扩展名补全；随后的动态 import 走钩子
 register('./quickRecordResolveHooks.mjs', import.meta.url);
 const { buildSaveLiveDto, buildSnapshotPayload } = await import('../src/utils/quickRecord/persistence.js');
@@ -308,4 +310,72 @@ test('记分卡显示契约：QrStatusBar E chip＋teamErrors prop＋调用方�
     assert.ok(src.includes('"statusErrorsN"'), `${file} 缺 statusErrorsN 键`);
     assert.ok(src.includes(text), `${file} statusErrorsN 文案不符（期望「${text}」）`);
   }
+});
+
+// ── M1（#814 评审）：setup 流守位落码（球员级 E 归责主流程可达性） ────
+// 评审：打序行 position 恒 '' → engine.js 按 direction 匹配守位永不命中，E 全落球队级
+// 兜底、球员行 e 恒 0、赛后守备表 E 列全空；旧夹具人为填守位掩盖了问题。修复＝setup 流
+// 落守位码（applyPitcherPosition 唯一落码规则：编辑器 watch 落码＋payload 组装兜底双保险）。
+
+test('M1：applyPitcherPosition 只落投手行 P（返回新数组不原地改，幂等）', () => {
+  const rows = [
+    { id: 101, name: 'A', number: '1', teamId: 2, position: '' },
+    { id: 102, name: 'B', number: '2', teamId: 2, position: '' },
+    { id: 103, name: 'C', number: '3', teamId: 2, position: 'SS' } // 已落码行原样保留
+  ];
+  const out = applyPitcherPosition(rows, 101);
+  assert.deepEqual(out.map((r) => r.position), ['P', '', 'SS'], '投手行应落 P，其余原样');
+  assert.deepEqual(rows.map((r) => r.position), ['', '', 'SS'], '不得原地改（组件 emit 值替换语义）');
+  assert.deepEqual(applyPitcherPosition(out, 101).map((r) => r.position), ['P', '', 'SS'], '幂等：重复落码结果不变');
+  // 无效 pitcherId（null/0）整组原样返回（不抛错）
+  assert.deepEqual(applyPitcherPosition(rows, null).map((r) => r.position), ['', '', 'SS']);
+  assert.deepEqual(applyPitcherPosition(rows, 0).map((r) => r.position), ['', '', 'SS']);
+});
+
+test('M1：buildSetupLineupPayload 兜底——编辑器未落码时投手行也落 P（号码模式建档路径）', () => {
+  // 客队号码模式建档行（buildAwayRowsFromCreated 产物 position 恒 ''——评审主断裂路径）
+  const awayRows = buildAwayRowsFromCreated([{ number: '1', playerId: 201 }, { number: '2', playerId: 202 }], 1);
+  assert.ok(awayRows.every((r) => r.position === ''), '前置：号码模式建档行守位应为空');
+  const payload = buildSetupLineupPayload({
+    gameId: 900, gameMode: 'BASEBALL',
+    teamIds: { away: 1, home: 2 },
+    homeRows: [
+      { id: 101, name: 'H1', number: '1', teamId: 2, position: '' },
+      { id: 102, name: 'H2', number: '2', teamId: 2, position: '' }
+    ],
+    awayRows,
+    homePitcherId: 101, // 主队投手＝slot 1
+    awayPitcherId: 202  // 客队投手＝slot 2
+  });
+  assert.equal(payload.homeLineup.filter((r) => r.position === 'P').length, 1, '主队打序应恰有一个 P 行');
+  assert.equal(payload.awayLineup.filter((r) => r.position === 'P').length, 1, '客队打序应恰有一个 P 行');
+  assert.equal(payload.homeLineup.find((r) => r.id === 101)?.position, 'P');
+  assert.equal(payload.awayLineup.find((r) => r.id === 202)?.position, 'P');
+  // 门① 行形状不回归：startingPosition 同步落码（LiveGameLineupBoard 口径）
+  assert.equal(payload.homeLineup.find((r) => r.id === 101)?.startingPosition, 'P');
+});
+
+test('M1：setup 流产物灌入引擎后 E direction=P 真正落到球员行（主流程可达性集成）', () => {
+  // 打序守位全部空串（评审负向场景原样，不人为填守位）；setup payload 兜底后灌入引擎
+  const payload = buildSetupLineupPayload({
+    gameId: 900, gameMode: 'BASEBALL',
+    teamIds: { away: 1, home: 2 },
+    homeRows: Array.from({ length: 9 }, (_, i) => ({ id: 200 + i, name: `H${i + 1}`, number: String(i + 1), teamId: 2, position: '' })),
+    awayRows: Array.from({ length: 9 }, (_, i) => ({ id: 100 + i, name: `A${i + 1}`, number: String(i + 1), teamId: 1, position: '' })),
+    homePitcherId: 208, awayPitcherId: 108
+  });
+  assert.ok(payload.homeLineup.some((r) => r.position === 'P'), 'setup 产物打序应含 P 行（修复前恒无）');
+  const engine = createQuickRecordEngine({
+    gameMode: payload.gameMode,
+    teamIds: { away: 1, home: 2 },
+    lineups: {
+      away: payload.awayLineup.map((r, i) => ({ playerId: r.id, name: r.name, number: r.number, position: r.position, battingOrder: i + 1 })),
+      home: payload.homeLineup.map((r, i) => ({ playerId: r.id, name: r.name, number: r.number, position: r.position, battingOrder: i + 1 }))
+    },
+    fieldingPitcherIds: { away: payload.awayFieldingPitcherId, home: payload.homeFieldingPitcherId }
+  });
+  assert.equal(playError(engine, 'P').ok, true);
+  const st = engine.getState();
+  assert.equal(st.stats['2_208_0']?.e, 1, 'E direction=P 应记守方投手打击行 e（修复前恒落兜底）');
+  assert.deepEqual(st.errorsBySide, { away: 0, home: 0 }, '球员级命中时不应再走球队级兜底');
 });
