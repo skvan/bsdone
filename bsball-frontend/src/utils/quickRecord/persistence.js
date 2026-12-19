@@ -16,6 +16,8 @@ import { OfflineQueuedError, isOfflineQueuedError } from '../../api/request';
 import { offlineQueue, OFFLINE_ENDPOINT_KEYS } from './offlineQueue';
 import { toEarnedRunPlay } from '../../domain/earnedRun/livePlayEvent';
 import { outsToInnings } from '../../utils/inningsFormat';
+// M3（#814 评审）：E 聚合口径唯一真值在 engine.teamErrorsOfState（记分卡与 saveLive DTO 共用）
+import { teamErrorsOfState } from './engine';
 
 // 快照体积软上限：后端硬上限 10MB，超限时先牺牲撤销历史（playEvents 是证据本体，不可截）
 const SNAPSHOT_SOFT_LIMIT_BYTES = 9 * 1024 * 1024;
@@ -181,7 +183,10 @@ function pitcherRow(teamId, playerId, p, listOrder, pitcherOrder = 1, fieldingGs
     so: 0,
     soSwing: 0,
     soLooking: 0,
-    e: 0, // T4：投手行 e 恒 0（E 归责记投手打击行 _0 的 e，守备记帐一律在打击行承载）
+    // M3（#814 评审）：完整版快照换算的投手守备 e 落引擎投手行 _1（statsFromPlayerStatsById
+    // 的 eOnPitcherRow 规则），此处读回不再被硬编码 0 覆盖完整版行；引擎自身 E 归责落打击行
+    // _0（blankPitcherRow 无 e 键 → num(undefined)=0），两场景互不干扰
+    e: num(p?.e),
     rbi: 0,
     doubles: 0,
     triples: 0,
@@ -350,13 +355,10 @@ export function buildSaveLiveDto(engine, status = 'live') {
     (acc, r) => acc + (Number(r.teamId) === Number(state.teamIds?.[side]) && r.isPitcher === 0 ? num(r.h) : 0),
     0
   );
-  // T4：E 聚合＝Σ 该队 rows.e（球员级归责；守备记帐一律在打击行承载，投手行 e 恆 0 不影响）
-  // ＋ errorsBySide 兜底（direction 缺失的球队级计数）——两路不重叠可安全相加；
-  // 口径对齐完整版 LiveGame 球队 E computed（Σ stats.fielding.e，含投手）
-  const errorsOf = (side) => rows.reduce(
-    (acc, r) => acc + (Number(r.teamId) === Number(state.teamIds?.[side]) ? num(r.e) : 0),
-    0
-  ) + num(state.errorsBySide?.[side]);
+  // T4/M3（#814 评审）：E 聚合口径唯一真值＝engine.teamErrorsOfState（Σ 该队 stats 全部行 e
+  // ＋errorsBySide 兜底）——此前本地只遍历 buildStatRows 产出的 rows，投手行 e 被出口口径排除，
+  // 完整版投手守备 e 场景出现 teamErrors 显示与 DTO 不一致；现两路共用同一函数恒一致
+  const errorsOf = (side) => teamErrorsOfState(state, side);
   const dto = {
     game: {
       homeScore: num(state.scores?.home),
@@ -365,7 +367,7 @@ export function buildSaveLiveDto(engine, status = 'live') {
       awayScoreByInning: trimmedInnings(away),
       homeH: hitsOf('home'),
       awayH: hitsOf('away'),
-      homeE: errorsOf('home'), // T4：Σ rows.e＋errorsBySide 兜底（守备补记走赛后流程不变）
+      homeE: errorsOf('home'), // T4/M3：口径唯一真值 teamErrorsOfState（与记分卡 teamErrors 恒一致）
       awayE: errorsOf('away'),
       status: statusFinal ? 'final' : 'live',
       gameEndTime: statusFinal ? nowGameEndTime() : undefined,
@@ -418,6 +420,11 @@ function buildPlayerStatsById(state) {
       // C1：playerStatsById 是 LiveGame kf() 形状的消费通道，pitching.ip 必须是三分制值
       // （由 outsRecorded 出局数派生；快照行里遗留的旧 ip 一并按真值覆盖）
       entry.stats.pitching = { ...row, ip: outsToInnings(num(row?.outsRecorded)) };
+      // M3（#814 评审）：完整版把投手守备 e 记在投手行，换算回的 _1 行 e>0 时同样补 emit
+      // fielding:{e}——否则 e 只在 pitching 段内，完整版 zr()/Kr() 聚合 Σ fielding.e 收不到，
+      // 快照经完整版保存后该投手守备失误丢失（与 _0 行同规则：仅 e>0 才带键，防反向覆盖
+      // 完整版自己的守备数据）
+      if (num(row?.e) > 0) entry.stats.fielding = { e: num(row.e) };
     } else {
       entry.stats.batting = { ...row };
       // M1（#78 評審）：快照互操作出站通道——e>0 时补 emit fielding:{e}。完整版

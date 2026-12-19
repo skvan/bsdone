@@ -24,7 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
-import { createQuickRecordEngine } from '../src/utils/quickRecord/engine.js';
+import { createQuickRecordEngine, teamErrorsOfState } from '../src/utils/quickRecord/engine.js';
 // M1（#814 评审）：setup 流守位落码（lineupBoardRules 纯函数链，node 可直接 import）
 import { applyPitcherPosition, buildSetupLineupPayload, buildAwayRowsFromCreated } from '../src/utils/quickRecord/setup.js';
 // persistence.js 依赖链 stub（api/business、api/request）＋无扩展名补全；随后的动态 import 走钩子
@@ -278,14 +278,22 @@ test('persistence 源码门禁：battingRow.e 读值＋quickOo 含 e＋errorsOf 
   assert.ok(src.includes('e: num(b?.e)'), 'battingRow.e 应从引擎读值（不再硬编码 0）');
   assert.ok(src.includes("+ bs('e')"), 'quickOo 应含 e（只有 e 的行——如未打击先失误——不得丢行）');
   assert.ok(src.includes("homeE: errorsOf('home')") && src.includes("awayE: errorsOf('away')"), 'homeE/awayE 应走 errorsOf 聚合');
-  assert.ok(src.includes('num(state.errorsBySide?.[side])'), 'errorsOf 应含 errorsBySide 兜底');
+  // M3（#814 评审）：口径唯一真值——errorsOf 改调 engine.teamErrorsOfState（与记分卡 teamErrors 共用），
+  // 不再本地遍历 buildStatRows rows（投手行 e 被出口口径排除导致两路口径分裂）
+  assert.ok(src.includes('const errorsOf = (side) => teamErrorsOfState(state, side)'), 'errorsOf 应调 teamErrorsOfState 唯一真值');
+  assert.ok(src.includes("import { teamErrorsOfState } from './engine'"), 'persistence 应从 engine 导入口径真值');
   assert.ok(src.includes('quickRecordErrorsBySide'), '快照应携带 quickRecordErrorsBySide 私有键');
-  assert.ok(src.includes('e: 0, // T4：投手行 e 恒 0'), 'pitcherRow.e 应保持恒 0');
+  // M3：pitcherRow.e 从引擎投手行 _1 读值（完整版投手守备 e 不再被硬编码 0 覆盖）
+  assert.ok(src.includes('e: num(p?.e)'), 'pitcherRow.e 应从引擎投手行读值（不再硬编码 0）');
+  // M3：出站 _1 行 e>0 补 emit fielding:{e}（完整版 Σ fielding.e 可达）
+  assert.ok(/flag === '1'[\s\S]*?num\(row\?\.e\) > 0\) entry\.stats\.fielding = \{ e: num\(row\.e\) \}/.test(src), '投手行分支应补 emit fielding:{e}');
   // 引擎源码门禁：E 归责与兜底
   const eng = read('utils/quickRecord/engine.js');
   assert.ok(eng.includes("if (code === 'E')"), 'finishPlateAppearance 应有 E 归责分支');
   assert.ok(eng.includes('errorsBySide: { away: 0, home: 0 }'), 'state 应预置 errorsBySide');
   assert.ok(eng.includes('quickRecordErrorsBySide'), 'restore 应消费快照私有键');
+  // M3：teamErrorsOfState 导出存在（两路口径唯一真值）
+  assert.ok(eng.includes('export function teamErrorsOfState(state, side)'), 'engine 应导出 teamErrorsOfState');
 });
 
 test('记分卡显示契约：QrStatusBar E chip＋teamErrors prop＋调用方接线＋五语 statusErrorsN', () => {
@@ -378,4 +386,81 @@ test('M1：setup 流产物灌入引擎后 E direction=P 真正落到球员行（
   const st = engine.getState();
   assert.equal(st.stats['2_208_0']?.e, 1, 'E direction=P 应记守方投手打击行 e（修复前恒落兜底）');
   assert.deepEqual(st.errorsBySide, { away: 0, home: 0 }, '球员级命中时不应再走球队级兜底');
+});
+
+// ── M3（#814 评审）：teamErrorsOf 与 errorsOf 口径统一（投手 fielding.e 场景） ─────
+// 评审：engine.teamErrorsOf 遍历 state.stats、persistence.errorsOf 只遍历 buildStatRows
+// 产出的 rows（投手行 e 被出口口径排除）——完整版快照中不在打序的投手（fielding.e=2）
+// 还原后记分卡 teamErrors 显示 2 而 buildSaveLiveDto().game.homeE=0，且投手行 e:0 覆盖
+// 完整版该行。修复＝teamErrorsOfState 唯一真值（两路共用）＋pitcherRow.e 读回＋e 承载行
+// 唯一化（有投球数据落 _1 行）＋_1 行 e>0 出站补 emit fielding。
+
+test('M3：teamErrorsOfState 唯一真值——跨队过滤＋errorsBySide 兜底＋负值防呆', () => {
+  const engine = makeEngine();
+  const st = engine.getState();
+  st.stats['1_100_0'] = { e: 1 }; // away 球员行
+  st.stats['2_204_0'] = { e: 2 }; // home 球员行
+  st.errorsBySide.home = 3;       // home 兜底
+  assert.equal(teamErrorsOfState(st, 'away'), 1, 'away＝Σ away 行 e（不含兜底）');
+  assert.equal(teamErrorsOfState(st, 'home'), 5, 'home＝2 行 e＋3 兜底');
+  st.stats['2_205_0'] = { e: -1 }; // 负 e 钳 0 不减总分
+  st.errorsBySide.away = null;     // 缺段按 0
+  assert.equal(teamErrorsOfState(st, 'home'), 5, '负 e 钳 0');
+  assert.equal(teamErrorsOfState(st, 'away'), 1, '兜底缺段按 0');
+  assert.equal(teamErrorsOfState(null, 'home'), 0, '空 state 安全返回 0');
+});
+
+test('M3：投手 fielding.e=2（不在打序）restore 后记分卡与 saveLive DTO 恒一致', () => {
+  // 评审复现场景：完整版快照中不在打序的投手 fielding.e=2（修复前 teamErrors=2 而 homeE=0）
+  const engine = makeEngine();
+  const snap = {
+    gameMode: 'BASEBALL',
+    awayLineup: lineup(100),
+    homeLineup: lineup(200),
+    setupForm: { awayTeamId: 1, homeTeamId: 2 },
+    gameState: { inning: 1, isTop: true, outs: 0, balls: 0, strikes: 0, batterIndex: { away: 0, home: 0 } },
+    teamsData: { away: { score: 0, innings: [] }, home: { score: 0, innings: [] } },
+    playEvents: [],
+    eventLog: [],
+    playerStatsById: {
+      209: { id: 209, name: 'P209', position: 'P', teamId: 2, stats: { batting: {}, pitching: { np: 15, ip: 1, er: 0 }, fielding: { po: 0, a: 1, e: 2 } } }
+    }
+  };
+  const res = engine.restoreFromSnapshot(snap);
+  assert.equal(res.ok, true);
+  const view = engine.getView();
+  assert.deepEqual(view.teamErrors, { away: 0, home: 2 }, '记分卡口径＝Σ 行 e（含投手行 _1）');
+  const dto = buildSaveLiveDto(engine);
+  assert.equal(dto.game.homeE, 2, 'saveLive DTO homeE 与记分卡一致（修复前恒 0）');
+  assert.equal(dto.game.awayE, 0);
+  const pRow = dto.stats.find((r) => r.playerId === 209);
+  assert.ok(pRow, '不在打序的投手行应随 stats._1 兜底产出');
+  assert.equal(pRow.e, 2, 'pitcherRow.e 应读回 _1 行（修复前硬编码 0 覆盖完整版行）');
+  assert.equal(pRow.isPitcher, 1);
+  // 出站闭环：_1 行 e>0 补 emit fielding:{e}，完整版 Σ fielding.e 可达
+  const out = buildSnapshotPayload(engine, { gameId: 900 });
+  assert.equal(out.playerStatsById[209]?.stats.fielding?.e, 2, '出站 playerStatsById 投手行应带 fielding:{e:2}');
+});
+
+test('M3：e 承载行唯一化——有投球数据落投手行 _1、打击行 _0 不双计', () => {
+  const engine = makeEngine();
+  const snap = {
+    gameMode: 'BASEBALL',
+    awayLineup: lineup(100),
+    homeLineup: lineup(200),
+    setupForm: { awayTeamId: 1, homeTeamId: 2 },
+    gameState: { inning: 1, isTop: true, outs: 0, balls: 0, strikes: 0, batterIndex: { away: 0, home: 0 } },
+    teamsData: { away: { score: 0, innings: [] }, home: { score: 0, innings: [] } },
+    playEvents: [],
+    eventLog: [],
+    playerStatsById: {
+      // 先发投手 208（在打序 slot 9）：有投球数据＋守备 e → e 只落 _1 行
+      208: { id: 208, name: 'P208', position: 'P', teamId: 2, stats: { batting: {}, pitching: { np: 9, ip: 0.1 }, fielding: { e: 1 } } }
+    }
+  };
+  assert.equal(engine.restoreFromSnapshot(snap).ok, true);
+  const st = engine.getState();
+  assert.equal(st.stats['2_208_1']?.e, 1, '有投球数据：e 落投手行 _1');
+  assert.equal(st.stats['2_208_0']?.e ?? 0, 0, '打击行 _0 不承载（不双计）');
+  assert.deepEqual(engine.getView().teamErrors, { away: 0, home: 1 }, '聚合只算一次');
 });

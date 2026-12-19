@@ -94,17 +94,21 @@ function statsFromPlayerStatsById(byId, teamIds) {
     if (!Number.isFinite(playerId) || playerId <= 0) continue;
     const batting = row?.stats?.batting ?? {};
     const pitching = row?.stats?.pitching ?? {};
-    // T4：LiveGame kf() 守备形状 fielding:{po,a,e,...}；e>0 也建打击行（引擎守备记帐一律在打击行承载）
+    // T4：LiveGame kf() 守备形状 fielding:{po,a,e,...}；e>0 也建行（防守备失误丢行）
     const fielding = row?.stats?.fielding ?? {};
     // m1（#78 評審）：自家快照的 e 落 batting.e（引擎出口形状）而此处换算只认 fielding.e——
     // 当前不可达（buildPlayerStatsById 已在 e>0 时补 fielding 段）但快照被完整版裁剪掉
     // fielding 段后会静默归零，batting.e/fielding.e 取大兜底
     const eValue = Math.max(Number(batting.e) || 0, Number(fielding.e) || 0);
     const teamId = Number(row?.teamId) || teamIds?.away || teamIds?.home || null;
+    // M3（#814 评审）：e 承载行唯一化——有投球数据落投手行 _1（完整版把投手守备 e 记在投手行，
+    // save-live pitcherRow.e 从 _1 行读回，不再被硬编码 e:0 覆盖完整版行）；无投球数据落打击行
+    // _0（引擎自身 E 归责同此承载）。e 只落一处，teamErrorsOfState 聚合不双计。
+    const hasPitching = ['ip', 'np', 'pitchH', 'pitchSo', 'pitchBf', 'pitchBb', 'er'].some((k) => Number(pitching[k]) > 0);
+    const eOnPitcherRow = hasPitching && eValue > 0;
     const hasBatting = ['ab', 'r', 'h', 'rbi', 'bb', 'hbp', 'so', 'sf', 'sh', 'sb', 'cs', 'catcherSb', 'catcherCs']
       .some((k) => Number(batting[k]) > 0)
-      || eValue > 0;
-    const hasPitching = ['ip', 'np', 'pitchH', 'pitchSo', 'pitchBf', 'pitchBb', 'er'].some((k) => Number(pitching[k]) > 0);
+      || (eValue > 0 && !eOnPitcherRow);
     if (hasBatting) {
       stats[`${teamId}_${playerId}_0`] = {
         pa: Number(batting.pa) || 0, ab: Number(batting.ab) || 0, r: Number(batting.r) || 0,
@@ -115,7 +119,7 @@ function statsFromPlayerStatsById(byId, teamIds) {
         triples: Number(batting.triples) || 0, hr: Number(batting.hr) || 0, gdp: Number(batting.gdp) || 0,
         io: Number(batting.io) || 0, sb: Number(batting.sb) || 0, cs: Number(batting.cs) || 0,
         catcherSb: Number(batting.catcherSb) || 0, catcherCs: Number(batting.catcherCs) || 0,
-        e: eValue
+        e: eOnPitcherRow ? 0 : eValue
       };
     }
     if (hasPitching) {
@@ -137,7 +141,9 @@ function statsFromPlayerStatsById(byId, teamIds) {
         pitchTriples: Number(pitching.pitchTriples) || 0, pitchSh: Number(pitching.pitchSh) || 0,
         pitchSf: Number(pitching.pitchSf) || 0, pitchIo: Number(pitching.pitchIo) || 0,
         go: Number(pitching.go) || 0, fo: Number(pitching.fo) || 0,
-        outsRecorded
+        outsRecorded,
+        // M3：完整版投手守备 e 的承载行（无投球数据时落打击行 _0，此处恒 0）
+        e: eOnPitcherRow ? eValue : 0
       };
     }
   }
@@ -1430,15 +1436,9 @@ export function createQuickRecordEngine(config = {}) {
     return ok();
   }
 
-  // T4：各队失误总数＝Σ 该队 stats 行 e（守备记帐一律在打击行承载，含投手打击行）
-  // ＋errorsBySide 兜底——与 persistence.buildSaveLiveDto 的 errorsOf 同口径（记分卡 E chip 显示用）
+  // T4/M3：球队 E 聚合唯一真值（见下方 teamErrorsOfState）
   function teamErrorsOf(side) {
-    const teamId = Number(state.teamIds?.[side]);
-    let total = Math.max(0, Number(state.errorsBySide?.[side]) || 0);
-    for (const [key, row] of Object.entries(state.stats ?? {})) {
-      if (Number(key.split('_')[0]) === teamId) total += Math.max(0, Number(row?.e) || 0);
-    }
-    return total;
+    return teamErrorsOfState(state, side);
   }
 
   // ── 视图快照（UI 消费；全部为可序列化普通对象）──
@@ -1521,4 +1521,21 @@ export function createQuickRecordEngine(config = {}) {
     getView,
     getState: () => state
   };
+}
+
+// T4/M3（#814 评审）：球队 E 聚合唯一真值——engine.getView().teamErrors 与
+// persistence.buildSaveLiveDto().game.homeE/awayE 共用本函数，两路口径恒一致。
+// 此前 engine 遍历 state.stats 全部行、persistence 只遍历 buildStatRows 产出的 rows
+// （投手行 e 被出口口径排除），完整版快照换算的投手守备 e 场景出现
+// 「记分卡 teamErrors 显示 2 而 saveLive DTO homeE=0」的分裂。
+// Σ 该队 stats 全部行 e（引擎自身 E 归责落打击行 _0；完整版快照换算的投手守备 e
+// 落投手行 _1，见 statsFromPlayerStatsById 的 eOnPitcherRow 规则，两处同样计入）
+// ＋ errorsBySide 兜底（direction 缺失的球队级计数，与球员级两路互斥不双计）。
+export function teamErrorsOfState(state, side) {
+  const teamId = Number(state?.teamIds?.[side]);
+  let total = Math.max(0, Number(state?.errorsBySide?.[side]) || 0);
+  for (const [key, row] of Object.entries(state?.stats ?? {})) {
+    if (Number(key.split('_')[0]) === teamId) total += Math.max(0, Number(row?.e) || 0);
+  }
+  return total;
 }
