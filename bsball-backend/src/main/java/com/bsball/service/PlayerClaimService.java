@@ -113,7 +113,7 @@ public class PlayerClaimService {
         if (player == null || player.getDeletedAt() != null) {
             throw new BusinessException(404, "\u7403\u5458\u4e0d\u5b58\u5728");
         }
-        if (player.getUserId() != null) {
+        if (player.getUserId() != null && this.isUserActive(player.getUserId())) {
             throw new BusinessException(400, "\u8be5\u7403\u5458\u5df2\u88ab\u5176\u4ed6\u8d26\u53f7\u8ba4\u9886");
         }
         if (this.playerClaimRepository.existsByUserIdAndStatusAndDeletedAtIsNull(userId, "approved")) {
@@ -268,12 +268,29 @@ public class PlayerClaimService {
     @Transactional
     public PlayerClaim approve(Long claimId, Long reviewerId, String remark) {
         PlayerClaim claim = this.requireClaimForReview(claimId);
+        if (!this.isUserActive(claim.getUserId())) {
+            throw new BusinessException(400, "\u7533\u8bf7\u4eba\u8d26\u53f7\u4e0d\u5b58\u5728\u6216\u5df2\u505c\u7528");
+        }
         Player player = (Player)this.playerRepository.findById(claim.getPlayerId()).orElseThrow(() -> new BusinessException(404, "\u7403\u5458\u4e0d\u5b58\u5728"));
-        if (player.getUserId() != null) {
+        if (player.getUserId() != null && this.isUserActive(player.getUserId())) {
             throw new BusinessException(400, "\u8be5\u7403\u5458\u5df2\u88ab\u8ba4\u9886");
         }
         this.ensureSingleProfilePerTenant(claim.getUserId(), player);
         LocalDateTime now = LocalDateTime.now();
+        if (player.getUserId() != null) {
+            for (PlayerClaim old : this.playerClaimRepository
+                    .findByPlayerIdAndStatusAndDeletedAtIsNull(player.getId(), PlayerClaim.STATUS_APPROVED)) {
+                if (Objects.equals(old.getId(), claim.getId())) {
+                    continue;
+                }
+                old.setStatus(PlayerClaim.STATUS_REVOKED);
+                old.setReviewerId(reviewerId);
+                old.setReviewedAt(now);
+                old.setUpdatedAt(now);
+                old.setReviewerType(PlayerClaim.REVIEWER_PLATFORM_ADMIN);
+                this.playerClaimRepository.save(old);
+            }
+        }
         claim.setStatus("approved");
         claim.setReviewerId(reviewerId);
         claim.setReviewedAt(now);
@@ -361,7 +378,7 @@ public class PlayerClaimService {
             if (!Objects.equals(p.getTenantId(), team.getTenantId())) {
                 throw new BusinessException(400, "球员与球队不属于同一租户");
             }
-            if (p.getUserId() != null) {
+            if (p.getUserId() != null && this.isUserActive(p.getUserId())) {
                 throw new BusinessException(400, "该球员已被认领");
             }
             // 未认领球员由球队代管：邀请即直接入队，不产生认领关系。
@@ -729,6 +746,14 @@ public class PlayerClaimService {
         }
         this.resourceGuard.assertCanReviewClaim(claim);
         return claim;
+    }
+
+    private boolean isUserActive(Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        SysUser user = this.sysUserRepository.findById(userId).orElse(null);
+        return user != null && user.getDeletedAt() == null && !Integer.valueOf(0).equals(user.getStatus());
     }
 
     private String resolveReviewerType(Player player) {
