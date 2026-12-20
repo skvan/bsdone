@@ -41,13 +41,15 @@ class GamePlayerStatServiceEngineTest {
     private EarnedRunReconstructionService earnedRunReconstructionService;
     @Mock
     private GameFieldingAdjustmentService fieldingAdjustmentService;
+    @Mock
+    private ResourceGuard resourceGuard;
 
     private GamePlayerStatService service;
 
     @BeforeEach
     void setUp() {
         service = new GamePlayerStatService(gamePlayerStatRepository, gameRepository,
-                eventRegistrationService, earnedRunReconstructionService, fieldingAdjustmentService);
+                eventRegistrationService, earnedRunReconstructionService, fieldingAdjustmentService, resourceGuard);
         lenient().when(gamePlayerStatRepository.save(any(GamePlayerStat.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
     }

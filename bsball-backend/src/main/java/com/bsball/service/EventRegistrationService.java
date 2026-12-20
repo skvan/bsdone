@@ -1,7 +1,9 @@
 package com.bsball.service;
 
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
+import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.dto.EventRosterPlayerDto;
 import com.bsball.model.dto.EventTeamDto;
 import com.bsball.model.dto.RosterPlayersDto;
@@ -22,6 +24,7 @@ import com.bsball.repository.GameRepository;
 import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.PlayerTeamRepository;
 import com.bsball.repository.TeamRepository;
+import com.bsball.service.query.ScopeQuerySupport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDateTime;
@@ -63,6 +66,11 @@ public class EventRegistrationService {
     private final PlayerService playerService;
     private final ResourceGuard resourceGuard;
     private final TenantQueryPolicyService tenantQueryPolicyService;
+    /** PR #813 评审 Blocker 1：listEventTeams 可见域校验（与 EventService.get 同款）的两个依赖。 */
+    private final AccountScopeService accountScopeService;
+    private final ScopeQuerySupport scopeQuerySupport;
+    /** 任务 #70（数据边界二期）：球队私人赛事 lazy 创建的真实实现在 EventService；本服务转发供 GameService 消费。 */
+    private final EventService eventService;
 
     public EventRegistrationService(EventRepository eventRepository,
             TeamRepository teamRepository,
@@ -75,7 +83,10 @@ public class EventRegistrationService {
             GameLineupSubmissionRepository gameLineupSubmissionRepository,
             PlayerService playerService,
             ResourceGuard resourceGuard,
-            TenantQueryPolicyService tenantQueryPolicyService) {
+            TenantQueryPolicyService tenantQueryPolicyService,
+            AccountScopeService accountScopeService,
+            ScopeQuerySupport scopeQuerySupport,
+            EventService eventService) {
         this.eventRepository = eventRepository;
         this.teamRepository = teamRepository;
         this.playerRepository = playerRepository;
@@ -88,11 +99,64 @@ public class EventRegistrationService {
         this.playerService = playerService;
         this.resourceGuard = resourceGuard;
         this.tenantQueryPolicyService = tenantQueryPolicyService;
+        this.accountScopeService = accountScopeService;
+        this.scopeQuerySupport = scopeQuerySupport;
+        this.eventService = eventService;
     }
 
     /**
+     * 任务 #70（数据边界二期）：球队私人赛事 lazy 创建——转发 {@link EventService#getOrCreateTeamPrivateEvent}。
+     * <p>GameService 已注入本服务；转发避免 GameService 新增对 EventService 的耦合。</p>
+     */
+    public Event getOrCreateTeamPrivateEvent(long tenantId, Long teamId) {
+        return this.eventService.getOrCreateTeamPrivateEvent(tenantId, teamId);
+    }
+    
+    /**
+     * 任务 #70（数据边界二期）：私人比赛主/客队校验——本租户、未软删、互异；
+     * 客队可为任意本租户他队（不要求操作者对客队的管理权）。
+     */
+    public void assertPrivateGameTeams(long tenantId, Long homeTeamId, Long awayTeamId) {
+        if (homeTeamId == null || awayTeamId == null) {
+            throw new BusinessException(400, "主队与对手球队均必选");
+        }
+        if (homeTeamId.equals(awayTeamId)) {
+            throw new BusinessException(400, "对手球队不能与本队相同");
+        }
+        for (Long teamId : new Long[]{homeTeamId, awayTeamId}) {
+            Team t = this.teamRepository.findById(teamId).orElse(null);
+            if (t == null || t.getDeletedAt() != null || !Objects.equals(t.getTenantId(), Long.valueOf(tenantId))) {
+                throw new BusinessException(400, "球队不存在或无权使用");
+            }
+        }
+    }
+    
+    /**
+     * 任务 #70（数据边界二期）：私人比赛登记行幂等维护（建赛时为主客两队落 confirmed 行）。
+     * <p>方案 A：bs_event_team 参赛登记是可见赛事的球队派生源（ScopeQuerySupport.visibleEventIds）——
+     * 主队与客队负责人由此天然可见本队私人赛事与比赛；既有登记行（invited/confirmed）一律跳过不写。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void ensureConfirmedRegistration(long tenantId, Long eventId, Long teamId) {
+        if (eventId == null || teamId == null) {
+            return;
+        }
+        EventTeam existing = this.eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(eventId, teamId).orElse(null);
+        if (existing != null) {
+            return;
+        }
+        EventTeam row = new EventTeam();
+        row.setTenantId(Long.valueOf(tenantId));
+        row.setEventId(eventId);
+        row.setTeamId(teamId);
+        row.setStatus(EventTeam.STATUS_CONFIRMED);
+        row.setConfirmedAt(LocalDateTime.now());
+        this.eventTeamRepository.save(row);
+    }
+    
+    /**
      * 邀请球队参赛（幂等）：不存在→新建 invited；declined→重邀重置（清空确认/谢绝/提交时间）；
-     * invited/confirmed→跳过不写。被邀球队须与本赛事同租户。赛事行悲观锁串行化并发邀请。
+     * invited/confirmed→跳过不写。被邀球队须与本赛事同租户。赛事行悲观锁串行化 并发邀请。
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> inviteTeams(Long eventId, List<Long> teamIds, String remark) {
@@ -200,7 +264,20 @@ public class EventRegistrationService {
     /** 赛事侧参赛列表（含球队名/徽与名单人数）。 */
     public List<EventTeamDto> listEventTeams(Long eventId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // 任务 #73（M2）：匿名/门户直达私人赛事的参赛队列表 → 404（与 EventService.get D1 同款，
+        // 隐藏存在性，文案一致）；管理上下文（manage）不收口。roster 端点不在此列
+        // （私人赛事情景选人池为空，无实质泄露）。
+        if (!ScopeContextHolder.isManage() && Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(404, "赛事不存在");
+        }
+        // PR #813 评审 Blocker 1：与 EventService.get 同款可见域校验——manage 头对受限身份不构成全量放行，
+        // 须命中「可见联盟派生 ∪ 自有球队参赛派生」；域外 → 403（非 manage 上下文与不受限身份仍宽读，行为不变）。
+        EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        List<Long> visibleEventIds = this.scopeQuerySupport.visibleEventIds(scope, tid);
+        if (visibleEventIds != null && !visibleEventIds.contains(eventId)) {
+            throw new BusinessException(403, "无权查看该赛事");
+        }
         List<EventTeam> regs = this.eventTeamRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(eventId);
         if (regs.isEmpty()) {
             return List.of();
@@ -259,6 +336,11 @@ public class EventRegistrationService {
             if (ev == null || ev.getDeletedAt() != null) {
                 continue;
             }
+            // 任务 #73（m3，D-2 拍板=过滤）：报名列表语义不含私人赛事（实为快录纪录容器，
+            // 已在 MY TEAM 私人纪录区块展示；方案 A 自动补登的 confirmed 行不再混入报名列表）
+            if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+                continue;
+            }
             long count = this.eventRosterPlayerRepository.countByEventIdAndTeamIdAndDeletedAtIsNull(r.getEventId(), teamId);
             out.add(this.build(r, team, ev, count, Boolean.valueOf(this.withdrawable(r, startedEventIds))));
         }
@@ -287,7 +369,12 @@ public class EventRegistrationService {
     public void withdrawRegistration(Long eventId, Long teamId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.resourceGuard.assertCanManageTeam(teamId);
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // PR #813 评审 Minor 6：私人赛事（team_private）登记行由方案 A 建赛时幂等补登（confirmed），
+        // 撤销会软删该行 → 本队私人纪录消失，主队负责人可能失去 assertCanManageGame 主队分支权限。
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "私人赛事不支持撤销报名");
+        }
         EventTeam reg = this.requireRegistrationForUpdate(eventId, teamId, tid);
         if (!EventTeam.STATUS_CONFIRMED.equals(reg.getStatus())) {
             throw new BusinessException(400, "仅已确认参赛的球队可撤销报名");
@@ -371,7 +458,17 @@ public class EventRegistrationService {
 
     /** 阵容限制启用判定：赛事存在任意有效参赛记录（含仅邀请）即启用（Issue #310 决策 5）。 */
     public boolean eventRestricted(Long eventId) {
-        return eventId != null && this.eventTeamRepository.existsByEventIdAndDeletedAtIsNull(eventId);
+        if (eventId == null) {
+            return false;
+        }
+        if (!this.eventTeamRepository.existsByEventIdAndDeletedAtIsNull(eventId)) {
+            return false;
+        }
+        // 任务 #73（B1）：私人赛事的 bs_event_team 行为快录建赛自动补登（方案 A），不构成报名制
+        // 阵容门槛——否则 restricted=true 会锁死私人比赛快录链路（选人池空/阵容 400/统计首记 400）。
+        // 查询顺序：先 exists（无登记行零附加开销），仅已判 restricted 的赛事情景再多一次主键查。
+        Event ev = this.eventRepository.findById(eventId).orElse(null);
+        return ev == null || !Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope());
     }
 
     /**
@@ -526,12 +623,16 @@ public class EventRegistrationService {
         }
     }
 
-    /** 确认参加（仅 invited 可操作；confirmed 幂等；declined → 400 引导重邀）。 */
+    /** 确认参加（仅 invited 可操作；confirmed 幂等；declined → 400 引导重邀）；
+     * PR #813 评审 Minor 6：私人赛事（评审所指 attest 即本方法）直接拒绝——登记行非报名流程产物。 */
     @Transactional(rollbackFor = Exception.class)
     public EventTeamDto confirm(Long eventId, Long teamId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.resourceGuard.assertCanManageTeam(teamId);
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "私人赛事无需报名确认");
+        }
         EventTeam reg = this.requireRegistration(eventId, teamId, tid);
         if (EventTeam.STATUS_CONFIRMED.equals(reg.getStatus())) {
             return this.toDto(reg);
@@ -573,7 +674,11 @@ public class EventRegistrationService {
     public EventTeamDto submitRoster(Long eventId, Long teamId, List<Long> playerIds) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.resourceGuard.assertCanManageTeam(teamId);
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // PR #813 评审 Minor 6：私人赛事无报名流程（快录阵容不走名单提交链路），直接拒绝。
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "私人赛事无需提交报名名单");
+        }
         EventTeam reg = this.requireRegistrationForUpdate(eventId, teamId, tid);
         if (Boolean.TRUE.equals(reg.getRosterLocked())) {
             throw new BusinessException(403, "名单已锁定，无法修改");

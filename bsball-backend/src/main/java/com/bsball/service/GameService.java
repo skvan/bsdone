@@ -7,6 +7,7 @@ package com.bsball.service;
 import com.bsball.common.PageResult;
 import com.bsball.common.PaginationSupport;
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.dto.EarnedRunDecisionAdjustRequest;
@@ -147,6 +148,14 @@ public class GameService {
      * @return 分页结果
      */
     public PageResult<Game> list(Integer page, Integer pageSize, String sortProp, String sortOrder, Long eventId, List<Long> eventIds, List<Integer> years, Long teamId, String region, String provinceAdcode) {
+        // 任务 #70（数据边界二期，D1 收口）：门户上下文对私人赛事的比赛列表返回空（不泄露赛程与比分）。
+        // 公开记分页直达比赛 ID（GET /game/{id}）的弱边界按规格保留（统计已由一期收口，展示不算入全库资料）。
+        if (eventId != null && !ScopeContextHolder.isManage()) {
+            Event ev = this.eventRepository.findById(eventId).orElse(null);
+            if (ev != null && Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+                return PageResult.of((List)List.of(), (long)0L);
+            }
+        }
         ChinaRegionGroups.Selection regionSelection = ChinaRegionGroups.resolve(region, provinceAdcode);
         Long tid = this.tenantQueryPolicyService.tenantIdOrNullForQuery();
         long scopeTid = this.tenantQueryPolicyService.requiredTenantId();
@@ -156,13 +165,17 @@ public class GameService {
             return PageResult.of((List)List.of(), (long)0L);
         }
         Pageable p = this.buildPageable(page, pageSize, sortProp, sortOrder);
-        Specification spec = this.buildListSpec(tid, visibleEventIds, teamId, eventId, eventIds, years, regionSelection);
+        // PR #813 评审 Major 3：非 manage 上下文统一在 spec 中排除私人赛事的比赛——D1 短路只覆盖
+        // 单赛事直查（eventId 指向 team_private）；公开球队主页按 teamId 聚合、eventIds 批量查询
+        // 等不带 eventId 的路径原宽读，私人比赛的比分/时间/场地/对手在门户公开可见。
+        boolean excludeTeamPrivate = !ScopeContextHolder.isManage();
+        Specification spec = this.buildListSpec(tid, visibleEventIds, teamId, eventId, eventIds, years, regionSelection, excludeTeamPrivate);
         Page result = this.gameRepository.findAll((Specification)spec, p);
         return PageResult.of((List)result.getContent(), (long)result.getTotalElements());
     }
 
     private Specification<Game> buildListSpec(Long tid, List<Long> visibleEventIds, Long teamId, Long eventId,
-            List<Long> eventIds, List<Integer> years, ChinaRegionGroups.Selection regionSelection) {
+            List<Long> eventIds, List<Integer> years, ChinaRegionGroups.Selection regionSelection, boolean excludeTeamPrivate) {
         return (root, q, cb) -> {
             ArrayList<Predicate> preds = new ArrayList<Predicate>();
             preds.add(cb.isNull((Expression)root.get("deletedAt")));
@@ -171,6 +184,16 @@ public class GameService {
             }
             if (visibleEventIds != null) {
                 preds.add(root.get("eventId").in((Collection)visibleEventIds));
+            }
+            // PR #813 评审 Major 3：非 manage 上下文统一排除私人赛事的比赛（eventId 不在
+            // team_private 赛事集合）；manage 上下文（管理端含窄读球队负责人，可见域已由
+            // visibleEventIds 约束）行为不变。
+            if (excludeTeamPrivate) {
+                Subquery<Long> privateEventIds = q.subquery(Long.class);
+                Root<Event> pe = privateEventIds.from(Event.class);
+                privateEventIds.select(pe.<Long>get("id"));
+                privateEventIds.where(cb.equal((Expression)pe.get("eventScope"), Event.SCOPE_TEAM_PRIVATE));
+                preds.add(cb.not((Expression)root.<Long>get("eventId").in(privateEventIds)));
             }
             if (teamId != null) {
                 preds.add(cb.or((Expression)cb.equal((Expression)root.get("homeTeamId"), (Object)teamId), (Expression)cb.equal((Expression)root.get("awayTeamId"), (Object)teamId)));
@@ -588,6 +611,54 @@ public class GameService {
             this.assertStadiumBelongsToTenant(entity.getStadiumId(), tid);
         }
         return (Game)this.gameRepository.save(entity);
+    }
+
+    /**
+     * 任务 #70（数据边界二期）：快录新建私人比赛（旁路正式赛程的联盟管理权与报名门槛校验，
+     * 不复用 {@link #create} 主路径以免动正式赛程逻辑）。
+     * <p>权限闸门：{@link ResourceGuard#assertCanCreatePrivateGame}——unrestricted 直通；
+     * 受限身份须 quick_record 功能授权＋主队 ∈ 自有球队集合。</p>
+     * <p>固定语义：挂 {@link EventRegistrationService#getOrCreateTeamPrivateEvent} 的球队私人赛事
+     * （eventScope=team_private）、status=scheduled、比分 0、gameMode 随赛事（BASEBALL）；
+     * 时间/场地可选；不写轮次/阶段（normalizeTournamentFields 对非淘汰赛制清空）。</p>
+     * <p>可见性（方案 A）：为主客两队幂等维护 bs_event_team confirmed 登记行——
+     * visibleEventIds 既有球队派生与 assertCanManageGame 的 team 分支（命中自有球队＋登记行）
+     * 由此天然放行主客两队负责人，零特判。</p>
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public Game createPrivateGame(Game body) {
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        Long homeTeamId = body != null ? body.getHomeTeamId() : null;
+        Long awayTeamId = body != null ? body.getAwayTeamId() : null;
+        this.eventRegistrationService.assertPrivateGameTeams(tid, homeTeamId, awayTeamId);
+        this.resourceGuard.assertCanCreatePrivateGame(homeTeamId);
+        Event ev = this.eventRegistrationService.getOrCreateTeamPrivateEvent(tid, homeTeamId);
+        Game g = new Game();
+        g.setEventId(ev.getId());
+        g.setTenantId(Long.valueOf(tid));
+        g.setHomeTeamId(homeTeamId);
+        g.setAwayTeamId(awayTeamId);
+        g.setGameTime(body.getGameTime());
+        g.setGameday(body.getGameday());
+        g.setVenue(body.getVenue());
+        // 只给日期时间时派生 gameday（列表/统计按日分组依赖该列）
+        if ((g.getGameday() == null || g.getGameday().isBlank())
+                && g.getGameTime() != null && g.getGameTime().length() >= 10) {
+            g.setGameday(g.getGameTime().substring(0, 10));
+        }
+        if (body.getStadiumId() != null) {
+            this.assertStadiumBelongsToTenant(body.getStadiumId(), tid);
+            g.setStadiumId(body.getStadiumId());
+        }
+        g.setStatus("scheduled");
+        g.setHomeScore(0);
+        g.setAwayScore(0);
+        g.setGameMode(ev.getGameMode());
+        this.normalizeTournamentFields(g, ev);
+        Game saved = (Game)this.gameRepository.save(g);
+        this.eventRegistrationService.ensureConfirmedRegistration(tid, ev.getId(), homeTeamId);
+        this.eventRegistrationService.ensureConfirmedRegistration(tid, ev.getId(), awayTeamId);
+        return saved;
     }
 
     public Game update(Long id, Game entity) {
