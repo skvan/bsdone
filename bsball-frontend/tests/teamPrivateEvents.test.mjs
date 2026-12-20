@@ -123,9 +123,13 @@ test('权限闸门口径：quick_record 通道用 hasQuickRecordGate（与 Games
   assert.ok(src.includes('hasQuickRecordGate(auth.user'), '未用 hasQuickRecordGate 判定');
 });
 
-test('正式数据分区块标题（stats.officialSection）接入', () => {
+test('数据区标题按口径分流（officialSection/privateSection）接入', () => {
   const src = read('../src/components/portal/myteam/MyTeamStatsPanel.vue');
-  assert.ok(src.includes("t('portal.myTeam.stats.officialSection')"), '缺少正式数据标题');
+  // 评审 M2（#806）：标题随视图口径分流（联盟=officialSection / 私人=privateSection）
+  assert.ok(
+    src.includes("t(viewMode === 'official' ? 'portal.myTeam.stats.officialSection' : 'portal.myTeam.stats.privateSection')"),
+    '缺少按口径分流的标题'
+  );
   assert.ok(src.includes('pg-official-title'), '缺少标题样式类');
 });
 

@@ -179,6 +179,7 @@ MapRows --> Return["返回PageResult"]
   - 基于赛事/年份/比赛模式筛选比赛
   - 聚合队伍胜负、得分、失分等形成排名
   - 新增可选 region/provinceAdcode：**行级过滤**——战绩仍按全部比赛计算，产出整张积分榜后只保留本区/本省球队行（**排除已解散球队**，与其余 8 个统计端点口径一致；不按区时仍保留历史已解散球队行并标注 `dissolved`），再分页；`total` 为过滤后的总行数，分页切片与之一致
+  - 任务 #815 评审：新增可选 teamId：**行级过滤**（与 region 同模式）——战绩仍按全部比赛计算，产出整张积分榜后只保留本队行，`total` 为过滤后的行数；用于 MY TEAM 战绩卡（不再拉前 N 行后前端 find，租户球队数超过分页截断时本队行不会丢失）
   - 内存中完成排序与分页
 
 ### 明星榜单接口
@@ -291,6 +292,7 @@ SVC --> MET3["PlayerStatDrillFieldingMetric"]
   - GET /stats/leaders/fielding-positions?years=2024&position=C&minOuts=9&page=1&pageSize=20&sortProp=inn&sortOrder=desc
 - 积分榜
   - GET /stats/standings?eventId=123&years=2024&gameMode=BASEBALL&region=SOUTH（行过滤，战绩仍按全部比赛）
+  - GET /stats/standings?years=2024&teamId=456&pageSize=200（任务 #815 评审：战绩卡只取本队行）
 - 明星榜单
   - GET /stats/star/toplist?eventId=123&years=2024&limit=10&includeMetrics=era,avg,hr,rbi,so&region=SOUTH
 - 击球热区
