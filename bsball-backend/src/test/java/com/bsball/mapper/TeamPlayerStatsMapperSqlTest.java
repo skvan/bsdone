@@ -40,6 +40,7 @@ class TeamPlayerStatsMapperSqlTest {
         params.put("eventIds", null);
         params.put("years", null);
         params.put("gameMode", null);
+        params.put("internalView", false);
         params.put("orderBySql", "q.playerId DESC, q.playerid ASC");
         params.put("limit", 20);
         params.put("offset", 0L);
@@ -131,5 +132,29 @@ class TeamPlayerStatsMapperSqlTest {
         String page = sql(configuration, "selectTeamPlayerStatsPage", params());
         assertTrue(page.contains("ORDER BY q.playerId DESC, q.playerid ASC"), "排序未生效");
         assertTrue(page.contains("LIMIT ? OFFSET ?"), "分页未生效");
+    }
+
+    @Test
+    @DisplayName("PR #812 Minor 5：internalView=false（门户上下文）渲染 otherwise 分支——含 include_stats_in_ranking 与 event_scope 双谓词")
+    void portalViewRendersOfficialScopePredicates() throws IOException {
+        Configuration configuration = parse(null);
+        String page = sql(configuration, "selectTeamPlayerStatsPage", params());
+        assertTrue(page.contains("COALESCE(g.include_stats_in_ranking, true) = true"),
+                "门户上下文须过滤不计排行比赛（teamRosterGameFilter otherwise 分支）");
+        assertTrue(page.contains("COALESCE(e.event_scope, 'official') = 'official'"),
+                "门户上下文须排除非 official 赛事");
+    }
+
+    @Test
+    @DisplayName("PR #812 Minor 5：internalView=true（管理上下文）看全部——teamRosterGameFilter 渲染为空，不含双谓词")
+    void internalViewRendersNoScopePredicates() throws IOException {
+        Configuration configuration = parse(null);
+        Map<String, Object> params = params();
+        params.put("internalView", true);
+        String page = sql(configuration, "selectTeamPlayerStatsPage", params);
+        assertFalse(page.contains("e.event_scope"),
+                "管理上下文含私人赛事，不得渲染 event_scope 谓词");
+        assertFalse(page.contains("include_stats_in_ranking"),
+                "管理上下文含不计排行比赛，不得渲染 include_stats_in_ranking 谓词");
     }
 }

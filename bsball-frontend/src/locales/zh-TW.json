@@ -677,7 +677,9 @@
         "hint": "共 {n} 名球員（含暫無出賽紀錄者），點擊列查看明細。",
         "noRecordNote": "計數為 0 表示暫無出賽紀錄。",
         "empty": "暫無球員數據",
-        "settingsSaved": "數據項設定已儲存"
+        "settingsSaved": "數據項設定已儲存",
+        "scopeNoteAll": "統計含未納入排行的比賽與私人賽事",
+        "scopeNoteOfficial": "統計僅含正式賽事"
       },
       "import": {
         "title": "批次匯入球員",

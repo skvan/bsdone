@@ -8,6 +8,13 @@
         AND g.deleted_at IS NULL
         AND e.deleted_at IS NULL
         AND COALESCE(g.include_stats_in_ranking, true) = true
+        <!-- 任务 #67（数据边界一期）：私人赛事（team_private）不进排行/积分榜等公开统计 -->
+        AND COALESCE(e.event_scope, 'official') = 'official'
+        <include refid="gameFilterOptions"/>
+    </sql>
+
+    <!-- 可选过滤条件（eventId/eventIds/years/gameMode），供 gameFilter 与 teamRosterGameFilter 共用 -->
+    <sql id="gameFilterOptions">
         <if test="eventId != null">
             AND g.event_id = #{eventId}
         </if>
@@ -27,6 +34,25 @@
         <if test="gameMode != null and gameMode != ''">
             AND COALESCE(NULLIF(e.game_mode, ''), 'BASEBALL') = #{gameMode}
         </if>
+    </sql>
+
+    <!-- 任务 #67：球队名册统计（GET /team/{teamId}/player-stats）上下文分流。
+         管理上下文（internalView=true，team_manager 查自己球队）→ 看全部：含私人赛事与不计排行比赛（与排行口径解耦）；
+         门户上下文（internalView=false，公开球队页）→ 仅正式赛事且计入排行（与排行口径一致）。 -->
+    <sql id="teamRosterGameFilter">
+        AND e.tenant_id = #{tenantId}
+        AND g.deleted_at IS NULL
+        AND e.deleted_at IS NULL
+        <choose>
+            <when test="internalView">
+                <!-- 管理上下文：球队内部看全部（含私人赛事与不计排行比赛） -->
+            </when>
+            <otherwise>
+                AND COALESCE(g.include_stats_in_ranking, true) = true
+                AND COALESCE(e.event_scope, 'official') = 'official'
+            </otherwise>
+        </choose>
+        <include refid="gameFilterOptions"/>
     </sql>
 
     <!-- 积分榜参赛范围：仅按赛程口径筛选（final + 比分非空 + gameFilter），不得按当前可选球队过滤。
@@ -900,7 +926,7 @@
         WHERE COALESCE(s.is_pitcher, 0) = 0
           AND ((s.ab IS NOT NULL AND s.ab &gt;= 0) OR (s.pa IS NOT NULL AND s.pa &gt;= 0))
           AND s.team_id = #{teamId}
-        <include refid="gameFilter"/>
+        <include refid="teamRosterGameFilter"/>
         GROUP BY s.player_id
     </sql>
 
@@ -961,7 +987,7 @@
         JOIN bs_event e ON g.event_id = e.id
         WHERE s.is_pitcher = 1 AND s.ip IS NOT NULL AND s.ip &gt; 0
           AND s.team_id = #{teamId}
-        <include refid="gameFilter"/>
+        <include refid="teamRosterGameFilter"/>
         GROUP BY s.player_id
     </sql>
 

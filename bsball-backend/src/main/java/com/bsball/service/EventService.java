@@ -26,6 +26,7 @@ package com.bsball.service;
 import com.bsball.common.PageResult;
 import com.bsball.common.PaginationSupport;
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.entity.Event;
@@ -55,6 +56,8 @@ public class EventService {
     private static final Set<String> TOURNAMENT_FORMATS = Set.of(
             FORMAT_SINGLE_ROUND_ROBIN, "DOUBLE_ROUND_ROBIN", "KNOCKOUT", "GROUP_KNOCKOUT");
     private static final Set<Integer> BRACKET_SIZES = Set.of(2, 4, 8, 16, 32);
+    /** 任务 #67：赛事类型白名单（official 正式 / team_private 球队私人）。 */
+    private static final Set<String> EVENT_SCOPES = Set.of(Event.SCOPE_OFFICIAL, Event.SCOPE_TEAM_PRIVATE);
 
     private final EventRepository eventRepository;
     private final LeagueRepository leagueRepository;
@@ -66,11 +69,14 @@ public class EventService {
     private final LeagueSpecialRuleService leagueSpecialRuleService;
     private final EventSpecialRuleService eventSpecialRuleService;
 
-    public PageResult<Event> list(Integer page, Integer pageSize, String sortProp, String sortOrder) {
+    public PageResult<Event> list(Integer page, Integer pageSize, String sortProp, String sortOrder, String eventScope) {
         Page result;
         if (this.tenantQueryPolicyService.isGlobalQueryMode()) {
             Pageable gp = this.buildPageable(page, pageSize, sortProp, sortOrder);
-            Page globalResult = this.eventRepository.findByDeletedAtIsNull(gp);
+            String scopeFilter = this.normalizeScopeFilterOrNull(eventScope);
+            Page globalResult = scopeFilter == null
+                    ? this.eventRepository.findByDeletedAtIsNull(gp)
+                    : this.eventRepository.findByDeletedAtIsNullAndEventScope(scopeFilter, gp);
             return PageResult.of((List)globalResult.getContent(), (long)globalResult.getTotalElements());
         }
         long tid = this.tenantQueryPolicyService.requiredTenantId();
@@ -82,10 +88,19 @@ public class EventService {
         if (visibleEventIds != null && visibleEventIds.isEmpty()) {
             return PageResult.of((List)List.of(), (long)0L);
         }
+        // 任务 #67（数据边界一期）：门户上下文（非 manage）强制仅正式赛事（私人赛事不公开）；
+        // 管理上下文（含不受限 admin 与窄读球队负责人）全量可见，可按 eventScope 参数筛选。
+        String scopeFilter = ScopeContextHolder.isManage()
+                ? this.normalizeScopeFilterOrNull(eventScope)
+                : Event.SCOPE_OFFICIAL;
         if (visibleEventIds != null) {
-            result = this.eventRepository.findByIdInAndTenantIdAndDeletedAtIsNull(visibleEventIds, Long.valueOf(tid), p);
+            result = scopeFilter == null
+                    ? this.eventRepository.findByIdInAndTenantIdAndDeletedAtIsNull(visibleEventIds, Long.valueOf(tid), p)
+                    : this.eventRepository.findByIdInAndTenantIdAndDeletedAtIsNullAndEventScope(visibleEventIds, Long.valueOf(tid), scopeFilter, p);
         } else {
-            result = this.eventRepository.findByTenantIdAndDeletedAtIsNull(Long.valueOf(tid), p);
+            result = scopeFilter == null
+                    ? this.eventRepository.findByTenantIdAndDeletedAtIsNull(Long.valueOf(tid), p)
+                    : this.eventRepository.findByTenantIdAndEventScopeAndDeletedAtIsNull(Long.valueOf(tid), scopeFilter, p);
         }
         return PageResult.of((List)result.getContent(), (long)result.getTotalElements());
     }
@@ -127,6 +142,8 @@ public class EventService {
     public Event create(Event entity) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.normalizeTournamentConfig(entity);
+        // 任务 #67：赛事类型白名单校验（缺省归一 official；非法值 400）
+        entity.setEventScope(this.normalizeEventScope(entity.getEventScope(), Event.SCOPE_OFFICIAL));
         if (entity.getRequireRoster() == null) {
             // 报名制（Issue #318 决策 11）：新建默认 true；显式 null 归一化，防撞 not null 约束
             entity.setRequireRoster(Boolean.TRUE);
@@ -185,6 +202,8 @@ public class EventService {
         // 报名制标记创建时定型（决策 11：不提供 UI 开关）：编辑一律沿用旧值，
         // 防请求体缺省值（实体默认 TRUE）把存量赛事静默翻成报名制。
         entity.setRequireRoster(existing.getRequireRoster());
+        // 任务 #67：赛事类型 admin 控制权——显式传入时可改 scope 纠偏；缺省沿用存量（防旧客户端把私人赛事翻回正式）
+        entity.setEventScope(this.normalizeEventScope(entity.getEventScope(), existing.getEventScope()));
         this.mergeTournamentConfig(entity, existing);
         Map<String, Boolean> rules = entity.getSpecialRules();
         boolean writeRules = rules != null && !rules.isEmpty();
@@ -270,6 +289,33 @@ public class EventService {
                 : value.trim().toUpperCase(Locale.ROOT);
         if (!TOURNAMENT_FORMATS.contains(normalized)) {
             throw new BusinessException(400, "不支持的赛制：" + value);
+        }
+        return normalized;
+    }
+
+    /** 任务 #67：赛事类型归一（trim+小写）；blank 落到 fallback；非白名单 400。 */
+    private String normalizeEventScope(String value, String fallback) {
+        String normalized = value == null || value.isBlank()
+                ? fallback
+                : value.trim().toLowerCase(Locale.ROOT);
+        if (normalized == null) {
+            // 兼容兜底：迁移 DEFAULT 'official' 后库内不应有 null；实体未带 scope 的旧路径归一为正式赛事
+            normalized = Event.SCOPE_OFFICIAL;
+        }
+        if (!EVENT_SCOPES.contains(normalized)) {
+            throw new BusinessException(400, "不支持的赛事类型：" + value);
+        }
+        return normalized;
+    }
+
+    /** 任务 #67：列表查询参数的赛事类型过滤（白名单归一；缺省 null 不过滤；非法 400，与 create/update 同口径——PR #812 评审 Minor 3）。 */
+    private String normalizeScopeFilterOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        if (!EVENT_SCOPES.contains(normalized)) {
+            throw new BusinessException(400, "不支持的赛事类型：" + value);
         }
         return normalized;
     }

@@ -371,7 +371,7 @@ public class StatsService {
         return this.loadGameLog(playerId, limit, gameMode, false);
     }
 
-    /** 个人驾驶舱趋势/排名用：只取参与排名的比赛（与统计口径一致）。 */
+    /** 个人驾驶舱趋势/排名用：只取参与排名的比赛（与统计口径一致：计入排行且仅正式赛事）。 */
     public List<PlayerGameLogEntryDTO> getPlayerGameLogForRanking(Long playerId, int limit, String gameMode) {
         return this.loadGameLog(playerId, limit, gameMode, true);
     }
@@ -384,7 +384,8 @@ public class StatsService {
     /**
      * 驾驶舱表现/战报用：先按球队/赛事集合过滤再取最近 {@code limit} 场。
      * <p>{@code teamId}/{@code eventIds} 为空表示不限制该维度（全部球队/生涯）；
-     * {@code rankingOnly=true} 只取计入排行的比赛，与生涯统计口径一致。</p>
+     * {@code rankingOnly=true} 只取计入排行的比赛且仅正式赛事（event_scope=official），与生涯合计
+     * 同口径（PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑）；false 为展示口径（D2 豁免）不过滤。</p>
      */
     public List<PlayerGameLogEntryDTO> getPlayerGameLogForScope(Long playerId, Long teamId,
             List<Long> eventIds, int limit, String gameMode, boolean rankingOnly) {
@@ -1199,10 +1200,15 @@ public class StatsService {
      * <p>名冊以 {@code bs_player_team} 當前段判定（與 PlayerService.currentTeamSubquery 口徑一致），
      * 含完全無逐場紀錄者（數值 0）；不套排行資格線。{@code visibleTeamIds} 由控制器層
      * 依既有 scope 機制解析後傳入：null = 不限制；非 null 且不含 {@code teamId} → 直接空頁（不查庫）。</p>
+     *
+     * <p>任務 #67（数据边界一期）：{@code internalView} 上下文分流（管理上下文看全部：含私人賽事
+     * 与不計排行比賽；門戶上下文僅正式賽事且計入排行）；響應 meta.statsScope 摘要（all/official）
+     * 供前端來源標籤展示。</p>
      */
-    public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
+    public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, boolean internalView, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
         if (teamId == null) {
-            return PageResult.of(List.of(), 0L);
+            // PR #812 评审 Minor 4：早退路径同样携带 meta.statsScope（all/official），与 total==0 分支及《球队球员API》文档口径对齐
+            return PageResult.of(List.of(), 0L, Map.of("statsScope", internalView ? "all" : "official"));
         }
         if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
             return PageResult.of(List.of(), 0L);
@@ -1213,13 +1219,14 @@ public class StatsService {
         long offset = (long)(p - 1) * (long)ps;
         String gm = StatsService.normalizeGameMode(gameMode);
         String orderBy = StatsService.teamPlayerStatsOrderBy(sortProp, sortOrder);
-        long total = this.statsLeadersMapper.countTeamPlayerStats(Long.valueOf(tid), teamId, eventId, eventIds, years, gm);
+        Map<String, Object> meta = Map.of("statsScope", internalView ? "all" : "official");
+        long total = this.statsLeadersMapper.countTeamPlayerStats(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, internalView);
         if (total == 0L) {
-            return PageResult.of(List.of(), 0L);
+            return PageResult.of(List.of(), 0L, meta);
         }
-        List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPlayerStatsPage(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, orderBy, ps, offset);
+        List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPlayerStatsPage(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, internalView, orderBy, ps, offset);
         List<Map<String, Object>> out = rows == null ? List.of() : rows.stream().map(this::toTeamPlayerStatsMap).collect(Collectors.toList());
-        return PageResult.of(out, (long)total);
+        return PageResult.of(out, (long)total, meta);
     }
 
     /** 名冊球員數據排序白名單：預設 playerId DESC（契約預設 sortOrder=desc），非法 prop 回退預設。 */

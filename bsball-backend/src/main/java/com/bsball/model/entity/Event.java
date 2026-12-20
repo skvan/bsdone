@@ -22,6 +22,7 @@ import jakarta.persistence.Transient;
 import jakarta.validation.constraints.Size;
 import java.util.Map;
 import lombok.Generated;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.Comment;
 
 @Entity
@@ -74,6 +75,16 @@ extends BaseEntity {
     private Boolean thirdPlace;
     @Comment(value="单败淘汰签表规模（KNOCKOUT）")
     private Integer bracketSize;
+
+    /** 任务 #67（数据边界一期）：赛事类型（范围语义收口）。 */
+    public static final String SCOPE_OFFICIAL = "official";
+    /** 任务 #67（数据边界一期）：球队私人赛事（二期由系统自动维护；不入排行与公开数据）。 */
+    public static final String SCOPE_TEAM_PRIVATE = "team_private";
+
+    @Column(length=20, nullable=false)
+    @ColumnDefault(value="'official'")
+    @Comment(value="赛事类型：official=正式赛事（默认，入公开统计）/ team_private=球队私人（不入排行与公开数据）")
+    private String eventScope;
 
     /**
      * 非持久化：赛事级特殊规则与联赛收费能力标识（Issue #275，2026-10-24 口径）。
@@ -176,6 +187,10 @@ extends BaseEntity {
         return this.bracketSize;
     }
 
+    public String getEventScope() {
+        return this.eventScope;
+    }
+
     @Generated
     public void setTenantId(Long tenantId) {
         this.tenantId = tenantId;
@@ -241,6 +256,10 @@ extends BaseEntity {
 
     public void setFormatType(String formatType) {
         this.formatType = formatType;
+    }
+
+    public void setEventScope(String eventScope) {
+        this.eventScope = eventScope;
     }
 
     public void setPointsWin(Integer pointsWin) {
