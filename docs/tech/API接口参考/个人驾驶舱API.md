@@ -1,6 +1,6 @@
 # 个人驾驶舱 API
 
-个人驾驶舱（V3 球星年鉴）的模块化数据接口。支持十个业务模块的显示/隐藏、排序与桌面端宽高调整，以及「表现图」与「队内排名」的指标/图表选择。宽高在服务端白名单范围内校验；手机端忽略宽高，按单列展示。
+个人驾驶舱（V3 球星年鉴）的模块化数据接口。支持十一个业务模块的显示/隐藏、排序与桌面端宽高调整，以及「表现图」与「队内排名」的指标/图表选择。宽高在服务端白名单范围内校验；手机端忽略宽高，按单列展示。
 
 数据范围默认是**全部球队 + 全部联盟 + 生涯**（当前运动类型下跨全部代表球队、全部赛事），可通过 `gameMode` / `teamId` / `leagueId` / `eventId` 切换到具体运动类型、球队、联盟或赛事。球队、联盟、赛事可组合取交集；选中联盟而未选具体赛事时，范围是该联盟在当前租户、当前运动类型下的全部赛事。
 
@@ -47,7 +47,7 @@
   - 球队维度只统计球员在该队出场的比赛；各范围均只计入排行的比赛（`include_stats_in_ranking`），且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计）。
   - 零数据契约：球队维度查询返回完整字段（计数为 `0`、比率类为 `"0"`、投手 `goFo` 为 `"-"`）；全部球队 + 赛事无个人统计时返回三个空 Map，某领域无数据时该领域为空 Map。前端按 `gp` / `ab` / `pa` / `ip` 判断空态，不把 `0` / `0.000` 当成真实表现展示。
 - `config`：当前用户配置（version 4；`modules[]` 含 `x`/`y`/`width`/`height` 像素几何，默认见 PUT 示例；`share.enabled` 为公开主页开关，默认 `false`）。
-- `moduleCatalog[]`：模块白名单；含 `key`、`label`、`defaultWidth`、`defaultHeight`、`minWidth`、`minHeight`、`maxWidth`（1216）、`maxHeight`（1600），共 10 个模块（含 `playerStats` 数据统计）。
+- `moduleCatalog[]`：模块白名单；含 `key`、`label`、`defaultWidth`、`defaultHeight`、`minWidth`、`minHeight`、`maxWidth`（1216）、`maxHeight`（1600），共 11 个模块（含 `honors` 个人荣誉、`playerStats` 数据统计）。
 - `milestoneCatalog[]`：生涯里程碑指标白名单；含 `key`、`label`、`shortLabel`、`domain`、`unit`、`defaultSelected`、`thresholds[]`。
 - `catalog[]`：指标白名单；含 `key`、`label`、`domain`、`viz[]`、`rankable`、`available`。
 - `performance`：`{ metricKey, label, viz, domain, points[], summaryValue, items[], available }`。
@@ -87,6 +87,7 @@
     - `weights`：实际参与评分的分项权重（已归一化，保留 3 位小数）。野手 0.55 / 0.45（打击/守备）；投手 0.70 / 0.15 / 0.15 或 0.80 / 0.20（无打击时）；二刀流 0.40 / 0.40 / 0.20（打击/投球/守备）。
     - `sampleSize`：对象 `{ batting, pitching, fielding }`，为各分项**本人样本量**（PA / IP / 守备局），用于前端展示「本人 PA · IP · 局」；投球、守备为未四舍五入的原始十进制局数，可能与卡片 `ownSample`（保留 1 位小数）不同。某分项无数据（`available=false`）时该字段固定为 `0`，不代表真实样本量。
 - 生涯里程碑数据不在驾驶舱首屏返回；前端仅在里程碑模块启用时调用 `GET /api/account/clubhouse/milestones` 按需加载，字段见下文独立接口。
+- 个人荣誉（`honors` 模块）不在首屏返回；前端在 `honors` 模块启用时调用 `GET /api/account/clubhouse/honors` 按需加载（公开主页固定只读展示时调用公开 honors 接口）；全租户生涯已结束赛事的最佳阵容入选与个人奖项，不随顶部范围筛选变化。
 - 打击落点同样不在首屏返回；前端仅在 `spray` 模块启用时调用 `GET /api/account/clubhouse/sprays`（带当前 `teamId`/`leagueId`/`eventId`/`gameMode`）按需加载，模块隐藏时零请求。
 - 数据统计（`playerStats` 模块）同样不在首屏返回；前端仅在模块启用时调用 `GET /api/account/clubhouse/player-stats`（带当前 `teamId`/`leagueId`/`eventId`/`gameMode`）按需加载，模块隐藏时零请求；指标钻取走 `GET /api/account/clubhouse/player-stats/drill-down/{domain}`。
 - `nextGame` / `schedule[]`：当前球队/联盟/赛事范围内的未开赛或进行中比赛，按日期/时间升序，最多 6 场。
@@ -153,6 +154,20 @@
 - 内野优先按 `bs_hit_spray.spray_zone` 判定（`P/C/1B/2B/3B/SS/IF` → `IF`），不参与外野扇带；越界角度贴边归入 `LL`/`RL`。
 - 安打结果码：`H1`、`H2`、`H3`、`HR`、`IPHR`。
 - 只统计比赛未删除、`include_stats_in_ranking = true`、赛事未删除、赛事类型为 `official`（`event_scope`）且运动类型一致的记录。
+
+## GET /api/account/clubhouse/honors
+
+按需加载当前账号关联球员的生涯个人荣誉（`honors` 模块启用时调用；需登录）。不接收范围参数，始终返回该球员在本租户所有已结束**正式赛事**（`event_scope=official`，私人赛事不参与）中最终生效的最佳阵容入选与个人奖项（系统推荐叠加人工调整），按赛事结束日期（回退开始日期）倒序、再按赛事 ID 倒序。返回 `Result<PlayerHonorsDto>`：
+
+- `playerId`：球员 ID。
+- `total` / `bestLineupCount` / `awardCount`：荣誉总数、最佳阵容入选次数、个人奖项获奖数。
+- `items[]`：逐条荣誉：
+  - `eventId` / `eventName` / `eventEndDate`（结束日期缺失时取开始日期，均无则 `null`）/ `leagueId` / `gameMode`（`BASEBALL` / `SOFTBALL`）。
+  - `teamId` / `teamName`：球员在该赛事的归属队（人工行优先保存快照）。
+  - `category`：`best_lineup`（入选最佳阵容）或 `award`（个人奖项）。
+  - `awardType`：奖项类型 `MVP` / `BEST_PITCHER` / `GOLD_GLOVE` / `SILVER_SLUGGER`；`category=best_lineup` 时为 `null`。
+  - `position`：守位代码；最佳阵容为入选守位，金手套/银棒奖为位置类奖项守位，MVP/最佳投手为空串。同一赛事可同时返回最佳阵容与多项个人奖项。
+
 ## GET /api/account/clubhouse/player-stats
 
 按需加载当前范围的「数据统计」模块数据（`playerStats` 模块启用时调用）。参数为 `teamId` / `leagueId` / `eventId` / `gameMode`，范围解析与 `GET /api/account/clubhouse` 一致。返回 `Result<Map>`：
@@ -167,7 +182,7 @@
 
 ## 公开个人主页（免登录只读，全面开放）
 
-公开主页按球员 ID 取数，不需要登录，**所有球员（含未认领）均对外公开**；仅球员不存在/已删除或请求租户与球员租户不一致时返回 404（统一文案，不区分原因，避免枚举）。非本人固定只读展示三块：球星卡（依赖 `evaluation.overall` 的评分/等级）、个人信息（`player` 资料字段）与数据统计（`player-stats`）；响应不下发其他模块数据与主人配置。响应统一带 `Cache-Control: no-store`。
+公开主页按球员 ID 取数，不需要登录，**所有球员（含未认领）均对外公开**；仅球员不存在/已删除或请求租户与球员租户不一致时返回 404（统一文案，不区分原因，避免枚举）。非本人固定只读展示四块：球星卡（依赖 `evaluation.overall` 的评分/等级）、个人信息（`player` 资料字段）、个人荣誉（`honors` 接口，仅有荣誉时展示）与数据统计（`player-stats`）；聚合响应仍不下发其他模块数据与主人配置。响应统一带 `Cache-Control: no-store`。
 
 ### GET /api/player/{playerId}/clubhouse
 
@@ -180,6 +195,10 @@
 ### GET /api/player/{playerId}/clubhouse/sprays
 
 兼容保留：配置口径同上，启用 `spray` 模块时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/sprays`；否则 404。公开主页当前不调用该接口。
+
+### GET /api/player/{playerId}/clubhouse/honors
+
+全面开放：任意球员（含未认领）均可读取，不校验分享开关或模块开关；仅球员不存在/已删除或跨租户时 404。无范围参数，返回结构同 `/api/account/clubhouse/honors`（`PlayerHonorsDto`）；公开主页在存在荣誉时展示该模块。
 
 ### GET /api/player/{playerId}/clubhouse/player-stats
 
@@ -213,14 +232,15 @@
   "modules": [
     { "key": "ranks", "enabled": true, "x": 0, "y": 0, "width": 1216, "height": 220 },
     { "key": "evaluation", "enabled": true, "x": 0, "y": 236, "width": 1216, "height": 700 },
-    { "key": "spray", "enabled": true, "x": 0, "y": 952, "width": 1216, "height": 520 },
-    { "key": "milestones", "enabled": true, "x": 0, "y": 1488, "width": 1216, "height": 500 },
-    { "key": "performance", "enabled": true, "x": 0, "y": 2004, "width": 800, "height": 500 },
-    { "key": "playerStats", "enabled": true, "x": 0, "y": 2520, "width": 1216, "height": 720 },
-    { "key": "teams", "enabled": true, "x": 0, "y": 3256, "width": 400, "height": 300 },
-    { "key": "schedule", "enabled": true, "x": 416, "y": 3256, "width": 800, "height": 560 },
-    { "key": "recentGames", "enabled": true, "x": 0, "y": 3832, "width": 800, "height": 320 },
-    { "key": "quickLinks", "enabled": true, "x": 816, "y": 3832, "width": 400, "height": 220 }
+    { "key": "honors", "enabled": true, "x": 0, "y": 952, "width": 1216, "height": 420 },
+    { "key": "spray", "enabled": true, "x": 0, "y": 1388, "width": 1216, "height": 520 },
+    { "key": "milestones", "enabled": true, "x": 0, "y": 1924, "width": 1216, "height": 500 },
+    { "key": "performance", "enabled": true, "x": 0, "y": 2440, "width": 800, "height": 500 },
+    { "key": "playerStats", "enabled": true, "x": 0, "y": 2956, "width": 1216, "height": 720 },
+    { "key": "teams", "enabled": true, "x": 0, "y": 3692, "width": 400, "height": 300 },
+    { "key": "schedule", "enabled": true, "x": 416, "y": 3692, "width": 800, "height": 560 },
+    { "key": "recentGames", "enabled": true, "x": 0, "y": 4268, "width": 800, "height": 320 },
+    { "key": "quickLinks", "enabled": true, "x": 816, "y": 4268, "width": 400, "height": 220 }
   ],
   "milestones": {
     "metricKeys": ["batting.h", "batting.rbi", "batting.sb", "batting.gp", "pitching.ip", "pitching.so"]
@@ -238,12 +258,12 @@
 
 - 画布逻辑宽度 1216px，任意两个启用模块至少间隔 16px；坐标/尺寸均为整数像素。前端拖动吸附 8px。
 - `modules` 数组顺序 = 手机/紧凑端顺序与设置抽屉顺序；桌面自由布局只看 `x/y/width/height`。
-- 只接受白名单 key，且不能重复，否则返回 400。`enabled` 必须是布尔值；缺省视为 `true`。允许十个模块全部关闭。
+- 只接受白名单 key，且不能重复，否则返回 400。`enabled` 必须是布尔值；缺省视为 `true`。允许十一个模块全部关闭。
 - `x` / `y`：整数，`x >= 0`、`y >= 0`、`x + width <= 1216`、`y <= 12000`；越界、负数、小数或字符串返回 400。
 - `width`：整数，范围为该模块 `minWidth`–1216；`height`：整数，范围为该模块 `minHeight`–1600。默认/最小值见 `moduleCatalog` 的 `defaultWidth/defaultHeight/minWidth/minHeight`。
 - 桌面高度是固定外框高度，内容超出时模块内部滚动；手机/紧凑端忽略几何按内容自适应。内容不自动撑高，避免与邻居重叠。
 - 启用模块之间重叠（含不足 16px 间距）时，服务端按数组顺序把后出现模块下移到已占用区域底部（x=0），返回规范化后的配置；禁用模块保留几何但不参与检测。
-- 缺失的模块会按默认顺序追加到所有模块底部，保证始终保存完整九项。
+- 缺失的模块会按默认顺序追加到所有模块底部，保证始终保存完整十一个模块。
 - `milestones.metricKeys`：1–6 项、不可重复、只能使用里程碑白名单指标；缺失或空数组回退默认 6 项。
 - `modules` 缺省时按默认模块保存，兼容旧客户端。
 - 服务端统一输出 `version=4` / `layout=v4-board`；客户端传入的 `layout`/`version` 不作为可信输入。

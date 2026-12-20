@@ -2826,6 +2826,9 @@
         "roleTwoWay": "Two-way player",
         "rolePlayer": "Player"
       },
+      "honors": {
+        "label": "Honors"
+      },
       "spray": {
         "label": "Hit Locations"
       },
@@ -2852,6 +2855,13 @@
       "quickLinks": {
         "label": "Shortcuts"
       }
+    },
+    "honors": {
+      "subtitle": "Career honors",
+      "summary": "Best lineup {lineup} · Awards {awards}",
+      "empty": "No honors yet",
+      "loadFailed": "Failed to load honors",
+      "bestLineup": "Best Lineup"
     },
     "publicProfile": {
       "title": "Player Details"

@@ -2833,6 +2833,9 @@
         "roleTwoWay": "二刀流",
         "rolePlayer": "球员"
       },
+      "honors": {
+        "label": "个人荣誉"
+      },
       "spray": {
         "label": "打击落点"
       },
@@ -2859,6 +2862,13 @@
       "quickLinks": {
         "label": "快捷入口"
       }
+    },
+    "honors": {
+      "subtitle": "生涯荣誉",
+      "summary": "最佳阵容 {lineup} · 个人奖项 {awards}",
+      "empty": "暂无个人荣誉",
+      "loadFailed": "个人荣誉加载失败",
+      "bestLineup": "最佳阵容"
     },
     "publicProfile": {
       "title": "个人详情"

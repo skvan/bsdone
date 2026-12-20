@@ -26,6 +26,8 @@ import com.bsball.model.dto.EventHonorsSaveRequest;
 import com.bsball.model.dto.EventHonorsSlotDto;
 import com.bsball.model.dto.FieldingLeaderDTO;
 import com.bsball.model.dto.PitchingLeaderDTO;
+import com.bsball.model.dto.PlayerHonorItemDto;
+import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventAward;
 import com.bsball.model.entity.EventBestLineupSlot;
@@ -996,6 +998,82 @@ class EventHonorsServiceTest {
         assertTrue(dto.slots().stream().allMatch(slot -> slot.recommended() == null));
         assertFalse(dto.slots().isEmpty());
         assertEquals(10, dto.slots().size());
+    }
+
+    // ---------- 个人荣誉（个人驾驶舱） ----------
+
+    @Test
+    @DisplayName("球员个人荣誉：无参赛记录且无人工行时返回空汇总")
+    void playerHonors_emptyWhenNoEvents() {
+        when(this.gamePlayerStatRepository.selectEndedEventIdsByPlayerAndTenant(7L, TENANT_ID))
+                .thenReturn(List.of());
+        when(this.slotRepository.findByPlayerIdAndDeletedAtIsNull(7L)).thenReturn(List.of());
+        when(this.awardRepository.findByPlayerIdAndDeletedAtIsNull(7L)).thenReturn(List.of());
+
+        PlayerHonorsDto honors = this.service.playerHonors(7L, TENANT_ID);
+
+        assertEquals(7L, honors.playerId());
+        assertEquals(0, honors.total());
+        assertEquals(0, honors.bestLineupCount());
+        assertEquals(0, honors.awardCount());
+        assertTrue(honors.items().isEmpty());
+    }
+
+    @Test
+    @DisplayName("球员个人荣誉：汇总入选最佳阵容与个人奖项并携带赛事/球队信息")
+    void playerHonors_collectsBestLineupAndAwards() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        event.setName("2026 冬季赛");
+        event.setLeagueId(5L);
+        event.setStartDate("2026-11-01");
+        event.setEndDate("2026-12-01");
+        this.stubBattingPool(event, List.of(this.batting(7L, "张三", 20, 0.500, 0.800)));
+        this.stubEligibility(event, new Object[]{7L, "C"});
+        when(this.gamePlayerStatRepository.selectEndedEventIdsByPlayerAndTenant(7L, TENANT_ID))
+                .thenReturn(List.of(EVENT_ID));
+        when(this.slotRepository.findByPlayerIdAndDeletedAtIsNull(7L)).thenReturn(List.of());
+        when(this.awardRepository.findByPlayerIdAndDeletedAtIsNull(7L)).thenReturn(List.of());
+        when(this.eventRepository.findAllById(any())).thenReturn(List.of(event));
+
+        PlayerHonorsDto honors = this.service.playerHonors(7L, TENANT_ID);
+
+        assertEquals(3, honors.total());
+        assertEquals(1, honors.bestLineupCount());
+        assertEquals(2, honors.awardCount());
+        assertEquals(3, honors.items().size());
+        assertTrue(honors.items().stream().anyMatch(item -> "best_lineup".equals(item.category())
+                && "C".equals(item.position())));
+        assertTrue(honors.items().stream().anyMatch(item -> "award".equals(item.category())
+                && "MVP".equals(item.awardType())));
+        assertTrue(honors.items().stream().anyMatch(item -> "award".equals(item.category())
+                && "SILVER_SLUGGER".equals(item.awardType()) && "C".equals(item.position())));
+        PlayerHonorItemDto first = honors.items().get(0);
+        assertEquals(EVENT_ID, first.eventId());
+        assertEquals("2026 冬季赛", first.eventName());
+        assertEquals("2026-12-01", first.eventEndDate());
+        assertEquals(5L, first.leagueId());
+        assertEquals("BASEBALL", first.gameMode());
+        assertEquals(TEAM_A, first.teamId());
+        assertEquals(TEAM_A_NAME, first.teamName());
+    }
+
+    @Test
+    @DisplayName("球员个人荣誉：私人赛事（team_private）不进入候选（防公开接口泄露）")
+    void playerHonors_excludesTeamPrivateEvents() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        event.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        this.stubBattingPool(event, List.of(this.batting(7L, "张三", 20, 0.500, 0.800)));
+        this.stubEligibility(event, new Object[]{7L, "C"});
+        when(this.gamePlayerStatRepository.selectEndedEventIdsByPlayerAndTenant(7L, TENANT_ID))
+                .thenReturn(List.of(EVENT_ID));
+        when(this.slotRepository.findByPlayerIdAndDeletedAtIsNull(7L)).thenReturn(List.of());
+        when(this.awardRepository.findByPlayerIdAndDeletedAtIsNull(7L)).thenReturn(List.of());
+        when(this.eventRepository.findAllById(any())).thenReturn(List.of(event));
+
+        PlayerHonorsDto honors = this.service.playerHonors(7L, TENANT_ID);
+
+        assertEquals(0, honors.total());
+        assertTrue(honors.items().isEmpty());
     }
 
     // ---------- 测试辅助 ----------

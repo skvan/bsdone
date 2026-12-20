@@ -4,6 +4,7 @@ import com.bsball.common.PageResult;
 import com.bsball.common.Result;
 import com.bsball.exception.BusinessException;
 import com.bsball.exception.UnauthorizedException;
+import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.service.ClubhouseService;
 import com.bsball.service.JwtService;
 import com.bsball.service.UserClubhouseConfigService;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>GET  /account/clubhouse：聚合数据与 moduleCatalog，可选 teamId/leagueId/eventId 切换范围，
  *       可选 gameMode（BASEBALL/SOFTBALL，默认棒球）；联盟范围为其下球员参加的全部赛事</li>
  *   <li>GET  /account/clubhouse/milestones：按需加载全租户生涯里程碑</li>
+ *   <li>GET  /account/clubhouse/honors：按需加载全租户生涯个人荣誉</li>
  *   <li>PUT  /account/clubhouse/config：保存模块顺序/开关/宽高、表现图与队内排名指标</li>
  *   <li>POST /account/clubhouse/config/reset：恢复默认配置</li>
  *   <li>PUT  /account/clubhouse/share：单独开启/关闭公开主页分享</li>
@@ -52,6 +54,13 @@ public class ClubhouseApi {
     public Result<Map<String, Object>> milestones(
             @RequestHeader(value = "Authorization", required = false) String auth) {
         return Result.ok(clubhouseService.getMilestones(requireUserId(auth)));
+    }
+
+    /** 个人荣誉模块：全租户生涯已结束赛事的最佳阵容与个人奖项（按需加载）。 */
+    @GetMapping(value = {"/honors"})
+    public Result<PlayerHonorsDto> honors(
+            @RequestHeader(value = "Authorization", required = false) String auth) {
+        return Result.ok(clubhouseService.getHonors(requireUserId(auth)));
     }
 
     /** 打击落点热力：按需加载，范围与驾驶舱顶部筛选一致。 */

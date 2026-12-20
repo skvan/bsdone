@@ -2833,6 +2833,9 @@
         "roleTwoWay": "二刀流",
         "rolePlayer": "球員"
       },
+      "honors": {
+        "label": "個人榮譽"
+      },
       "spray": {
         "label": "打擊落點"
       },
@@ -2859,6 +2862,13 @@
       "quickLinks": {
         "label": "快捷入口"
       }
+    },
+    "honors": {
+      "subtitle": "生涯榮譽",
+      "summary": "最佳陣容 {lineup} · 個人獎項 {awards}",
+      "empty": "暫無個人榮譽",
+      "loadFailed": "個人榮譽載入失敗",
+      "bestLineup": "最佳陣容"
     },
     "publicProfile": {
       "title": "個人詳情"

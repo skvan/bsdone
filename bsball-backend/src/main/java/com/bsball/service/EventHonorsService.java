@@ -10,6 +10,8 @@ import com.bsball.model.dto.EventHonorsSaveRequest;
 import com.bsball.model.dto.EventHonorsSlotDto;
 import com.bsball.model.dto.FieldingLeaderDTO;
 import com.bsball.model.dto.PitchingLeaderDTO;
+import com.bsball.model.dto.PlayerHonorItemDto;
+import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventAward;
 import com.bsball.model.entity.EventBestLineupSlot;
@@ -85,6 +87,9 @@ public class EventHonorsService {
     static final String AWARD_SILVER_SLUGGER = "SILVER_SLUGGER";
     private static final Set<String> AWARD_TYPES = Set.of(
             AWARD_MVP, AWARD_BEST_PITCHER, AWARD_GOLD_GLOVE, AWARD_SILVER_SLUGGER);
+    /** 个人荣誉条目类别：最佳阵容入选 / 个人奖项。 */
+    private static final String CATEGORY_BEST_LINEUP = "best_lineup";
+    private static final String CATEGORY_AWARD = "award";
     private static final List<String> BASEBALL_POSITIONS = List.of(
             "C", "P", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH");
     private static final List<String> SOFTBALL_POSITIONS = List.of(
@@ -114,6 +119,117 @@ public class EventHonorsService {
     /** 读取赛事荣誉：系统推荐的最佳阵容与个人奖项叠加人工调整。 */
     public EventHonorsDto get(Long eventId) {
         return this.render(this.buildContext(this.requireEndedEvent(eventId, false)));
+    }
+
+    /**
+     * 球员个人荣誉（个人驾驶舱「个人荣誉」模块）：汇总该球员在本租户已结束赛事中最终生效的
+     * 最佳阵容入选与个人奖项（系统推荐叠加人工调整），按赛事结束日期（回退开始日期）倒序返回。
+     *
+     * @param playerId 球员 ID
+     * @param tenantId 租户 ID（仅统计该租户赛事）
+     * @return 荣誉汇总；无荣誉时 items 为空
+     */
+    public PlayerHonorsDto playerHonors(Long playerId, Long tenantId) {
+        if (playerId == null || tenantId == null) {
+            return emptyHonors(playerId);
+        }
+        Set<Long> eventIds = this.playerHonorEventIds(playerId, tenantId);
+        if (eventIds.isEmpty()) {
+            return emptyHonors(playerId);
+        }
+        List<PlayerHonorItemDto> items = new ArrayList<>();
+        for (Event event : this.playerHonorEvents(eventIds, tenantId)) {
+            this.collectPlayerHonors(event, playerId, items);
+        }
+        int lineupCount = (int) items.stream()
+                .filter(item -> CATEGORY_BEST_LINEUP.equals(item.category())).count();
+        return new PlayerHonorsDto(playerId, items.size(), lineupCount, items.size() - lineupCount, items);
+    }
+
+    /** 无荣誉时的空汇总（items 为不可变空列表）。 */
+    private static PlayerHonorsDto emptyHonors(Long playerId) {
+        return new PlayerHonorsDto(playerId, 0, 0, 0, List.of());
+    }
+
+    /** 候选赛事：该球员有计入排行的已结束赛事 + 人工最佳阵容/奖项行涉及的同租户赛事。 */
+    private Set<Long> playerHonorEventIds(Long playerId, Long tenantId) {
+        Set<Long> eventIds = new LinkedHashSet<>();
+        List<Long> statEventIds = this.gamePlayerStatRepository
+                .selectEndedEventIdsByPlayerAndTenant(playerId, tenantId);
+        if (statEventIds != null) {
+            for (Long id : statEventIds) {
+                addIfNotNull(eventIds, id);
+            }
+        }
+        for (EventAward row : this.awardRepository.findByPlayerIdAndDeletedAtIsNull(playerId)) {
+            if (row != null && Objects.equals(row.getTenantId(), tenantId)) {
+                addIfNotNull(eventIds, row.getEventId());
+            }
+        }
+        for (EventBestLineupSlot row : this.slotRepository.findByPlayerIdAndDeletedAtIsNull(playerId)) {
+            if (row != null && Objects.equals(row.getTenantId(), tenantId)) {
+                addIfNotNull(eventIds, row.getEventId());
+            }
+        }
+        return eventIds;
+    }
+
+    /** 加载同租户、未删除且已结束的候选赛事，按结束日期（回退开始日期）倒序、再按 ID 倒序。 */
+    private List<Event> playerHonorEvents(Set<Long> eventIds, Long tenantId) {
+        List<Event> events = new ArrayList<>();
+        for (Event event : this.eventRepository.findAllById(eventIds)) {
+            if (isHonorEvent(event, tenantId)) {
+                events.add(event);
+            }
+        }
+        events.sort(Comparator.comparing(EventHonorsService::eventEndOrStartDate, Comparator.reverseOrder())
+                .thenComparing(Event::getId, Comparator.reverseOrder()));
+        return events;
+    }
+
+    /** 荣誉候选赛事校验：存在、未删除、同租户、已结束且非私人赛事（仅正式赛事参与公开荣誉）。 */
+    private static boolean isHonorEvent(Event event, Long tenantId) {
+        return event != null && event.getId() != null && event.getDeletedAt() == null
+                && Objects.equals(event.getTenantId(), tenantId) && STATUS_ENDED.equals(event.getStatus())
+                && !Event.SCOPE_TEAM_PRIVATE.equals(event.getEventScope());
+    }
+
+    /** 计算单个赛事的最终荣誉并收集该球员命中的最佳阵容/个人奖项条目。 */
+    private void collectPlayerHonors(Event event, Long playerId, List<PlayerHonorItemDto> items) {
+        EventHonorsDto dto = this.render(this.buildContext(event));
+        for (EventHonorsSlotDto slot : dto.slots()) {
+            EventHonorsPlayerDto selected = slot.selected();
+            if (selected != null && Objects.equals(selected.playerId(), playerId)) {
+                items.add(this.honorItem(event, selected, CATEGORY_BEST_LINEUP, null, slot.position()));
+            }
+        }
+        for (EventHonorsAwardDto award : dto.awards()) {
+            EventHonorsPlayerDto selected = award.selected();
+            if (selected != null && Objects.equals(selected.playerId(), playerId)) {
+                items.add(this.honorItem(event, selected, CATEGORY_AWARD, award.awardType(), award.position()));
+            }
+        }
+    }
+
+    /** 组装单条荣誉条目：无日期时 eventEndDate 为 null，无守位时 position 为空串。 */
+    private PlayerHonorItemDto honorItem(Event event, EventHonorsPlayerDto player, String category,
+            String awardType, String position) {
+        String date = eventEndOrStartDate(event);
+        return new PlayerHonorItemDto(event.getId(), event.getName(), date.isEmpty() ? null : date,
+                event.getLeagueId(), normalizeGameMode(event.getGameMode()), player.teamId(),
+                player.teamName(), category, awardType, position == null ? "" : position);
+    }
+
+    /** 荣誉展示与排序日期：赛事结束日期优先，缺省回退开始日期，均无则为空串。 */
+    private static String eventEndOrStartDate(Event event) {
+        if (event == null) {
+            return "";
+        }
+        String end = event.getEndDate() == null ? "" : event.getEndDate().trim();
+        if (!end.isEmpty()) {
+            return end;
+        }
+        return event.getStartDate() == null ? "" : event.getStartDate().trim();
     }
 
     /** 保存人工调整（按类别全量替换，null=恢复推荐），返回与 get 相同结构的视图。 */

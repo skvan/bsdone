@@ -137,6 +137,9 @@
             </div>
           </div>
         </section>
+        <section v-if="honorsItems.length || honorsLoading || honorsError" class="panel dashboard-module public-honors-panel" data-module-key="honors">
+          <ClubhouseHonors :payload="honorsPayload" :loading="honorsLoading" :error="honorsError" @reload="reloadHonors" />
+        </section>
         <section class="panel dashboard-module public-stats-panel" data-module-key="playerStats">
           <ClubhousePlayerStats
             :player-id="player.id"
@@ -316,6 +319,24 @@
             </div>
           </article>
         </div>
+      </section>
+
+      <section
+        v-if="isModuleVisible('honors')"
+        class="panel honors-panel dashboard-module"
+        data-module-key="honors"
+        :tabindex="layoutEditing ? 0 : undefined"
+        :style="moduleLayoutStyle('honors')"
+        @click="selectModule('honors')"
+        @pointerdown="startModulePointer('honors', $event)"
+        @keydown="onModuleKeydown('honors', $event)"
+      >
+        <ClubhouseHonors
+          :payload="honorsPayload"
+          :loading="honorsLoading"
+          :error="honorsError"
+          @reload="reloadHonors"
+        />
       </section>
 
       <section
@@ -965,6 +986,7 @@ import { accountApi } from '../../api/account';
 import { useAuthStore } from '../../stores/auth';
 import ClubhousePlayerCard from '../../components/portal/ClubhousePlayerCard.vue';
 import ClubhousePlayerStats from '../../components/portal/ClubhousePlayerStats.vue';
+import ClubhouseHonors from '../../components/portal/ClubhouseHonors.vue';
 import ClubhouseSharePanel from '../../components/portal/ClubhouseSharePanel.vue';
 import ClubhouseImagePreview from '../../components/portal/ClubhouseImagePreview.vue';
 import { captureClubhouseLongImage, downloadBlob } from '../../utils/clubhouseLongImage.js';
@@ -1015,7 +1037,7 @@ function statMatrixLabel(key) {
 
 const SCOPE_ALL = 0;
 const DEFAULT_RANK_KEYS = ['batting.avg', 'batting.h', 'batting.obp', 'batting.rbi'];
-const DEFAULT_MODULE_KEYS = ['ranks', 'evaluation', 'spray', 'milestones', 'performance', 'playerStats', 'teams', 'schedule', 'recentGames', 'quickLinks'];
+const DEFAULT_MODULE_KEYS = ['ranks', 'evaluation', 'honors', 'spray', 'milestones', 'performance', 'playerStats', 'teams', 'schedule', 'recentGames', 'quickLinks'];
 const CONFIG_VERSION = 4;
 const CONFIG_LAYOUT = 'v4-board';
 const MILESTONE_TRACK_INSET = 4;
@@ -1036,6 +1058,7 @@ function handleLabel(handle) {
 const MODULE_LABEL_KEYS = {
   ranks: 'clubhouse.modules.ranks.label',
   evaluation: 'clubhouse.modules.evaluation.label',
+  honors: 'clubhouse.modules.honors.label',
   spray: 'clubhouse.modules.spray.label',
   milestones: 'clubhouse.modules.milestones.label',
   performance: 'clubhouse.modules.performance.label',
@@ -1092,6 +1115,10 @@ const swapTargetRect = ref(null);
 const milestonePayload = ref(null);
 const milestonesLoading = ref(false);
 const milestonesError = ref('');
+const honorsPayload = ref(null);
+const honorsLoading = ref(false);
+const honorsError = ref('');
+const honorsItems = computed(() => (Array.isArray(honorsPayload.value?.items) ? honorsPayload.value.items : []));
 const sprayPayload = ref(null);
 const spraysLoading = ref(false);
 const spraysError = ref('');
@@ -1448,7 +1475,7 @@ async function generateLongImage() {
       wechat: isWechat.value,
       waitUntil: async () => {
         const deadline = Date.now() + 15000;
-        while ((milestonesLoading.value || spraysLoading.value || sprayAnim.running)
+        while ((milestonesLoading.value || honorsLoading.value || spraysLoading.value || sprayAnim.running)
           && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 80));
         }
@@ -3111,6 +3138,9 @@ async function load() {
   milestonePayload.value = null;
   milestonesError.value = '';
   milestonesLoading.value = false;
+  honorsPayload.value = null;
+  honorsError.value = '';
+  honorsLoading.value = false;
   sprayPayload.value = null;
   spraysError.value = '';
   spraysLoading.value = false;
@@ -3170,6 +3200,7 @@ async function load() {
         }
       }
     }
+    void loadHonors(seq);
     if (!readonly.value) {
       resetDraft();
       void loadMilestones(seq);
@@ -3197,6 +3228,37 @@ async function load() {
   } finally {
     if (seq === requestSeq) loading.value = false;
   }
+}
+
+async function loadHonors(seq) {
+  const need = readonly.value || renderableModules.value.some((module) => module.key === 'honors');
+  if (!need) {
+    honorsPayload.value = null;
+    honorsLoading.value = false;
+    return;
+  }
+  honorsLoading.value = true;
+  honorsError.value = '';
+  try {
+    const result = readonly.value
+      ? await publicClubhouseApi.honors(publicPlayerId.value)
+      : await clubhouseApi.honors();
+    if (seq !== requestSeq) return;
+    honorsPayload.value = result || {};
+  } catch (error) {
+    if (seq !== requestSeq) return;
+    if (!readonly.value && isAuthSessionError(error)) {
+      await redirectToLogin();
+      return;
+    }
+    honorsError.value = error?.message || translate('clubhouse.honors.loadFailed');
+  } finally {
+    if (seq === requestSeq) honorsLoading.value = false;
+  }
+}
+
+function reloadHonors() {
+  void loadHonors(requestSeq);
 }
 
 async function loadMilestones(seq) {
@@ -3483,7 +3545,7 @@ onBeforeUnmount(() => {
 
 .evaluation-panel { margin-top: 20px; padding: 19px 21px 16px; }
 .public-claim-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--bs-accent) 45%, var(--bs-hairline)); border-radius: 10px; background: var(--bs-accent-soft); font-size: 12px; color: var(--bs-ink); }
-.public-profile-panel, .public-stats-panel { margin-top: 20px; padding: 19px 21px 16px; }
+.public-profile-panel, .public-honors-panel, .public-stats-panel { margin-top: 20px; padding: 19px 21px 16px; }
 .public-profile-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: 13px; }
 .public-profile-list dt { color: var(--bs-text-muted); }
 .public-profile-list dd { margin: 0; color: var(--bs-ink); }
@@ -3586,6 +3648,7 @@ button.public-affil-link { cursor: pointer; text-decoration: underline; text-und
 .radar-empty span { margin-top: 6px; font-size: 11px; color: var(--bs-text-muted); }
 
 .milestone-panel { padding: 19px 21px 16px; }
+.honors-panel { padding: 19px 21px 16px; }
 .milestone-head { align-items: flex-end; }
 .milestone-summary { display: flex; align-items: center; gap: 16px; padding-bottom: 2px; font-size: 10px; color: var(--bs-text-muted); }
 .milestone-summary b { margin-left: 3px; font-family: var(--bs-font-num); font-size: 13px; color: var(--bs-ink); }
@@ -3869,6 +3932,7 @@ html[data-portal-theme="dark"] .sch-event.teal { color: #7fd1c8; background: rgb
   .eval-overall { align-self: stretch; justify-content: space-between; gap: 14px; padding: 14px 16px 13px 18px; }
   .eo-score b { font-size: 44px; }
   .milestone-panel { padding: 17px 16px 14px; }
+  .honors-panel { padding: 17px 16px 14px; }
   .milestone-head { align-items: flex-start; flex-direction: column; gap: 8px; }
   .milestone-summary { align-self: flex-end; flex-wrap: wrap; justify-content: flex-end; }
   .milestone-body { grid-template-columns: 1fr; gap: 18px; }
