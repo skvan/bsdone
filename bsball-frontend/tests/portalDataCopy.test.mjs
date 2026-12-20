@@ -14,6 +14,7 @@ const locales = Object.fromEntries(
 const starPlayers = read('../src/views/portal/StarPlayers.js');
 const clubhouse = read('../src/views/portal/PortalClubhouse.vue');
 const clubhousePlayerStats = read('../src/components/portal/ClubhousePlayerStats.vue');
+const clubhouseHonors = read('../src/components/portal/ClubhouseHonors.vue');
 const clubhouseSharePanel = read('../src/components/portal/ClubhouseSharePanel.vue');
 const clubhouseImagePreview = read('../src/components/portal/ClubhouseImagePreview.vue');
 const teamDetail = read('../src/views/portal/PortalTeamDetail.js');
@@ -115,7 +116,7 @@ test('门户路由标题键覆盖联盟/我的主场/介绍/欢迎页', () => {
 
 test('驾驶舱 clubhouse.* 三语齐全、源码引用与词条一一对应', () => {
   const referenced = new Set();
-  for (const source of [clubhouse, clubhousePlayerStats, clubhouseSharePanel, clubhouseImagePreview]) {
+  for (const source of [clubhouse, clubhousePlayerStats, clubhouseHonors, clubhouseSharePanel, clubhouseImagePreview]) {
     for (const match of source.matchAll(/['"](clubhouse\.[^'"]+)['"]/g)) referenced.add(match[1]);
   }
 
@@ -130,7 +131,7 @@ test('驾驶舱 clubhouse.* 三语齐全、源码引用与词条一一对应', (
   const zhFlat = flat(locales['zh-CN']);
   const zhKeys = Object.keys(zhFlat).filter((key) => key.startsWith('clubhouse.'));
   const zhKeySet = new Set(zhKeys);
-  assert.equal(zhKeys.length, 244, '驾驶舱词条数量应为 244');
+  assert.equal(zhKeys.length, 271, '驾驶舱词条数量应为 271');
   assert.deepEqual(referenced, zhKeySet, '驾驶舱词条应与源码引用一一对应');
   for (const locale of ['zh-CN', 'zh-TW', 'en']) {
     const localeFlat = flat(locales[locale]);

@@ -17,4 +17,7 @@ public interface EventBestLineupSlotRepository extends JpaRepository<EventBestLi
 
     /** 清除某位置的人工调整（恢复系统推荐）；由服务层事务包裹。 */
     void deleteByEventIdAndPosition(Long eventId, String position);
+
+    /** 某球员最佳阵容人工选择行（个人荣誉模块反查候选赛事用）。 */
+    List<EventBestLineupSlot> findByPlayerIdAndDeletedAtIsNull(Long playerId);
 }

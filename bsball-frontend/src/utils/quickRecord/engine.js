@@ -62,6 +62,11 @@ import * as T from './texts.js';
 
 export const PITCH_KINDS = ['ball', 'strike', 'swing', 'foul', 'hbp', 'ibb'];
 
+// #803 跑者移动原因（runCause 映射；UI 原因按钮与引擎校验共用）。
+// #804 修复（评审 Minor 4）：不含 STOLEN_BASE——盗垒一律走盗垒 sheet（含 CS 语义与
+// sb/catcherSb 记功），移动选单若出现同名按钮会与盗垒统计口径冲突。
+export const MOVE_RUN_CAUSES = ['WILD_PITCH', 'PASSED_BALL', 'ERROR', 'OTHER'];
+
 const MAX_UNDO = 20;
 
 function blankBatterRow() {
@@ -69,7 +74,9 @@ function blankBatterRow() {
     pa: 0, ab: 0, r: 0, h: 0, rbi: 0, bb: 0, ibb: 0, hbp: 0, so: 0, so_swing: 0, so_looking: 0,
     sf: 0, sh: 0, doubles: 0, triples: 0, hr: 0, gdp: 0, io: 0,
     // T2：盗垒统计（sb/cs 记跑者本人；catcherSb/catcherCs 记守方捕手行，预置 0 防 NaN）
-    sb: 0, cs: 0, catcherSb: 0, catcherCs: 0
+    sb: 0, cs: 0, catcherSb: 0, catcherCs: 0,
+    // T4：守备失误（E 归责记守方失误球员行，预置 0 防 NaN）
+    e: 0
   };
 }
 
@@ -92,10 +99,21 @@ function statsFromPlayerStatsById(byId, teamIds) {
     if (!Number.isFinite(playerId) || playerId <= 0) continue;
     const batting = row?.stats?.batting ?? {};
     const pitching = row?.stats?.pitching ?? {};
+    // T4：LiveGame kf() 守备形状 fielding:{po,a,e,...}；e>0 也建行（防守备失误丢行）
+    const fielding = row?.stats?.fielding ?? {};
+    // m1（#78 評審）：自家快照的 e 落 batting.e（引擎出口形状）而此处换算只认 fielding.e——
+    // 当前不可达（buildPlayerStatsById 已在 e>0 时补 fielding 段）但快照被完整版裁剪掉
+    // fielding 段后会静默归零，batting.e/fielding.e 取大兜底
+    const eValue = Math.max(Number(batting.e) || 0, Number(fielding.e) || 0);
     const teamId = Number(row?.teamId) || teamIds?.away || teamIds?.home || null;
-    const hasBatting = ['ab', 'r', 'h', 'rbi', 'bb', 'hbp', 'so', 'sf', 'sh', 'sb', 'cs', 'catcherSb', 'catcherCs']
-      .some((k) => Number(batting[k]) > 0);
+    // M3（#814 评审）：e 承载行唯一化——有投球数据落投手行 _1（完整版把投手守备 e 记在投手行，
+    // save-live pitcherRow.e 从 _1 行读回，不再被硬编码 e:0 覆盖完整版行）；无投球数据落打击行
+    // _0（引擎自身 E 归责同此承载）。e 只落一处，teamErrorsOfState 聚合不双计。
     const hasPitching = ['ip', 'np', 'pitchH', 'pitchSo', 'pitchBf', 'pitchBb', 'er'].some((k) => Number(pitching[k]) > 0);
+    const eOnPitcherRow = hasPitching && eValue > 0;
+    const hasBatting = ['ab', 'r', 'h', 'rbi', 'bb', 'hbp', 'so', 'sf', 'sh', 'sb', 'cs', 'catcherSb', 'catcherCs']
+      .some((k) => Number(batting[k]) > 0)
+      || (eValue > 0 && !eOnPitcherRow);
     if (hasBatting) {
       stats[`${teamId}_${playerId}_0`] = {
         pa: Number(batting.pa) || 0, ab: Number(batting.ab) || 0, r: Number(batting.r) || 0,
@@ -105,7 +123,8 @@ function statsFromPlayerStatsById(byId, teamIds) {
         sf: Number(batting.sf) || 0, sh: Number(batting.sh) || 0, doubles: Number(batting.doubles) || 0,
         triples: Number(batting.triples) || 0, hr: Number(batting.hr) || 0, gdp: Number(batting.gdp) || 0,
         io: Number(batting.io) || 0, sb: Number(batting.sb) || 0, cs: Number(batting.cs) || 0,
-        catcherSb: Number(batting.catcherSb) || 0, catcherCs: Number(batting.catcherCs) || 0
+        catcherSb: Number(batting.catcherSb) || 0, catcherCs: Number(batting.catcherCs) || 0,
+        e: eOnPitcherRow ? 0 : eValue
       };
     }
     if (hasPitching) {
@@ -127,7 +146,9 @@ function statsFromPlayerStatsById(byId, teamIds) {
         pitchTriples: Number(pitching.pitchTriples) || 0, pitchSh: Number(pitching.pitchSh) || 0,
         pitchSf: Number(pitching.pitchSf) || 0, pitchIo: Number(pitching.pitchIo) || 0,
         go: Number(pitching.go) || 0, fo: Number(pitching.fo) || 0,
-        outsRecorded
+        outsRecorded,
+        // M3：完整版投手守备 e 的承载行（无投球数据时落打击行 _0，此处恒 0）
+        e: eOnPitcherRow ? eValue : 0
       };
     }
   }
@@ -195,6 +216,9 @@ export function createQuickRecordState(config = {}) {
     pendingStealRuns: [],
     activeAbContext: null,
     pending: null,
+    // T4：球队级失误兜底计数（E 落定 direction 找不到对应守位行时，当前防守侧 +1；
+    // 与球员行 e 球员级归责两路不重叠，聚合时可安全相加）
+    errorsBySide: { away: 0, home: 0 },
     stats: {},
     undoHistory: [],
     redoHistory: [],
@@ -302,6 +326,7 @@ export function createQuickRecordEngine(config = {}) {
   // 打席上下文：首个动作时快照（ ballsBefore/strikesBefore 即打席起算球数）
   function openAbContext() {
     if (state.activeAbContext) return;
+    // 打席投手归属由 fieldingPitcherIds 于落定时读取（defensePitcher()），换投只需更新 fieldingPitcherIds
     state.activeAbContext = {
       batterId: Number(currentBatter()?.playerId) || null,
       ballsBefore: state.balls,
@@ -398,6 +423,27 @@ export function createQuickRecordEngine(config = {}) {
       // Math.floor(o/3)+(o%3)*0.1 派生 —— 引擎内产出真小数会被 LiveGame/服务器按三分制误读
       // （1 出局→0.333→被解读成 2 出局）。
       pRow.outsRecorded += outsAdded;
+    }
+
+    // ── 守备失误归责（T4）──
+    // 比照 catcherSb/catcherCs 记功先例：守方 lineup 行由引擎记帐。九方位 direction 与
+    // 守位代码（DIRECTIONS）一一对应，归责以落定当下 lineup 为准（换人后守位变动按当前行取人）；
+    // direction 缺失或找不到对应守位行（E 流程理论上有方向，防御性兜底）退守球队级计数 errorsBySide。
+    if (code === 'E') {
+      const fielder = direction
+        ? state.lineup[defenseSide()].find((r) => r.position === direction) ?? null
+        : null;
+      const fielderId = Number(fielder?.playerId);
+      const errRow = Number.isFinite(fielderId) && fielderId > 0 ? batterRowFor(fielderId) : null;
+      if (errRow) {
+        // 兼容旧版快照行无 e 键（restore 后续录时 batterRowFor 不重建已有行）
+        errRow.e = (Number(errRow.e) || 0) + 1;
+      } else {
+        // 兼容旧版快照 state 无 errorsBySide（restore 后 undo 回滚旧结构）
+        const ds = defenseSide();
+        if (!state.errorsBySide || typeof state.errorsBySide !== 'object') state.errorsBySide = { away: 0, home: 0 };
+        state.errorsBySide[ds] = (Number(state.errorsBySide[ds]) || 0) + 1;
+      }
     }
 
     // ── 局面 ──
@@ -690,7 +736,8 @@ export function createQuickRecordEngine(config = {}) {
       bases: state.bases,
       batter: batterRunner(),
       code,
-      direction: state.pending.direction
+      direction: state.pending.direction,
+      outs: state.outs
     });
     return ok({ phase: 'confirm' });
   }
@@ -754,6 +801,7 @@ export function createQuickRecordEngine(config = {}) {
   // 垒包变化由下一打席 basesBefore/basesAfter 承载；第三出局走既有半局结束流程。
   // 仅限无进行中打席（activeAbContext 为空）时可用：保证盗本垒得分不会混入下一打席
   // playEvent 的 scoreDelta（ctx.scoreBefore 快照口径），与 UI 入口条件一致。
+  // #804 修复（评审 Minor 5）：盗本垒得分需现任投手（无则 fail），同 moveRunner 门禁。
   function stealAttempt({ fromBase, success } = {}) {
     const guard = guardActionable();
     if (guard) return fail(guard);
@@ -764,6 +812,10 @@ export function createQuickRecordEngine(config = {}) {
     const runner = state.bases[base];
     if (!runner) return fail(`${base} 垒没有跑者`);
     if (base < 3 && state.bases[base + 1]) return fail('目标垒有人，无法盗垒');
+    // #804 修复（评审 Minor 5）：盗本垒得分与跑者移动得分同孔——无现任投手时台账
+    // responsiblePitcherId 为 null，ER 通道 normalizeScoringRunners 会丢掉该跑者
+    // 导致漏分（半局重建 409），先挡下；CS 不写台账不受此限。
+    if (base === 3 && success && !defensePitcher()) return fail('请先设置防守投手');
     snapshot();
     const runnerRow = batterRowFor(Number(runner.playerId));
     const catcher = defenseCatcher();
@@ -827,6 +879,74 @@ export function createQuickRecordEngine(config = {}) {
     return ok({ caughtStealing: true, fromBase: base, outs: state.outs });
   }
 
+  // ── 跑者移动（#803）：与盗垒同窗口（无进行中打席）的跑者调度 ─────
+  // to=空垒：跑者移位（前进或回退，目标占用即拒绝）；to='home'：得分——写 pendingStealRuns
+  // 台账（同款欄位：origin 按原因映射——PB/ERROR/WP→cause、其余 NORMAL，评审 Major 1：
+  // ER 通道只消费 origin 不读 runCause；responsiblePitcherId＝当前防御投手，无现任投手
+  // 先挡下（评审 Minor 5）；保存前 flushPendingStealRuns 落独立 MANUAL_RUN playEvent）。
+  // 不产生 playEvent、不动球数；走快照式 undo（与 stealAttempt 同级一致性）。
+  // 移动不记 sb/cs（盗垒统计专属）；回本垒得分照记 r。
+  function moveRunner({ from, to, cause } = {}) {
+    const guard = guardActionable();
+    if (guard) return fail(guard);
+    if (state.activeAbContext) return fail('请先完成当前打席');
+    const fromBase = Number(from);
+    if (fromBase !== 1 && fromBase !== 2 && fromBase !== 3) return fail('移动起点必须是 1/2/3 垒');
+    const runner = state.bases[fromBase];
+    if (!runner) return fail(`${fromBase} 垒没有跑者`);
+    if (!MOVE_RUN_CAUSES.includes(cause)) return fail(`未知的移动原因 ${cause}`);
+    if (to === 'home' || Number(to) === 4) {
+      // #804 修复（评审 Minor 5）：无现任投手时台账 responsiblePitcherId 为 null，
+      // ER 通道 normalizeScoringRunners 会丢掉该跑者导致漏分（半局重建 409），先挡下
+      const pitcher = defensePitcher();
+      if (!pitcher) return fail('请先设置防守投手');
+      snapshot();
+      const runnerRow = batterRowFor(Number(runner.playerId));
+      state.bases[fromBase] = null;
+      addRuns(1);
+      runnerRow.r += 1;
+      const batter = currentBatter();
+      state.pendingStealRuns.push({
+        runs: 1,
+        runnerId: Number(runner.playerId),
+        runnerName: runner.name,
+        runnerNumber: runner.number ?? null,
+        fromBase,
+        responsiblePitcherId: pitcher ? Number(pitcher.playerId) : null,
+        // #804 修复（评审 Major 1）：origin 按原因映射——ER 通道消费 origin：PB 进 PENDING 人审、
+        // ERROR 判非自责；WP 落 EARNED（与完整版 EarnedRunReconstructionEngine 口径一致，
+        // 仅 ERROR/TIE_BREAK/INTERFERENCE/PASSED_BALL 非自责或挂起）；其余保持 NORMAL
+        origin: (cause === 'PASSED_BALL' || cause === 'ERROR' || cause === 'WILD_PITCH') ? cause : 'NORMAL',
+        runCause: cause,
+        // 归属上下文在移动时点捕获：半局翻转后 flush 也不会把上半局的分挂到下半局
+        inning: state.inning,
+        half: state.isTop ? 'top' : 'bottom',
+        outs: state.outs,
+        basesAfter: {
+          1: state.bases[1]?.playerId ?? null,
+          2: state.bases[2]?.playerId ?? null,
+          3: state.bases[3]?.playerId ?? null
+        },
+        batterPlayerId: batter ? Number(batter.playerId) : null,
+        batterName: batter?.name ?? null,
+        pitcherPlayerId: pitcher ? Number(pitcher.playerId) : null,
+        pitcherName: pitcher?.name ?? null,
+        recordedAt: Date.now()
+      });
+      pushLog(T.runnerMoveLine({ name: runner.name, from: fromBase, to: 4, cause }));
+      return ok({ moved: true, fromBase, to: 'home' });
+    }
+    const toBase = Number(to);
+    if (toBase !== 1 && toBase !== 2 && toBase !== 3) return fail('目标必须是 1/2/3 垒或本垒');
+    if (toBase === fromBase) return fail('目标垒与起点相同');
+    if (state.bases[toBase]) return fail('目标垒位已有跑者');
+    snapshot();
+    state.bases[fromBase] = null;
+    state.bases[toBase] = { ...runner };
+    pushLog(T.runnerMoveLine({ name: runner.name, from: fromBase, to: toBase, cause }));
+    return ok({ moved: true, fromBase, to: toBase });
+  }
+
   // ── 换人（T3）：棒次口径对齐完整版 #444 定案（PR #469）─────────────
   // 棒次属于「该槽原来的先发」：被换下者保留棒次（battingOrder 不变、排上方），
   // 替补 battingOrder=null（BOX SCORE 首格「-」）靠 listOrder 紧排其下；判据
@@ -837,8 +957,11 @@ export function createQuickRecordEngine(config = {}) {
   // 追加登板序、新投手统计行另起（outsRecorded 从 0）、原投手行保留；
   // 进攻方被换下者若在垒上由替补继承跑者（对齐完整版 substitutionModeRebindRunner）；
   // 台账十栏（buildSubstitutionEvents 形状，topBottom 为 'top'/'bottom'，
-  // transactionId 每笔 uuid 唯一）；被换下者回板凳标 unavailable（垒球再进场规则暂不处理）。
-  // 门禁：比赛未结束/无待确认局面/无进行中打席（activeAbContext===null，与 T2 盗垒同口径）。
+  // transactionId 每笔 uuid 唯一）；被换下者回板凳标 unavailable——#804 再上场放开后
+  // 该标记仅保留记录语义（快照通道向下兼容，与 LiveGame 垒球再上场规则
+  // liveSubstitutionMode 的差异点：快速页按 issue 诉求不校验再上场限制）。
+  // 门禁（#804 拆分）：比赛未结束/无待确认局面；防守队打席中也可换（含换投），
+  // 进攻队维持打席间（activeAbContext 非空时仅防守队放行）。
   // 走快照式 undo：lineup/bench/lineupStarters/slotSubHistory/substitutions/pitchersUsed
   // 全部随快照回滚。
   function subTransactionId() {
@@ -849,8 +972,11 @@ export function createQuickRecordEngine(config = {}) {
   function substitute({ team, slot, outPlayerId, inPlayerId } = {}) {
     const guard = guardActionable();
     if (guard) return fail(guard);
-    if (state.activeAbContext) return fail('请先完成当前打席');
     if (team !== 'away' && team !== 'home') return fail('球队必须是 away 或 home');
+    // #804 门禁拆分：防守队（与当前半局进攻方相反）打席中也可换（含换投）；进攻队维持打席间
+    if (state.activeAbContext && team !== defenseSide()) {
+      return fail('打席进行中，进攻方需等打席结束');
+    }
     const rows = state.lineup[team];
     const slotIdx = Number(slot) - 1;
     if (!Number.isInteger(slotIdx) || slotIdx < 0 || slotIdx >= rows.length) {
@@ -867,7 +993,7 @@ export function createQuickRecordEngine(config = {}) {
     if (findPlayer(inId)) return fail('换上球员已在场上阵容中');
     const benchRow = state.bench[team].find((r) => Number(r.playerId) === inId);
     if (!benchRow) return fail('换上球员不在板凳池中');
-    if (benchRow.unavailable) return fail('该球员已被换下，不可再次上场');
+    // #804：再上场放开（按 issue 诉求不设限制）；unavailable 仅保留记录语义
     snapshot();
     // 冻结先发（_r() 口径：仅首次；调用时点在 lineup 数组被覆写之前）。
     // 快照还原可能带回「先发已冻结但历史缺失/不齐」（LiveGame yr 矩阵短于阵容）——
@@ -971,36 +1097,41 @@ export function createQuickRecordEngine(config = {}) {
     return ok({ added, poolSize: pool.length });
   }
 
-  /** T3：换人视图（QrSubSheet 数据源；available 为入口门禁，口径与 substitute 守卫一致） */
+  /** T3：换人视图（QrSubSheet 数据源；available=全局门禁，teams[].canSub=#804 按队门禁） */
   function getSubstitutionView() {
-    const available = !guardActionable() && !state.activeAbContext;
-    const teamView = (side) => ({
-      side,
-      teamId: state.teamIds[side],
-      teamName: state.teamNames[side],
-      fieldingPitcherId: state.fieldingPitcherIds[side],
-      slots: state.lineup[side].map((row, i) => ({
-        slot: i + 1,
-        playerId: Number(row.playerId),
-        name: row.name,
-        number: row.number ?? null,
-        position: row.position || '',
-        battingOrder: row.battingOrder ?? null,
-        // 现任防御投手（换投提示用）
-        isCurrentPitcher: state.fieldingPitcherIds[side] != null
-          && Number(row.playerId) === Number(state.fieldingPitcherIds[side])
-      })),
-      pool: state.bench[side]
-        .filter((r) => !r.unavailable && !state.lineup[side].some((x) => Number(x.playerId) === Number(r.playerId)))
-        .map((r) => ({
-          playerId: Number(r.playerId),
-          name: r.name,
-          number: r.number ?? null,
-          position: r.position || ''
-        }))
-    });
+    const gameOk = !guardActionable();
+    const teamView = (side) => {
+      // #804 门禁拆分：防守队打席中可换；进攻队须等打席结束
+      const canSub = gameOk && (side === defenseSide() || !state.activeAbContext);
+      return {
+        side,
+        canSub,
+        teamId: state.teamIds[side],
+        teamName: state.teamNames[side],
+        fieldingPitcherId: state.fieldingPitcherIds[side],
+        slots: state.lineup[side].map((row, i) => ({
+          slot: i + 1,
+          playerId: Number(row.playerId),
+          name: row.name,
+          number: row.number ?? null,
+          position: row.position || '',
+          battingOrder: row.battingOrder ?? null,
+          // 现任防御投手（换投提示用）
+          isCurrentPitcher: state.fieldingPitcherIds[side] != null
+            && Number(row.playerId) === Number(state.fieldingPitcherIds[side])
+        })),
+        pool: state.bench[side]
+          .filter((r) => !state.lineup[side].some((x) => Number(x.playerId) === Number(r.playerId)))
+          .map((r) => ({
+            playerId: Number(r.playerId),
+            name: r.name,
+            number: r.number ?? null,
+            position: r.position || ''
+          }))
+      };
+    };
     return {
-      available,
+      available: gameOk,
       gameEnd: state.gameEnd,
       activeAb: !!state.activeAbContext,
       pending: !!state.pending,
@@ -1029,7 +1160,7 @@ export function createQuickRecordEngine(config = {}) {
         pitcherPlayerId: entry.pitcherPlayerId ?? null,
         pitcherName: entry.pitcherName ?? null,
         resultCode: 'MANUAL_RUN',
-        resultText: T.pendingStealRunText({ name: entry.runnerName }),
+        resultText: T.pendingStealRunText({ name: entry.runnerName, cause: entry.runCause }),
         rbi: 0,
         actualOutsAdded: 0,
         reconstructedOutsAdded: 0,
@@ -1342,6 +1473,11 @@ export function createQuickRecordEngine(config = {}) {
       scores,
       halfRunCount,
       innings,
+      // T4：球队级失误兜底计数还原（快照私有键 quickRecordErrorsBySide；球员行 e 走 quickRecordStats 无损通道）
+      errorsBySide: {
+        away: Math.max(0, Number(snapshot.quickRecordErrorsBySide?.away) || 0),
+        home: Math.max(0, Number(snapshot.quickRecordErrorsBySide?.home) || 0)
+      },
       outs: Math.min(3, Math.max(0, Number(gameState.outs) || 0)),
       balls: Math.max(0, Number(gameState.balls) || 0),
       strikes: Math.max(0, Number(gameState.strikes) || 0),
@@ -1391,6 +1527,11 @@ export function createQuickRecordEngine(config = {}) {
     return ok();
   }
 
+  // T4/M3：球队 E 聚合唯一真值（见下方 teamErrorsOfState）
+  function teamErrorsOf(side) {
+    return teamErrorsOfState(state, side);
+  }
+
   // ── 视图快照（UI 消费；全部为可序列化普通对象）──
   function getView() {
     const offense = offenseSide();
@@ -1429,6 +1570,8 @@ export function createQuickRecordEngine(config = {}) {
       activeAb: !!state.activeAbContext,
       scores: { ...state.scores },
       teamNames: { ...state.teamNames },
+      // T4：各队失误总数（记分卡显示「当前防守侧本场累计 E」用）
+      teamErrors: { away: teamErrorsOf('away'), home: teamErrorsOf('home') },
       halfRunCount: state.halfRunCount,
       batter: batterRow
         ? {
@@ -1457,6 +1600,7 @@ export function createQuickRecordEngine(config = {}) {
     confirmPlay,
     nextBatter,
     stealAttempt,
+    moveRunner,
     flushPendingStealRuns,
     substitute,
     syncBenchPool,
@@ -1469,4 +1613,21 @@ export function createQuickRecordEngine(config = {}) {
     getView,
     getState: () => state
   };
+}
+
+// T4/M3（#814 评审）：球队 E 聚合唯一真值——engine.getView().teamErrors 与
+// persistence.buildSaveLiveDto().game.homeE/awayE 共用本函数，两路口径恒一致。
+// 此前 engine 遍历 state.stats 全部行、persistence 只遍历 buildStatRows 产出的 rows
+// （投手行 e 被出口口径排除），完整版快照换算的投手守备 e 场景出现
+// 「记分卡 teamErrors 显示 2 而 saveLive DTO homeE=0」的分裂。
+// Σ 该队 stats 全部行 e（引擎自身 E 归责落打击行 _0；完整版快照换算的投手守备 e
+// 落投手行 _1，见 statsFromPlayerStatsById 的 eOnPitcherRow 规则，两处同样计入）
+// ＋ errorsBySide 兜底（direction 缺失的球队级计数，与球员级两路互斥不双计）。
+export function teamErrorsOfState(state, side) {
+  const teamId = Number(state?.teamIds?.[side]);
+  let total = Math.max(0, Number(state?.errorsBySide?.[side]) || 0);
+  for (const [key, row] of Object.entries(state?.stats ?? {})) {
+    if (Number(key.split('_')[0]) === teamId) total += Math.max(0, Number(row?.e) || 0);
+  }
+  return total;
 }

@@ -44,11 +44,15 @@ import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.TenantBrief;
 import com.bsball.model.entity.BaseEntity;
+import com.bsball.model.entity.Player;
+import com.bsball.model.entity.PlayerClaim;
 import com.bsball.model.entity.SysRole;
 import com.bsball.model.entity.SysTenant;
 import com.bsball.model.entity.SysUser;
 import com.bsball.model.entity.SysUserRole;
 import com.bsball.model.entity.SysUserTenant;
+import com.bsball.repository.PlayerClaimRepository;
+import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.SysRoleRepository;
 import com.bsball.repository.SysTenantRepository;
 import com.bsball.repository.SysUserRepository;
@@ -95,6 +99,8 @@ public class SysUserService {
     private final ApiPermissionService apiPermissionService;
     private final SysRoleRepository sysRoleRepository;
     private final AccountScopeService accountScopeService;
+    private final PlayerRepository playerRepository;
+    private final PlayerClaimRepository playerClaimRepository;
 
     private static void validateUsername(String username) {
         if (username == null || username.isBlank()) {
@@ -337,6 +343,7 @@ public class SysUserService {
         this.sysUserRoleRepository.saveAll(list);
     }
 
+    @Transactional
     public void delete(Long id) {
         this.delete(id, null);
     }
@@ -359,6 +366,32 @@ public class SysUserService {
             u.setDeletedBy(deletedBy);
             this.sysUserRepository.save(u);
             this.sysUserTenantRepository.deleteByUserIdHard(id);
+            this.releasePlayerLinks(id, deletedBy);
+            this.accountScopeService.evictUserScopeCacheAfterCommit(id);
+        }
+    }
+
+    private void releasePlayerLinks(Long userId, Long deletedBy) {
+        LocalDateTime now = LocalDateTime.now();
+        for (Player player : this.playerRepository.findByUserIdAndDeletedAtIsNull(userId)) {
+            player.setUserId(null);
+            player.setUpdatedAt(now);
+            this.playerRepository.save(player);
+        }
+        for (PlayerClaim claim : this.playerClaimRepository
+                .findByUserIdAndStatusAndDeletedAtIsNull(userId, PlayerClaim.STATUS_APPROVED)) {
+            claim.setStatus(PlayerClaim.STATUS_REVOKED);
+            claim.setReviewerId(deletedBy);
+            claim.setReviewedAt(now);
+            claim.setUpdatedAt(now);
+            claim.setReviewerType(PlayerClaim.REVIEWER_PLATFORM_ADMIN);
+            this.playerClaimRepository.save(claim);
+        }
+        for (PlayerClaim claim : this.playerClaimRepository
+                .findByUserIdAndStatusAndDeletedAtIsNull(userId, PlayerClaim.STATUS_PENDING)) {
+            claim.setStatus(PlayerClaim.STATUS_CANCELLED);
+            claim.setUpdatedAt(now);
+            this.playerClaimRepository.save(claim);
         }
     }
 
@@ -445,7 +478,7 @@ public class SysUserService {
     }
 
     @Generated
-    public SysUserService(SysUserRepository sysUserRepository, SysUserRoleRepository sysUserRoleRepository, SysUserTenantRepository sysUserTenantRepository, SysTenantRepository sysTenantRepository, SysUserTenantManageService sysUserTenantManageService, ApiPermissionService apiPermissionService, SysRoleRepository sysRoleRepository, AccountScopeService accountScopeService) {
+    public SysUserService(SysUserRepository sysUserRepository, SysUserRoleRepository sysUserRoleRepository, SysUserTenantRepository sysUserTenantRepository, SysTenantRepository sysTenantRepository, SysUserTenantManageService sysUserTenantManageService, ApiPermissionService apiPermissionService, SysRoleRepository sysRoleRepository, AccountScopeService accountScopeService, PlayerRepository playerRepository, PlayerClaimRepository playerClaimRepository) {
         this.sysUserRepository = sysUserRepository;
         this.sysUserRoleRepository = sysUserRoleRepository;
         this.sysUserTenantRepository = sysUserTenantRepository;
@@ -454,6 +487,8 @@ public class SysUserService {
         this.apiPermissionService = apiPermissionService;
         this.sysRoleRepository = sysRoleRepository;
         this.accountScopeService = accountScopeService;
+        this.playerRepository = playerRepository;
+        this.playerClaimRepository = playerClaimRepository;
     }
 }
 

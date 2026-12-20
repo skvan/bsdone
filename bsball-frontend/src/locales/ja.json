@@ -592,7 +592,9 @@
       "emptyTeams": "管理できるチームがありません",
       "emptyTeamsDesc": "まだどのチームの責任者にも任命されていません。ご不明な点はリーグ管理者にお問い合わせください。マイホームで個人データを見ることもできます。",
       "actions": {
-        "quickRecord": "クイック記録"
+        "quickRecord": "クイック記録",
+        "leagueData": "リーグデータ",
+        "privateData": "プライベートデータ"
       },
       "tabs": {
         "roster": "チーム名簿",
@@ -651,7 +653,52 @@
         "hint": "全 {n} 名の選手（出場記録がない選手を含む）。行をクリックで詳細表示。",
         "noRecordNote": "カウント 0 は出場記録なしを意味します。",
         "empty": "選手データがありません",
-        "settingsSaved": "データ項目設定を保存しました"
+        "settingsSaved": "データ項目設定を保存しました",
+        "scopeNoteAll": "集計にはランキング対象外の試合とプライベート大会を含みます",
+        "scopeNoteOfficial": "集計には公式大会のみを含みます",
+        "scopeNotePrivate": "集計にはプライベート試合（クイック記録）のみを含みます",
+        "officialSection": "公式データ",
+        "privateSection": "プライベート試合データ"
+      },
+      "standing": {
+        "title": "チーム戦績",
+        "empty": "戦績データがありません"
+      },
+      "officialGames": {
+        "title": "試合一覧",
+        "empty": "公式試合がありません",
+        "isHome": "ホーム",
+        "isAway": "ビジター"
+      },
+      "privateGames": {
+        "title": "プライベート記録",
+        "desc": "本チーム専用のプライベート試合。ホーム／アウェイ両チームの関連アカウントのみ閲覧でき、ランキングと公式統計には含まれません。",
+        "create": "プライベート試合を作成",
+        "empty": "プライベート試合はありません",
+        "loadFailed": "プライベート記録の読み込みに失敗しました",
+        "loadDenied": "プライベート記録を閲覧する権限がありません",
+        "vs": "vs",
+        "statusScheduled": "未開始",
+        "statusLive": "試合中",
+        "statusFinal": "終了",
+        "statusCancelled": "中止",
+        "statusPostponed": "延期",
+        "continueRecord": "記録を続ける",
+        "viewRecordSheet": "記録表を見る",
+        "dialogTitle": "プライベート試合を作成",
+        "opponentLabel": "対戦相手",
+        "opponentPlaceholder": "対戦相手のチームを選択",
+        "timeLabel": "試合時間",
+        "timePlaceholder": "任意（既定は現在時刻）",
+        "venueLabel": "球場",
+        "venuePlaceholder": "任意",
+        "submit": "作成して記録",
+        "cancel": "キャンセル",
+        "chooseOpponent": "対戦相手のチームを先に選択してください",
+        "created": "プライベート試合を作成しました。クイック記録へ移動します",
+        "createFailed": "作成に失敗しました",
+        "noQuickAccess": "このアカウントにはクイック記録の権限がありません",
+        "noMenuAccess": "このアカウントには大会メニューの権限がなく、記録表を表示できません"
       },
       "import": {
         "title": "選手を一括インポート",
@@ -1489,7 +1536,12 @@
       "pitchSh": "SH",
       "pitchSf": "SF",
       "pitchIo": "IO"
-    }
+    },
+    "qualificationToggleLabel": "ランキング条件を満たす選手のみ表示",
+    "qualificationDisabled": "条件未達の選手も表示しています（出場記録のある選手のみ）。順位は比較用です",
+    "qualificationNotMet": "条件未達",
+    "qualificationDisabledByPosition": "守備位置で絞り込み中はランキング条件を適用しません",
+    "fieldingPositionsHintOff": "ランキング条件フィルタをオフにしました（出場記録のある選手のみ）。順位は比較用です"
   },
   "player": {
     "profile": "プロフィール",
@@ -2126,6 +2178,7 @@
       "statusStrikesN": "ストライク {n}",
       "statusOutsN": "アウト {n}",
       "statusOnBase": "走者 {n} 人",
+      "statusErrorsN": "エラー {n} 件",
       "atBat": "{order}番 {name}",
       "vsPitcher": "投手：{name}",
       "padGridAria": "投球記録ボタン",
@@ -2210,9 +2263,22 @@
       "stealSuccess": "盗塁成功",
       "stealFail": "盗塁死（アウト）",
       "stealEmpty": "盗塁できる走者がいません",
+      "padMove": "走者移動",
+      "moveTitle": "走者移動",
+      "movePickHint": "移動する走者を選択",
+      "moveTargetHint": "移動先を選択",
+      "moveCauseHint": "移動理由を選択",
+      "moveCauseWildPitch": "暴投",
+      "moveCausePassedBall": "捕逸",
+      "moveCauseError": "失策",
+      "moveCauseOther": "その他の進塁",
+      "moveTargetBlocked": "移動先に走者がいます",
+      "moveHomeConfirm": "走者は三壘にいません。本壘生還を確定しますか？",
+      "moveHomeConfirmOk": "得点を確定",
       "padSub": "選手交代",
       "subTitle": "選手交代",
       "subPickTeamHint": "チームを選択",
+      "subAbBlocked": "打席中のため、攻撃側は打席終了までお待ちください",
       "subPickSlotHint": "交代する打順を選択",
       "subPickInHint": "交代で入る選手を選択",
       "subPoolEmpty": "ベンチに交代できる選手がいません",
@@ -2293,6 +2359,8 @@
         "pitcherOther": "守備のみ",
         "pitcherOutside": "守備のみ",
         "pitcherHint": "打順から指定するか、打順外の名簿選手を守備のみで指定できます。",
+        "positionAria": "守備位置",
+        "positionNone": "未指定",
         "next": "次へ",
         "prev": "戻る",
         "fullBoardLink": "完全なラインアップ画面を使う",
@@ -2619,8 +2687,8 @@
     "ruleBatting": "打者基準：PA ≥ {minPa}",
     "rulePitching": "投手基準：IP ≥ {minIp}",
     "ruleLineupScope": "大会全体の成績。各選手は 1 ポジションのみ。出場資格を満たす選手のみ集計",
-    "ruleAwards": "大会全体の成績で集計。1 人の選手が複数の賞を同時受賞できます",
-    "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}",
+    "ruleAwards": "大会全体の成績で集計。同一選手はゴールドグラブ／シルバースラッガー各賞で 1 ポジションのみ。異なる賞の同時受賞は可能",
+    "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}、出場 ≥ {minGames} 試合、守備機会 ≥ 出場試合数。基準達成者は総合スコア（守備率 + 2 × 1試合平均守備イニング）順",
     "ruleSilver": "シルバースラッガーは投手（P）を除き、指名打者（DH）を含みます",
     "noPlayer": "該当なし",
     "sampleSmall": "サンプル不足",
@@ -2663,6 +2731,7 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "守備率",
+      "ggScore": "総合スコア",
       "record": "勝-敗"
     },
     "pos": {
@@ -2685,6 +2754,7 @@
       "searchPlaceholder": "名前またはチームで検索",
       "groupPosition": "このポジションの出場選手（{metric} 順）",
       "groupAward": "この賞の候補選手（{metric} 順）",
+      "groupAwardGoldGlove": "この賞の候補選手（基準達成者を総合スコア順）",
       "groupOthers": "その他の出場選手（検索可）",
       "noCandidates": "選択できる選手がいません",
       "empty": "選手を選択してください",
@@ -2698,6 +2768,7 @@
       "conflict": "この選手はすでに {position} に選出されています。同一選手を複数ポジションに配置できません",
       "saveForbidden": "大会栄誉を保存する権限がありません",
       "saveInvalid": "保存内容が選考ルールに違反しています。確認して再試行してください",
+      "awardConflict": "同一選手を同じ賞の複数ポジションに配置できません。先に推薦に戻すか重複選手を交代してください",
       "staleSave": "大会栄誉は他のユーザーによって変更されました。更新後、最新の内容が表示されます。"
     }
   },

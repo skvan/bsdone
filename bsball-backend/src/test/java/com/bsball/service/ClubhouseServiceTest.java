@@ -14,6 +14,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bsball.common.PageResult;
@@ -21,6 +22,7 @@ import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.PlayerEventSummaryDTO;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
+import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.model.dto.PlayerStatsByEventDTO;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
@@ -72,6 +74,8 @@ class ClubhouseServiceTest {
     @Mock
     private ClubhouseMilestoneService milestoneService;
     @Mock
+    private EventHonorsService eventHonorsService;
+    @Mock
     private UserClubhouseConfigService configService;
 
     private ClubhouseService service;
@@ -89,6 +93,7 @@ class ClubhouseServiceTest {
                 statsService,
                 evaluationService,
                 milestoneService,
+                eventHonorsService,
                 configService);
     }
 
@@ -137,6 +142,39 @@ class ClubhouseServiceTest {
     }
 
     @Test
+    @DisplayName("个人荣誉按需加载：转发当前球员的生涯荣誉")
+    void honorsLoadOnDemand() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        when(playerRepository.findFirstByUserIdAndTenantIdAndDeletedAtIsNull(7L, 1L))
+                .thenReturn(Optional.of(player));
+        PlayerHonorsDto honors = new PlayerHonorsDto(10L, 0, 0, 0, List.of());
+        when(eventHonorsService.playerHonors(10L, 1L)).thenReturn(honors);
+
+        assertEquals(honors, service.getHonors(7L));
+    }
+
+    @Test
+    @DisplayName("公开个人荣誉：全面开放，未认领可读，跨租户 404")
+    void publicHonorsOpenToAll() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        PlayerHonorsDto honors = new PlayerHonorsDto(10L, 1, 1, 0, List.of());
+        when(eventHonorsService.playerHonors(10L, 1L)).thenReturn(honors);
+
+        assertEquals(honors, service.getPublicHonors(10L));
+
+        CurrentUserHolder.set(9L, 2L);
+        BusinessException error = assertThrows(BusinessException.class, () -> service.getPublicHonors(10L));
+        assertEquals(404, error.getCode());
+    }
+
+    @Test
     @DisplayName("未认领球员的账号访问驾驶舱返回 404")
     void unclaimedUserGets404() {
         when(playerRepository.findFirstByUserIdAndDeletedAtIsNull(99L)).thenReturn(Optional.empty());
@@ -177,13 +215,15 @@ class ClubhouseServiceTest {
         assertNotNull(result.get("catalog"));
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> moduleCatalog = (List<Map<String, Object>>) result.get("moduleCatalog");
-        assertEquals(10, moduleCatalog.size());
+        assertEquals(11, moduleCatalog.size());
         assertEquals("ranks", moduleCatalog.get(0).get("key"));
         assertEquals("evaluation", moduleCatalog.get(1).get("key"));
-        assertEquals("spray", moduleCatalog.get(2).get("key"));
-        assertEquals("milestones", moduleCatalog.get(3).get("key"));
-        assertEquals(1216, moduleCatalog.get(3).get("defaultWidth"));
-        assertEquals(500, moduleCatalog.get(3).get("defaultHeight"));
+        assertEquals("honors", moduleCatalog.get(2).get("key"));
+        assertEquals("个人荣誉", moduleCatalog.get(2).get("label"));
+        assertEquals("spray", moduleCatalog.get(3).get("key"));
+        assertEquals("milestones", moduleCatalog.get(4).get("key"));
+        assertEquals(1216, moduleCatalog.get(4).get("defaultWidth"));
+        assertEquals(500, moduleCatalog.get(4).get("defaultHeight"));
         Map<String, Object> playerStatsModule = moduleCatalog.stream()
                 .filter(row -> "playerStats".equals(row.get("key")))
                 .findFirst()
@@ -1205,6 +1245,98 @@ class ClubhouseServiceTest {
 
         assertEquals(page, service.getPublicPlayerStatsDrillDown(
                 10L, "batting", "avg", 1, 20, null, null, null, null));
+    }
+
+    // ------------------------------------------------------------------ confirmedEvents/buildTeams：私人赛事过滤（任务 #73 M1）
+
+    @Test
+    @DisplayName("公开主页球队赛事：方案 A 补登的私人赛事被过滤——guest 主页不下发私人赛事（M1）")
+    @SuppressWarnings("unchecked")
+    void confirmedEvents_filtersOutTeamPrivateEvents() throws Exception {
+        EventTeam privateReg = new EventTeam();
+        privateReg.setEventId(12L);
+        privateReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        EventTeam officialReg = new EventTeam();
+        officialReg.setEventId(11L);
+        officialReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(100L))
+                .thenReturn(List.of(privateReg, officialReg));
+        Event official = new Event();
+        official.setId(11L);
+        official.setTenantId(1L);
+        official.setName("花城联赛");
+        official.setStatus("ongoing");
+        official.setStartDate("2026-03-01");
+        official.setGameMode("BASEBALL");
+        Event privateEvent = new Event();
+        privateEvent.setId(12L);
+        privateEvent.setTenantId(1L);
+        privateEvent.setName("海珠蓝鸟私人赛");
+        privateEvent.setStatus("ongoing");
+        privateEvent.setStartDate("2026-03-02");
+        privateEvent.setGameMode("BASEBALL");
+        privateEvent.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        privateEvent.setOwnerTeamId(200L);
+        when(eventRepository.findAllById(any())).thenReturn(List.of(privateEvent, official));
+
+        Method m = ClubhouseService.class.getDeclaredMethod("confirmedEvents", Long.class, Long.class);
+        m.setAccessible(true);
+        List<Event> out = (List<Event>) m.invoke(service, 100L, 1L);
+
+        assertEquals(1, out.size());
+        assertEquals(11L, out.get(0).getId());
+        assertTrue(out.stream().noneMatch(e -> Event.SCOPE_TEAM_PRIVATE.equals(e.getEventScope())));
+    }
+
+    @Test
+    @DisplayName("公开主页球队聚合：私人赛事不进 events/primaryEventName，standing 仅按官方赛事查询（M1）")
+    @SuppressWarnings("unchecked")
+    void buildTeams_privateEventNotInPayloadAndStandingOnlyForOfficial() throws Exception {
+        PlayerTeam entry = new PlayerTeam();
+        entry.setTeamId(100L);
+        entry.setNumber("7");
+        Team team = new Team();
+        team.setId(100L);
+        team.setName("海珠蓝鸟");
+        when(teamRepository.findAllById(any())).thenReturn(List.of(team));
+        EventTeam privateReg = new EventTeam();
+        privateReg.setEventId(12L);
+        privateReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        EventTeam officialReg = new EventTeam();
+        officialReg.setEventId(11L);
+        officialReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(100L))
+                .thenReturn(List.of(privateReg, officialReg));
+        Event official = new Event();
+        official.setId(11L);
+        official.setTenantId(1L);
+        official.setName("花城联赛");
+        official.setStatus("ongoing");
+        official.setStartDate("2026-03-01");
+        official.setGameMode("BASEBALL");
+        Event privateEvent = new Event();
+        privateEvent.setId(12L);
+        privateEvent.setTenantId(1L);
+        privateEvent.setName("海珠蓝鸟私人赛");
+        privateEvent.setStatus("ongoing");
+        privateEvent.setStartDate("2026-03-02");
+        privateEvent.setGameMode("BASEBALL");
+        privateEvent.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findAllById(any())).thenReturn(List.of(privateEvent, official));
+        when(statsService.getStandings(11L, null, null, "BASEBALL", 1, 100))
+                .thenReturn(PageResult.of(List.of(), 0L));
+
+        Method m = ClubhouseService.class.getDeclaredMethod("buildTeams", List.class, Long.class);
+        m.setAccessible(true);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) m.invoke(service, List.of(entry), 1L);
+
+        assertEquals(1, rows.size());
+        Map<String, Object> row = rows.get(0);
+        assertEquals(1, ((List<?>) row.get("events")).size());
+        assertEquals("花城联赛", row.get("primaryEventName"));
+        verify(statsService).getStandings(11L, null, null, "BASEBALL", 1, 100);
+        // M1 连带：primary 不可能命中私人赛事 → 私人赛事 never 触发 standings 查询
+        verifyNoMoreInteractions(statsService);
     }
 
     private void stubTwoTeamsSameEvent() {

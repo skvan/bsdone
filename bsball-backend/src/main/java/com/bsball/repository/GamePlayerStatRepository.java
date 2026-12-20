@@ -44,10 +44,27 @@ extends JpaRepository<GamePlayerStat, Long> {
             @Param(value = "teamId") Long teamId);
 
     /**
+     * 个人荣誉模块（Issue #307 延伸）：球员参加过的已结束赛事 ID（同租户、计入排行的比赛、
+     * 仅正式赛事 official——私人赛事不参与公开荣誉），用于反查候选赛事，避免逐个扫描租户全部赛事。
+     */
+    @Query(value = "SELECT DISTINCT e.id FROM bs_game_player_stat s "
+            + "INNER JOIN bs_game g ON s.game_id = g.id "
+            + "INNER JOIN bs_event e ON g.event_id = e.id "
+            + "WHERE s.player_id = :playerId AND e.tenant_id = :tenantId AND e.status = 'ended' "
+            + "AND s.deleted_at IS NULL "
+            + "AND g.deleted_at IS NULL AND e.deleted_at IS NULL "
+            + "AND COALESCE(g.include_stats_in_ranking, true) = true "
+            + "AND COALESCE(e.event_scope, 'official') = 'official' "
+            + "ORDER BY e.id DESC", nativeQuery = true)
+    public List<Long> selectEndedEventIdsByPlayerAndTenant(@Param(value = "playerId") Long playerId,
+            @Param(value = "tenantId") Long tenantId);
+
+    /**
      * 赛事荣誉（Issue #307）：统计本赛事「球员 × 出场球队」的比赛场次。
      * 每行 {@code [player_id, team_id, games]}（COUNT(DISTINCT game_id)），
      * 供 Java 层取场次最多的球队作为球员赛事归属队（并列取 teamId 小者）。
-     * 口径与数据排行一致：排除软删行与不计入排行的比赛（{@code include_stats_in_ranking}）。
+     * 口径与数据排行一致：排除软删行与不计入排行的比赛（{@code include_stats_in_ranking}），
+     * 并排除私人赛事（任务 #67：{@code event_scope='official'}）。
      */
     @Query(value = "SELECT s.player_id, s.team_id, COUNT(DISTINCT s.game_id) FROM bs_game_player_stat s "
             + "INNER JOIN bs_game g ON s.game_id = g.id "
@@ -56,6 +73,7 @@ extends JpaRepository<GamePlayerStat, Long> {
             + "AND s.deleted_at IS NULL "
             + "AND g.deleted_at IS NULL AND e.deleted_at IS NULL "
             + "AND COALESCE(g.include_stats_in_ranking, true) = true "
+            + "AND COALESCE(e.event_scope, 'official') = 'official' "
             + "GROUP BY s.player_id, s.team_id", nativeQuery = true)
     public List<Object[]> countEventPlayerTeamGames(@Param(value = "eventId") Long eventId);
 
@@ -63,7 +81,8 @@ extends JpaRepository<GamePlayerStat, Long> {
      * 赛事荣誉（Issue #307）：本赛事「球员 × 守位」去重集合，用于位置资格判定。
      * <p>来源：逐位置守备统计（主）+ 球员统计的当前守位与首次守位（兜底/历史兼容），
      * 统一去空白转大写；XF1/XF2 归由服务层归一为 XF，非守位码（PH/PR/EP/OF/IF 等）由服务层忽略。
-     * 过滤条件与数据排行一致：排除软删赛事/比赛/统计行与不计入排行的比赛。
+     * 过滤条件与数据排行一致：排除软删赛事/比赛/统计行与不计入排行的比赛，
+     * 并排除私人赛事（任务 #67：{@code event_scope='official'}）。
      * 每行 {@code [player_id, position]}。
      */
     @Query(value = "SELECT q.player_id, q.position FROM ("
@@ -75,6 +94,7 @@ extends JpaRepository<GamePlayerStat, Long> {
             + "WHERE e.id = :eventId AND f.deleted_at IS NULL "
             + "AND g.deleted_at IS NULL AND e.deleted_at IS NULL "
             + "AND COALESCE(g.include_stats_in_ranking, true) = true "
+            + "AND COALESCE(e.event_scope, 'official') = 'official' "
             + "UNION "
             + "SELECT s.player_id, UPPER(TRIM(s.position)) FROM bs_game_player_stat s "
             + "INNER JOIN bs_game g ON s.game_id = g.id "
@@ -83,6 +103,7 @@ extends JpaRepository<GamePlayerStat, Long> {
             + "WHERE e.id = :eventId AND s.deleted_at IS NULL "
             + "AND g.deleted_at IS NULL AND e.deleted_at IS NULL "
             + "AND COALESCE(g.include_stats_in_ranking, true) = true "
+            + "AND COALESCE(e.event_scope, 'official') = 'official' "
             + "AND s.position IS NOT NULL AND TRIM(s.position) <> '' "
             + "UNION "
             + "SELECT s.player_id, UPPER(TRIM(s.first_position)) FROM bs_game_player_stat s "
@@ -92,6 +113,7 @@ extends JpaRepository<GamePlayerStat, Long> {
             + "WHERE e.id = :eventId AND s.deleted_at IS NULL "
             + "AND g.deleted_at IS NULL AND e.deleted_at IS NULL "
             + "AND COALESCE(g.include_stats_in_ranking, true) = true "
+            + "AND COALESCE(e.event_scope, 'official') = 'official' "
             + "AND s.first_position IS NOT NULL AND TRIM(s.first_position) <> '' "
             + ") q GROUP BY q.player_id, q.position", nativeQuery = true)
     public List<Object[]> selectEventPlayerPositions(@Param(value = "eventId") Long eventId);

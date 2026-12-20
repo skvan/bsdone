@@ -119,14 +119,6 @@ html[data-portal-theme="dark"] .my-team-page .el-table__body tr.current-row > td
   background: transparent;
 }
 
-/* MY TEAM 数据页只有打击/投球两组（端点无守备输出）：隐藏抽屉的守备 tab。
- * ElDrawer 默认不 teleport，DOM 位于 .my-team-page 子树内，作用域可及。
- * fieldingItems 仍传全可见集合以通过抽屉的 minVisible>=3 保存校验。 */
-.my-team-page .field-settings-drawer #tab-fielding,
-.my-team-page .field-settings-drawer #pane-fielding {
-  display: none !important;
-}
-
 /* 滚动条按本页视觉语言绘制（金色 thumb + 纸色 track），不留浏览器默认灰 */
 .my-team-page .el-scrollbar__bar .el-scrollbar__thumb {
   background-color: color-mix(in srgb, var(--bs-accent) 55%, transparent);

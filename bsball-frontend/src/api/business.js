@@ -85,7 +85,8 @@ function myTeamQueryUrl(url, params) {
 async function fetchManageListResult(url, params) {
   try {
     const data = (await request(myTeamQueryUrl(url, params), { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS })).data;
-    return { list: data?.list ?? [], total: data?.total ?? 0, error: null };
+    // 任务 #67：透传 meta（如 player-stats 的 statsScope 来源标签摘要），缺省 null
+    return { list: data?.list ?? [], total: data?.total ?? 0, meta: data?.meta ?? null, error: null };
   } catch (e) {
     if (isAuthSessionError(e)) return { list: [], total: 0, error: null };
     return { list: [], total: 0, error: e?.message ?? '加载失败' };
@@ -104,7 +105,8 @@ export async function myManagedTeams() {
   }
 }
 
-/** 球队球员数据页（LEFT JOIN 名册：total 恒为当前名册数，含无纪录者；率值为字符串）。 */
+/** 球队球员数据页（LEFT JOIN 名册：total 恒为当前名册数，含无纪录者；率值为字符串）。
+ * 任务 #806：statsScope 口径显式切换（'private'=仅私人赛事 / 'official'=仅正式赛事）随 params 透传。 */
 export function teamPlayerStats(teamId, params = {}) {
   const query = { ...params };
   if (Array.isArray(query.eventIds)) query.eventIds = query.eventIds.length ? query.eventIds.join(',') : undefined;
@@ -408,7 +410,18 @@ export const gameApi = {
   saveLiveSnapshot: (id, snapshotJson, allowEvidenceShrink) => post(`/api/game/${id}/live-snapshot`, { snapshotJson, allowEvidenceShrink }),
   // 电子秩序册（Issue #310）门①：阵容专用保存（受限赛事校验阵容球员 ⊆ 报名名单）
   saveLineup: (id, snapshotJson) => post(`/api/game/${id}/lineup-snapshot`, { snapshotJson }),
-  saveResult: (id, data) => post(`/api/game/${id}/save-result`, data)
+  saveResult: (id, data) => post(`/api/game/${id}/save-result`, data),
+  // 任务 #70（数据边界二期）：快录新建私人比赛（MY TEAM 入口）——主队/对手必填，时间/场地可选；
+  // 返回 {id, eventId}（跳 AdminLiveGameQuickRecord 需双参数 events/:eventId/games/:gameId/quick）
+  createPrivate: (data) => post('/api/game/private', data),
+  // MY TEAM 私人纪录分区（manage 域）：{eventId, privateEventName, games[], opponentOptions[]}
+  // 未建过私人赛事时 eventId=null、games=[]（后端 lazy 创建只在 POST /game/private 触发）
+  myTeamPrivateGames: (teamId) =>
+    request(`/api/team/${teamId}/private-games`, { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS }).then((r) => r?.data ?? null),
+  // 任务 #806：MY TEAM 联盟口径逐场比赛列表（manage 域）：PageResult {list,total}，
+  // 行含 id/eventId/eventName/gameTime/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName（含全部状态）
+  myTeamOfficialGames: (teamId, params = {}) =>
+    fetchManageListResult(`/api/team/${teamId}/official-games`, params)
 };
 
 export const gameStatsApi = {
@@ -436,6 +449,8 @@ function statsQuery(params) {
   if (params?.pitcherHand) parts.push(`pitcherHand=${encodeURIComponent(params.pitcherHand)}`);
   if (params?.gameMode) parts.push(`gameMode=${encodeURIComponent(params.gameMode)}`);
   if (params?.minOuts != null) parts.push(`minOuts=${params.minOuts}`);
+  // #763 上榜条件开关：默认开启（缺省不传 = 后端 true）；仅取消勾选时显式传 false
+  if (params?.applyQualification === false) parts.push('applyQualification=false');
   if (params?.page != null) parts.push(`page=${params.page}`);
   if (params?.pageSize != null) parts.push(`pageSize=${params.pageSize}`);
   if (params?.sortProp) parts.push(`sortProp=${encodeURIComponent(params.sortProp)}`);
@@ -448,6 +463,8 @@ function standingsQuery(params) {
   if (params?.eventIds?.length) parts.push(`eventIds=${params.eventIds.join(',')}`);
   if (params?.years?.length) parts.push(`years=${params.years.join(',')}`);
   if (params?.gameMode) parts.push(`gameMode=${encodeURIComponent(params.gameMode)}`);
+  // 任务 #815 评审 Major 1：teamId 行级过滤（战绩卡只取本队行）
+  if (params?.teamId != null) parts.push(`teamId=${params.teamId}`);
   // #751 P2 region：积分榜按区收窄
   if (params?.region) parts.push(`region=${encodeURIComponent(params.region)}`);
   if (params?.provinceAdcode) parts.push(`provinceAdcode=${encodeURIComponent(params.provinceAdcode)}`);

@@ -40,7 +40,19 @@
           <span class="qse__slot" aria-hidden="true">{{ idx + 1 }}</span>
           <span class="qse__no" aria-hidden="true">{{ row.number ?? '–' }}</span>
           <span class="qse__name">{{ displayName(row) }}</span>
+          <!-- M1：先发投手行守位恒 P（由 pitcherId 推导落码）；其余行手动选守位
+               （九方位码与引擎 E 归责 direction 同码；不选则 E 归责退守球队级兜底） -->
           <span v-if="isPitcherRow(row)" class="qse__pos" aria-hidden="true">P</span>
+          <select
+            v-else
+            class="qse__pos-select"
+            :value="row.position ?? ''"
+            :aria-label="t('admin.quickRecord.setup.positionAria')"
+            @change="setPosition(row, $event)"
+          >
+            <option value="">{{ t('admin.quickRecord.setup.positionNone') }}</option>
+            <option v-for="code in POSITION_OPTIONS" :key="code" :value="code">{{ code }}</option>
+          </select>
           <span class="qse__row-btns">
             <button
               type="button"
@@ -99,9 +111,10 @@
 // #770 快速记录·设置流步骤组件：名册点选进打序 + 上下移调整 + 先发投手指定。
 // 纯展示/编辑组件：数据由 QrSetupFlow 注入（名册池/已选打序/投手），API 调用不在此发生。
 // 主队（步骤1）允许「另选在役投手（仅守备）」；客队号码模式投手限定打序内（默认 1 号）。
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { playerDisplayText } from '../../../utils/quickRecord/setup.js';
+import { applyPitcherPosition, playerDisplayText } from '../../../utils/quickRecord/setup.js';
+import { DIRECTIONS } from '../../../utils/quickRecord/texts.js';
 
 const props = defineProps({
   /** 名册池（fetchRosterPlayers 行已映射为 {id,name,number}） */
@@ -138,6 +151,38 @@ function displayName(row) {
 function isPitcherRow(row) {
   return props.pitcherId != null && Number(row.id) === Number(props.pitcherId);
 }
+
+// M1：守位下拉选项（九方位去掉 P——P 由先发投手推导，不在手动选项内，避免与落码规则冲突）
+const POSITION_OPTIONS = DIRECTIONS.filter((code) => code !== 'P');
+
+// 手动选守位：整组替换 emit（行 position 是引擎 E 归责的匹配依据，落进 setup 产物快照）
+function setPosition(row, e) {
+  const pos = e.target.value;
+  const next = props.modelValue.map((r) => (
+    Number(r.id) === Number(row.id) ? { ...r, position: pos } : r
+  ));
+  emit('update:modelValue', next);
+}
+
+// 投手变更联动落码：新投手行 position='P'、旧投手行清回 ''（防残留旧码把 E 归责到非在场投手）。
+// 父层步骤③的 v-model 直接改 pitcherId 也经此同步（prop 驱动，组件不自持状态）
+watch(() => props.pitcherId, (pid, prev) => {
+  if (pid === prev) return;
+  const prevId = Number.isFinite(Number(prev)) ? Number(prev) : null;
+  const curId = Number.isFinite(Number(pid)) ? Number(pid) : null;
+  if (prevId == null && curId == null) return;
+  const changed = props.modelValue.some((r) => {
+    const id = Number(r.id);
+    return (prevId != null && id === prevId && r.position !== '')
+      || (curId != null && id === curId && r.position !== 'P');
+  });
+  if (!changed) return;
+  let next = props.modelValue.map((r) => (
+    prevId != null && Number(r.id) === prevId ? { ...r, position: '' } : r
+  ));
+  next = applyPitcherPosition(next, curId);
+  emit('update:modelValue', next);
+});
 
 function addToOrder(player) {
   if (orderFull.value) return;
@@ -319,6 +364,26 @@ function onPitcherChange(e) {
   font-family: var(--bs-font-num);
   font-size: 11px;
   font-weight: 700;
+}
+
+/* M1：守位下拉（行内紧凑，高度对齐 qse__row-btn；390px 无横滚） */
+.qse__pos-select {
+  flex: 0 0 auto;
+  width: 82px;
+  min-height: 34px;
+  padding: 0 var(--bs-space-xxs);
+  border: 1px solid var(--bs-hairline);
+  border-radius: var(--bs-radius-sm);
+  background: var(--bs-surface-soft);
+  color: var(--bs-text);
+  font-family: var(--bs-font-num);
+  font-size: 12px;
+  appearance: auto;
+}
+
+.qse__pos-select:focus-visible {
+  outline: 2px solid var(--qr-accent, var(--bs-chart-2));
+  outline-offset: 2px;
 }
 
 .qse__row-btns {

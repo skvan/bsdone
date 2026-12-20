@@ -24,6 +24,7 @@ export const clubhouseApi = {
     return get(`/api/account/clubhouse${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
   },
   milestones: () => get('/api/account/clubhouse/milestones').then((res) => res?.data ?? null),
+  honors: () => get('/api/account/clubhouse/honors').then((res) => res?.data ?? null),
   sprays: (params) => {
     const qs = queryString(params);
     return get(`/api/account/clubhouse/sprays${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
@@ -48,6 +49,7 @@ export const publicClubhouseApi = {
     return get(`/api/player/${playerId}/clubhouse${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
   },
   milestones: (playerId) => get(`/api/player/${playerId}/clubhouse/milestones`).then((res) => res?.data ?? null),
+  honors: (playerId) => get(`/api/player/${playerId}/clubhouse/honors`).then((res) => res?.data ?? null),
   sprays: (playerId, params) => {
     const qs = queryString(params);
     return get(`/api/player/${playerId}/clubhouse/sprays${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);

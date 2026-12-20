@@ -8,6 +8,13 @@
         AND g.deleted_at IS NULL
         AND e.deleted_at IS NULL
         AND COALESCE(g.include_stats_in_ranking, true) = true
+        <!-- 任务 #67（数据边界一期）：私人赛事（team_private）不进排行/积分榜等公开统计 -->
+        AND COALESCE(e.event_scope, 'official') = 'official'
+        <include refid="gameFilterOptions"/>
+    </sql>
+
+    <!-- 可选过滤条件（eventId/eventIds/years/gameMode），供 gameFilter 与 teamRosterGameFilter 共用 -->
+    <sql id="gameFilterOptions">
         <if test="eventId != null">
             AND g.event_id = #{eventId}
         </if>
@@ -27,6 +34,31 @@
         <if test="gameMode != null and gameMode != ''">
             AND COALESCE(NULLIF(e.game_mode, ''), 'BASEBALL') = #{gameMode}
         </if>
+    </sql>
+
+    <!-- 任务 #67：球队名册统计（GET /team/{teamId}/player-stats）上下文分流。
+         任务 #806：升三态——显式 statsScope 优先（private=仅私人赛事，API 层校验仅管理上下文可达；
+         official=仅正式赛事），管理上下文默认（internalView=true，team_manager 查自己球队）→ 看全部：
+         含私人赛事与不计排行比赛（与排行口径解耦）；门户上下文（internalView=false）→
+         仅正式赛事且计入排行（与排行口径一致）。 -->
+    <sql id="teamRosterGameFilter">
+        AND e.tenant_id = #{tenantId}
+        AND g.deleted_at IS NULL
+        AND e.deleted_at IS NULL
+        <choose>
+            <when test="statsScope != null and statsScope == 'private'">
+                <!-- 显式 private：仅私人赛事（team_private） -->
+                AND e.event_scope = 'team_private'
+            </when>
+            <when test="internalView">
+                <!-- 管理上下文：球队内部看全部（含私人赛事与不计排行比赛） -->
+            </when>
+            <otherwise>
+                AND COALESCE(g.include_stats_in_ranking, true) = true
+                AND COALESCE(e.event_scope, 'official') = 'official'
+            </otherwise>
+        </choose>
+        <include refid="gameFilterOptions"/>
     </sql>
 
     <!-- 积分榜参赛范围：仅按赛程口径筛选（final + 比分非空 + gameFilter），不得按当前可选球队过滤。
@@ -133,9 +165,14 @@
     </sql>
 
     <!-- 位置筛选榜只按实际出赛守位决定入榜，不套用打击资格线。 -->
+    <!-- Issue #763：applyQualification=false 且未按守位筛选时保留基础过滤（有打击统计记录的行），
+         排除 0 打席/0 打数的空行（AVG 为 NULL）；开启资格线时语义不变。 -->
     <sql id="battingLeaderHaving">
         <if test="applyQualification != null and applyQualification and (positionCode == null or positionCode == '')">
             HAVING COALESCE(SUM(s.pa), SUM(s.ab), 0) &gt;= <include refid="battingMinPaThresholdExpr"/>
+        </if>
+        <if test="(applyQualification == null or !applyQualification) and (positionCode == null or positionCode == '')">
+            HAVING COALESCE(SUM(s.pa), SUM(s.ab), 0) &gt; 0
         </if>
     </sql>
 
@@ -236,7 +273,9 @@
             CASE WHEN (COALESCE(SUM(s.sb), 0) + COALESCE(SUM(s.cs), 0)) > 0
                 THEN ROUND(CAST(100.0 * SUM(s.sb) / (SUM(s.sb) + SUM(s.cs)) AS numeric), 1)
                 ELSE NULL
-            END AS sbPct
+            END AS sbPct,
+            <!-- Issue #763：按标准上榜线逐行判定达标（与请求 applyQualification 解耦，供前端标注） -->
+            CASE WHEN COALESCE(SUM(s.pa), SUM(s.ab), 0) &gt;= <include refid="battingMinPaThresholdExpr"/> THEN true ELSE false END AS qualified
         FROM bs_game_player_stat s
         JOIN bs_game g ON s.game_id = g.id
         JOIN bs_event e ON g.event_id = e.id
@@ -385,7 +424,9 @@
             CASE WHEN COALESCE(SUM(s.fo), 0) > 0
                 THEN ROUND(CAST(1.0 * SUM(s.go) / SUM(s.fo) AS numeric), 2)
                 ELSE NULL
-            END AS goFo
+            END AS goFo,
+            <!-- Issue #763：按标准上榜线逐行判定达标（与请求 applyQualification 解耦，供前端标注） -->
+            CASE WHEN COALESCE(SUM(<include refid="outsRecordedPerRow"/>), 0) &gt;= <include refid="pitchingMinIpOutsThresholdExpr"/> THEN true ELSE false END AS qualified
         FROM bs_game_player_stat s
         JOIN bs_game g ON s.game_id = g.id
         JOIN bs_event e ON g.event_id = e.id
@@ -783,7 +824,9 @@
                 WHEN COALESCE(SUM(f.po), 0) + COALESCE(SUM(f.a), 0) + COALESCE(SUM(f.e), 0) = 0 THEN 0
                 ELSE 100.0 * (COALESCE(SUM(f.po), 0) + COALESCE(SUM(f.a), 0))
                     / (COALESCE(SUM(f.po), 0) + COALESCE(SUM(f.a), 0) + COALESCE(SUM(f.e), 0))
-            END AS tcPct
+            END AS tcPct,
+            <!-- Issue #763：按标准线（LeaderQualification.FIELDING_POSITION_MIN_OUTS，与请求 minOuts 解耦）逐行判定达标 -->
+            CASE WHEN COALESCE(SUM(f.outs), 0) &gt;= #{qualificationMinOuts} THEN true ELSE false END AS qualified
         FROM bs_game_fielding_pos_stat f
         JOIN bs_game g ON f.game_id = g.id
         JOIN bs_event e ON g.event_id = e.id
@@ -889,7 +932,7 @@
         WHERE COALESCE(s.is_pitcher, 0) = 0
           AND ((s.ab IS NOT NULL AND s.ab &gt;= 0) OR (s.pa IS NOT NULL AND s.pa &gt;= 0))
           AND s.team_id = #{teamId}
-        <include refid="gameFilter"/>
+        <include refid="teamRosterGameFilter"/>
         GROUP BY s.player_id
     </sql>
 
@@ -950,7 +993,86 @@
         JOIN bs_event e ON g.event_id = e.id
         WHERE s.is_pitcher = 1 AND s.ip IS NOT NULL AND s.ip &gt; 0
           AND s.team_id = #{teamId}
-        <include refid="gameFilter"/>
+        <include refid="teamRosterGameFilter"/>
+        GROUP BY s.player_id
+    </sql>
+
+    <!-- 任务 #806：守备局转出局数（复制 PlayerStatsMapper.defInnToOutsFromCol——跨 mapper include
+         依赖解析顺序不安全，两 mapper 各持一份） -->
+    <sql id="teamRosterDefInnOuts">(
+        FLOOR(COALESCE(s.def_inn, 0)) * 3 + (CASE
+            WHEN COALESCE(s.def_inn, 0) - FLOOR(COALESCE(s.def_inn, 0)) &lt; 0.0000001 THEN 0
+            WHEN ROUND((COALESCE(s.def_inn, 0) - FLOOR(COALESCE(s.def_inn, 0))) * 10) = 0 THEN 0
+            WHEN ROUND((COALESCE(s.def_inn, 0) - FLOOR(COALESCE(s.def_inn, 0))) * 10) = 1 THEN 1
+            WHEN ROUND((COALESCE(s.def_inn, 0) - FLOOR(COALESCE(s.def_inn, 0))) * 10) = 2 THEN 2
+            WHEN ROUND((COALESCE(s.def_inn, 0) - FLOOR(COALESCE(s.def_inn, 0))) * 10) = 3 AND (COALESCE(s.def_inn, 0) - FLOOR(COALESCE(s.def_inn, 0))) &lt; 0.31 THEN 2
+            ELSE 0
+        END)
+    )</sql>
+
+    <!-- 任务 #806：守备资格行（复制 PlayerStatsMapper.fieldingCountedPlayerRow 口径）：
+         守备统计按「球员行」计一次；投手行仅在该球员没有带守备数据的可计入球员行时补计 -->
+    <sql id="teamRosterFieldingRow">
+        s.position IS NOT NULL
+        AND s.position NOT IN ('DH', 'PH', 'EP')
+        AND (
+            COALESCE(s.tc,0) &gt; 0 OR COALESCE(s.po,0) &gt; 0 OR COALESCE(s.a,0) &gt; 0
+            OR COALESCE(s.dp,0) &gt; 0 OR COALESCE(s.e,0) &gt; 0
+            OR COALESCE(s.pb,0) &gt; 0 OR COALESCE(s.catcher_cs,0) &gt; 0 OR COALESCE(s.catcher_sb,0) &gt; 0
+            OR COALESCE(s.def_inn,0) &gt; 0 OR COALESCE(s.fielding_gs,0) &gt; 0
+        )
+        AND (
+            COALESCE(s.is_pitcher, 0) = 0
+            OR (
+                NOT EXISTS (
+                    SELECT 1 FROM bs_game_player_stat b
+                    WHERE b.game_id = s.game_id
+                      AND b.player_id = s.player_id
+                      AND b.team_id = s.team_id
+                      AND COALESCE(b.is_pitcher, 0) = 0
+                      AND b.position IS NOT NULL
+                      AND b.position NOT IN ('DH', 'PH', 'EP')
+                      AND (
+                        COALESCE(b.tc,0) &gt; 0 OR COALESCE(b.po,0) &gt; 0 OR COALESCE(b.a,0) &gt; 0
+                        OR COALESCE(b.dp,0) &gt; 0 OR COALESCE(b.e,0) &gt; 0
+                        OR COALESCE(b.pb,0) &gt; 0 OR COALESCE(b.catcher_cs,0) &gt; 0 OR COALESCE(b.catcher_sb,0) &gt; 0
+                        OR COALESCE(b.def_inn,0) &gt; 0 OR COALESCE(b.fielding_gs,0) &gt; 0
+                      )
+                )
+            )
+        )
+    </sql>
+
+    <!-- 任务 #806：名册守备聚合（复制 PlayerStatsMapper 守备聚合 + 资格行模式）：
+         gp 用守备资格行 COUNT(DISTINCT game_id)（与打击/投球 gp 分口径，避免名册 total 失真）；
+         tc 缺值回退 po+a+e；tcPct=(TC−E)/TC（守备率）。 -->
+    <sql id="teamRosterFieldingAgg">
+        SELECT
+            s.player_id AS player_id,
+            COUNT(DISTINCT s.game_id) AS gp,
+            (CASE WHEN COALESCE(SUM(<include refid="teamRosterDefInnOuts"/>), 0) &lt;= 0 THEN 0
+                ELSE FLOOR(COALESCE(SUM(<include refid="teamRosterDefInnOuts"/>), 0) / 3.0) + (COALESCE(SUM(<include refid="teamRosterDefInnOuts"/>), 0) - 3 * FLOOR(COALESCE(SUM(<include refid="teamRosterDefInnOuts"/>), 0) / 3.0)) / 10.0
+            END) AS inn,
+            COALESCE(SUM(COALESCE(s.tc, COALESCE(s.po,0)+COALESCE(s.a,0)+COALESCE(s.e,0))), 0) AS tc,
+            COALESCE(SUM(s.po), 0) AS po,
+            COALESCE(SUM(s.a), 0) AS a,
+            COALESCE(SUM(s.e), 0) AS e,
+            COALESCE(SUM(s.dp), 0) AS dp,
+            COALESCE(SUM(COALESCE(s.pb, 0)), 0) AS pb,
+            COALESCE(SUM(COALESCE(s.catcher_cs, 0)), 0) AS catcherCs,
+            COALESCE(SUM(COALESCE(s.catcher_sb, 0)), 0) AS catcherSb,
+            COALESCE(SUM(COALESCE(s.fielding_gs, 0)), 0) AS fieldingGs,
+            CASE WHEN COALESCE(SUM(COALESCE(s.tc, COALESCE(s.po,0)+COALESCE(s.a,0)+COALESCE(s.e,0))), 0) &gt; 0
+                THEN ROUND(CAST(1.0 * (SUM(COALESCE(s.tc, COALESCE(s.po,0)+COALESCE(s.a,0)+COALESCE(s.e,0))) - COALESCE(SUM(s.e), 0))
+                    / SUM(COALESCE(s.tc, COALESCE(s.po,0)+COALESCE(s.a,0)+COALESCE(s.e,0))) AS numeric), 3)
+                ELSE NULL
+            END AS tcPct
+        FROM bs_game_player_stat s
+        JOIN bs_game g ON s.game_id = g.id
+        JOIN bs_event e ON g.event_id = e.id
+        WHERE s.team_id = #{teamId}
+          AND <include refid="teamRosterFieldingRow"/>
+        <include refid="teamRosterGameFilter"/>
         GROUP BY s.player_id
     </sql>
 
@@ -1027,7 +1149,20 @@
             COALESCE(pi.pendingR, 0) AS pendingR,
             COALESCE(pi.go, 0) AS go,
             COALESCE(pi.fo, 0) AS fo,
-            COALESCE(pi.goFo, 0) AS goFo
+            COALESCE(pi.goFo, 0) AS goFo,
+            <!-- 任务 #806：守备聚合（gp 用守备资格行 COUNT DISTINCT，与打击/投球 gp 分口径） -->
+            COALESCE(f.gp, 0) AS fieldingGp,
+            COALESCE(f.fieldingGs, 0) AS fieldingGs,
+            COALESCE(f.inn, 0) AS inn,
+            COALESCE(f.tc, 0) AS tc,
+            COALESCE(f.po, 0) AS po,
+            COALESCE(f.a, 0) AS a,
+            COALESCE(f.e, 0) AS e,
+            COALESCE(f.dp, 0) AS dp,
+            COALESCE(f.pb, 0) AS pb,
+            COALESCE(f.catcherCs, 0) AS catcherCs,
+            COALESCE(f.catcherSb, 0) AS catcherSb,
+            COALESCE(f.tcPct, 0) AS tcPct
         FROM bs_player_team pt
         JOIN bs_player p ON p.id = pt.player_id AND p.deleted_at IS NULL
         JOIN bs_team t ON t.id = pt.team_id AND t.tenant_id = #{tenantId} AND t.deleted_at IS NULL
@@ -1037,6 +1172,9 @@
         LEFT JOIN (
             <include refid="teamRosterPitchingAgg"/>
         ) pi ON pi.player_id = pt.player_id
+        LEFT JOIN (
+            <include refid="teamRosterFieldingAgg"/>
+        ) f ON f.player_id = pt.player_id
         WHERE pt.deleted_at IS NULL
           AND pt.is_current = true
           AND pt.team_id = #{teamId}

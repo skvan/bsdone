@@ -371,7 +371,7 @@ public class StatsService {
         return this.loadGameLog(playerId, limit, gameMode, false);
     }
 
-    /** 个人驾驶舱趋势/排名用：只取参与排名的比赛（与统计口径一致）。 */
+    /** 个人驾驶舱趋势/排名用：只取参与排名的比赛（与统计口径一致：计入排行且仅正式赛事）。 */
     public List<PlayerGameLogEntryDTO> getPlayerGameLogForRanking(Long playerId, int limit, String gameMode) {
         return this.loadGameLog(playerId, limit, gameMode, true);
     }
@@ -384,7 +384,8 @@ public class StatsService {
     /**
      * 驾驶舱表现/战报用：先按球队/赛事集合过滤再取最近 {@code limit} 场。
      * <p>{@code teamId}/{@code eventIds} 为空表示不限制该维度（全部球队/生涯）；
-     * {@code rankingOnly=true} 只取计入排行的比赛，与生涯统计口径一致。</p>
+     * {@code rankingOnly=true} 只取计入排行的比赛且仅正式赛事（event_scope=official），与生涯合计
+     * 同口径（PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑）；false 为展示口径（D2 豁免）不过滤。</p>
      */
     public List<PlayerGameLogEntryDTO> getPlayerGameLogForScope(Long playerId, Long teamId,
             List<Long> eventIds, int limit, String gameMode, boolean rankingOnly) {
@@ -955,16 +956,18 @@ public class StatsService {
     }
 
     public PageResult<Map<String, Object>> getBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
-        return this.getBattingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, null, null);
+        // Issue #763：旧签名（无大区参数）保持缺省上榜条件语义 true
+        return this.getBattingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, null, null, true);
     }
 
-    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
-    public PageResult<Map<String, Object>> getBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。
+     *  Issue #763：{@code applyQualification=false} 去掉打击榜资格线（保留有打击统计记录的基础过滤，见 Mapper）。 */
+    public PageResult<Map<String, Object>> getBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode, boolean applyQualification) {
         List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
         if (scoped != null && scoped.isEmpty()) {
             return PageResult.of(List.of(), 0L);
         }
-        return this.getBattingLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, true);
+        return this.getBattingLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, applyQualification);
     }
 
     public PageResult<Map<String, Object>> getBattingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, boolean applyQualification) {
@@ -988,16 +991,18 @@ public class StatsService {
     }
 
     public PageResult<Map<String, Object>> getPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
-        return this.getPitchingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, null, null);
+        // Issue #763：旧签名（无大区参数）保持缺省上榜条件语义 true
+        return this.getPitchingLeaders(eventId, eventIds, years, teamIds, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, null, null, true);
     }
 
-    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。 */
-    public PageResult<Map<String, Object>> getPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode) {
+    /** Issue #751 P2：带大区/省份过滤，与既有 {@code teamIds} 取交集；交集为空直接空页。
+     *  Issue #763：{@code applyQualification=false} 去掉投球榜资格线（保留 ip>0 / outs>0 基础过滤，见 Mapper）。 */
+    public PageResult<Map<String, Object>> getPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, String region, String provinceAdcode, boolean applyQualification) {
         List<Long> scoped = StatsService.intersectTeamIds(teamIds, this.resolveRegionTeamIds(region, provinceAdcode));
         if (scoped != null && scoped.isEmpty()) {
             return PageResult.of(List.of(), 0L);
         }
-        return this.getPitchingLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, true);
+        return this.getPitchingLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, batterHand, pitcherHand, gameMode, page, pageSize, sortProp, sortOrder, applyQualification);
     }
 
     public PageResult<Map<String, Object>> getPitchingLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds, String playerKeyword, String position, String homeAway, String batterHand, String pitcherHand, String gameMode, int page, int pageSize, String sortProp, String sortOrder, boolean applyQualification) {
@@ -1033,12 +1038,13 @@ public class StatsService {
         return this.getFieldingPositionLeaders(eventId, eventIds, years, scoped, playerKeyword, position, homeAway, gameMode, minOuts, page, pageSize, sortProp, sortOrder);
     }
 
-    /** 位置守备榜 minOuts 归一：缺省 9、下限 0、上限 999（与基路径一致）。 */
+    /** 位置守备榜 minOuts 归一：缺省为守备位置标准线（9）、下限 0、上限 999（与基路径一致）。 */
     private static int normalizePositionMinOuts(Integer minOuts) {
-        return minOuts == null ? 9 : Math.max(0, Math.min(999, minOuts));
+        return minOuts == null ? LeaderQualification.FIELDING_POSITION_MIN_OUTS : Math.max(0, Math.min(999, minOuts));
     }
 
-    /** 按位置守备榜（#478 P2）：player × position 聚合 GP/GS/INN；outs 换算棒球局数。 */
+    /** 按位置守备榜（#478 P2）：player × position 聚合 GP/GS/INN；outs 换算棒球局数。
+     *  Issue #763：minOuts=0 关闭上榜门槛；行 qualified 恒按标准线（9 出局）判定。 */
     public PageResult<Map<String, Object>> getFieldingPositionLeaders(Long eventId, List<Long> eventIds, List<String> years, List<Long> teamIds,
             String playerKeyword, String position, String homeAway, String gameMode, Integer minOuts, int page, int pageSize, String sortProp, String sortOrder) {
         long tid = this.resolveTenantId();
@@ -1051,8 +1057,8 @@ public class StatsService {
         String gm = StatsService.normalizeGameMode((String)gameMode);
         int min = StatsService.normalizePositionMinOuts(minOuts);
         String orderBy = StatsLeadersOrderBy.fieldingPositions((String)sortProp, (String)sortOrder);
-        long total = this.statsLeadersMapper.countFieldingPositionLeaders(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min));
-        List<Map<String, Object>> rows = this.statsLeadersMapper.selectFieldingPositionLeadersPage(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min), orderBy, ps, offset);
+        long total = this.statsLeadersMapper.countFieldingPositionLeaders(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min), Integer.valueOf(LeaderQualification.FIELDING_POSITION_MIN_OUTS));
+        List<Map<String, Object>> rows = this.statsLeadersMapper.selectFieldingPositionLeadersPage(Long.valueOf(tid), eventId, eventIds, years, teamIds, kw, pos, ha, gm, Integer.valueOf(min), Integer.valueOf(LeaderQualification.FIELDING_POSITION_MIN_OUTS), orderBy, ps, offset);
         List<Map<String, Object>> out = rows.stream().map(this::toFieldingPositionLeaderMap).collect(Collectors.toList());
         LinkedHashMap<String, Object> meta = new LinkedHashMap<>();
         meta.put("minOuts", Integer.valueOf(min));
@@ -1085,6 +1091,7 @@ public class StatsService {
         m.put("catcherSb", Integer.valueOf(StatsService.getInt(d, "catcherSb")));
         m.put("tc", Integer.valueOf(tc));
         m.put("tcPct", tc > 0 ? StatsFormatUtil.fmtPct((Double)(100.0 * (double)(po + a) / (double)tc)) : "0");
+        m.put("qualified", Boolean.TRUE.equals(d.get("qualified")));
         return m;
     }
 
@@ -1193,10 +1200,19 @@ public class StatsService {
      * <p>名冊以 {@code bs_player_team} 當前段判定（與 PlayerService.currentTeamSubquery 口徑一致），
      * 含完全無逐場紀錄者（數值 0）；不套排行資格線。{@code visibleTeamIds} 由控制器層
      * 依既有 scope 機制解析後傳入：null = 不限制；非 null 且不含 {@code teamId} → 直接空頁（不查庫）。</p>
+     *
+     * <p>任務 #67（数据边界一期）：{@code internalView} 上下文分流（管理上下文看全部：含私人賽事
+     * 与不計排行比賽；門戶上下文僅正式賽事且計入排行）；響應 meta.statsScope 摘要（all/official）
+     * 供前端來源標籤展示。</p>
+     *
+     * <p>任務 #806：statsScope 三態——顯式 "official" 僅正式賽事（管理上下文可切換），"private"
+     * 僅私人賽事（API 層校驗僅管理上下文可達）；空時回落 #67 既有分流。meta.statsScope 依實際
+     * 口徑回 all/official/private。</p>
      */
-    public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
+    public PageResult<Map<String, Object>> getTeamPlayerStats(Long teamId, List<Long> visibleTeamIds, boolean internalView, String statsScope, Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String sortProp, String sortOrder) {
         if (teamId == null) {
-            return PageResult.of(List.of(), 0L);
+            // PR #812 评审 Minor 4：早退路径同样携带 meta.statsScope（all/official），与 total==0 分支及《球队球员API》文档口径对齐
+            return PageResult.of(List.of(), 0L, Map.of("statsScope", internalView ? "all" : "official"));
         }
         if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
             return PageResult.of(List.of(), 0L);
@@ -1207,13 +1223,17 @@ public class StatsService {
         long offset = (long)(p - 1) * (long)ps;
         String gm = StatsService.normalizeGameMode(gameMode);
         String orderBy = StatsService.teamPlayerStatsOrderBy(sortProp, sortOrder);
-        long total = this.statsLeadersMapper.countTeamPlayerStats(Long.valueOf(tid), teamId, eventId, eventIds, years, gm);
+        // 任务 #806：mapper 层仅认 "private"（显式私人口径优先于 internalView）；meta 依实际口径回三态
+        boolean privateScope = "private".equals(statsScope);
+        String metaScope = privateScope ? "private" : (internalView ? "all" : "official");
+        Map<String, Object> meta = Map.of("statsScope", metaScope);
+        long total = this.statsLeadersMapper.countTeamPlayerStats(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, internalView, privateScope ? "private" : null);
         if (total == 0L) {
-            return PageResult.of(List.of(), 0L);
+            return PageResult.of(List.of(), 0L, meta);
         }
-        List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPlayerStatsPage(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, orderBy, ps, offset);
+        List<Map<String, Object>> rows = this.statsLeadersMapper.selectTeamPlayerStatsPage(Long.valueOf(tid), teamId, eventId, eventIds, years, gm, internalView, privateScope ? "private" : null, orderBy, ps, offset);
         List<Map<String, Object>> out = rows == null ? List.of() : rows.stream().map(this::toTeamPlayerStatsMap).collect(Collectors.toList());
-        return PageResult.of(out, (long)total);
+        return PageResult.of(out, (long)total, meta);
     }
 
     /** 名冊球員數據排序白名單：預設 playerId DESC（契約預設 sortOrder=desc），非法 prop 回退預設。 */
@@ -1222,7 +1242,8 @@ public class StatsService {
         String d = StatsService.normalizeTeamSortOrder((String)sortOrder, "DESC");
         Set<String> allow = Set.of("playerId", "playerName", "uniformNo", "position", "isCurrent", "teamId", "teamName",
                 "battingGp", "pa", "ab", "r", "rbi", "h", "singles", "doubles", "triples", "hr", "insideParkHr", "tb", "so", "sb", "gdp", "sh", "sf", "bb", "ibb", "hbp", "io", "cs", "avg", "obp", "slg", "ops", "sbPct",
-                "pitchingGp", "gs", "svo", "cg", "pg", "w", "l", "sv", "hld", "ip", "whip", "era", "pitchPa", "pitchBf", "np", "pitchH", "pitchDoubles", "pitchTriples", "pitchHr", "pitchInsideParkHr", "pitchSh", "pitchSf", "pitchBb", "pitchIbb", "pitchHbp", "pitchIo", "pitchSo", "wp", "bk", "pitchR", "er", "unearnedR", "pendingR", "go", "fo", "goFo");
+                "pitchingGp", "gs", "svo", "cg", "pg", "w", "l", "sv", "hld", "ip", "whip", "era", "pitchPa", "pitchBf", "np", "pitchH", "pitchDoubles", "pitchTriples", "pitchHr", "pitchInsideParkHr", "pitchSh", "pitchSf", "pitchBb", "pitchIbb", "pitchHbp", "pitchIo", "pitchSo", "wp", "bk", "pitchR", "er", "unearnedR", "pendingR", "go", "fo", "goFo",
+                "fieldingGp", "fieldingGs", "inn", "tc", "po", "a", "e", "dp", "pb", "catcherCs", "catcherSb", "tcPct");
         if (!allow.contains(p)) {
             p = "playerId";
             d = "DESC";
@@ -1312,6 +1333,22 @@ public class StatsService {
         m.put("go", Integer.valueOf(go));
         m.put("fo", Integer.valueOf(fo));
         m.put("goFo", fo > 0 ? StatsFormatUtil.fmtDecimal((double)StatsService.getDouble(d, "goFo"), (int)2) : "-");
+        // 任务 #806：守备聚合映射（gp 用守备资格行 COUNT DISTINCT 口径）
+        m.put("fieldingGp", Integer.valueOf(StatsService.getInt(d, "fieldingGp")));
+        m.put("fieldingGs", Integer.valueOf(StatsService.getInt(d, "fieldingGs")));
+        m.put("inn", StatsService.getDouble(d, "inn"));
+        m.put("tc", Integer.valueOf(StatsService.getInt(d, "tc")));
+        m.put("po", Integer.valueOf(StatsService.getInt(d, "po")));
+        m.put("a", Integer.valueOf(StatsService.getInt(d, "a")));
+        m.put("e", Integer.valueOf(StatsService.getInt(d, "e")));
+        m.put("dp", Integer.valueOf(StatsService.getInt(d, "dp")));
+        m.put("pb", Integer.valueOf(StatsService.getInt(d, "pb")));
+        m.put("catcherCs", Integer.valueOf(StatsService.getInt(d, "catcherCs")));
+        m.put("catcherSb", Integer.valueOf(StatsService.getInt(d, "catcherSb")));
+        // 任务 #815 评审 Minor 4：mapper 0-1 率值 ×100 后 fmtPct 输出 "95.5%"，与 /stats/leaders/fielding、
+        // team-fielding、球员主页同名字段口径统一（fmtAvg 0-1 小数字串跨端点复用会误读 100 倍）
+        double tcPct = StatsService.getDouble(d, "tcPct");
+        m.put("tcPct", tcPct > 0.0 ? StatsFormatUtil.fmtPct((Double)(100.0 * (double)tcPct)) : "0");
         return m;
     }
 
@@ -1325,6 +1362,17 @@ public class StatsService {
      * 已解散球队的历史口径（由队名解析标注 dissolved）；按区时不再包含已解散球队行。</p>
      */
     public PageResult<Map<String, Object>> getStandings(Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String region, String provinceAdcode) {
+        return this.getStandings(eventId, eventIds, years, gameMode, page, pageSize, region, provinceAdcode, null);
+    }
+
+    /**
+     * 任务 #815 评审 Major 1：teamId 行级过滤（战绩卡只取本队行）。
+     *
+     * <p>照 region 过滤同模式：战绩仍按全部比赛计算，产出整张积分榜后只保留本队行，
+     * {@code total} 为过滤后的行数，分页切片与之一致——租户球队数超过前端分页截断时，
+     * 本队行不会因排序截断而丢失（此前前端拉前 200 行再 find 本队行，>200 时静默无数据）。</p>
+     */
+    public PageResult<Map<String, Object>> getStandings(Long eventId, List<Long> eventIds, List<String> years, String gameMode, int page, int pageSize, String region, String provinceAdcode, Long teamId) {
         int ps;
         long tid = this.resolveTenantId();
         String gm = StatsService.normalizeGameMode(gameMode);
@@ -1334,6 +1382,9 @@ public class StatsService {
         if (regionTeamIds != null) {
             Set<Long> allowed = new HashSet<Long>(regionTeamIds);
             all = all.stream().filter(row -> allowed.contains((Long)row.get("teamId"))).toList();
+        }
+        if (teamId != null) {
+            all = all.stream().filter(row -> Objects.equals(teamId, (Long)row.get("teamId"))).toList();
         }
         long total = all.size();
         if (total == 0L) {
@@ -1538,6 +1589,7 @@ public class StatsService {
         m.put("sbPct", d.getSbPct() != null ? StatsFormatUtil.fmtPct((Double)d.getSbPct()) : "0");
         m.put("ops", d.getAvg() != null && d.getObp() != null && d.getSlg() != null ? StatsFormatUtil.fmtDecimal((double)(d.getObp() + d.getSlg()), (int)3) : "0");
         m.put("ssi", 0);
+        m.put("qualified", Boolean.TRUE.equals(d.getQualified()));
         return m;
     }
 
@@ -1585,6 +1637,7 @@ public class StatsService {
         m.put("go", d.getGo());
         m.put("fo", d.getFo());
         m.put("goFo", d.getGoFo() != null ? StatsFormatUtil.fmtDecimal((double)d.getGoFo(), (int)2) : "-");
+        m.put("qualified", Boolean.TRUE.equals(d.getQualified()));
         return m;
     }
 

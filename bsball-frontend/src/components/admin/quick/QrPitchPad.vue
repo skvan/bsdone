@@ -59,7 +59,15 @@
             :disabled="!stealAvailable"
             @click="pickSteal"
           >{{ t('admin.quickRecord.padSteal') }}</button>
-          <!-- T3 换人：比赛未结束且无进行中打席时可用（subAvailable 由页面给，口径同引擎守卫） -->
+          <!-- #803 跑者移动：仅无进行中打席且垒上有跑者时可用（moveAvailable 由页面给） -->
+          <button
+            type="button"
+            class="qpp__menu-item"
+            role="menuitem"
+            :disabled="!moveAvailable"
+            @click="pickMove"
+          >{{ t('admin.quickRecord.padMove') }}</button>
+          <!-- T3 换人：比赛未结束即可用（subAvailable 由页面给＝引擎全局门禁 available；打席中进攻方置灰由 QrSubSheet 按队 canSub 处理） -->
           <button
             type="button"
             class="qpp__menu-item"
@@ -111,7 +119,7 @@
 
 <script setup>
 // #770 快速记录·投球键盘：好球/坏球/界外/击出四大键（≥44px 触控），
-// ⋯ 溢出菜单收纳触身球/故意四坏/盗垒（T2）/换人（T3）；底部辅助列撤销/重做/下一棒（二次确认）。
+// ⋯ 溢出菜单收纳触身球/故意四坏/盗垒（T2）/跑者移动（#803）/换人（T3）；底部辅助列撤销/重做/下一棒（二次确认）。
 // 组件不含业务逻辑：全部动作经事件上抛，由页面调引擎后刷新视图。
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -122,11 +130,13 @@ defineProps({
   canRedo: { type: Boolean, default: false },
   // T2 盗垒入口可用性：无进行中打席且垒上有人（页面算好传入）
   stealAvailable: { type: Boolean, default: false },
-  // T3 换人入口可用性：比赛未结束且无进行中打席（页面算好传入，口径同引擎守卫）
+  // #803 跑者移动入口可用性：无进行中打席且垒上有跑者（页面算好传入）
+  moveAvailable: { type: Boolean, default: false },
+  // T3 换人入口可用性：比赛未结束（页面算好传入＝引擎全局门禁 available；打席中进攻方置灰由 QrSubSheet 按队 canSub 处理）
   subAvailable: { type: Boolean, default: false }
 });
 
-const emit = defineEmits(['pitch', 'hit', 'undo', 'redo', 'next', 'steal', 'sub']);
+const emit = defineEmits(['pitch', 'hit', 'undo', 'redo', 'next', 'steal', 'move', 'sub']);
 
 const { t } = useI18n();
 
@@ -141,6 +151,11 @@ function pickExtra(kind) {
 function pickSteal() {
   menuOpen.value = false;
   emit('steal');
+}
+
+function pickMove() {
+  menuOpen.value = false;
+  emit('move');
 }
 
 function pickSub() {

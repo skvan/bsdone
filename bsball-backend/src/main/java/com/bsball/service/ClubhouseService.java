@@ -6,6 +6,7 @@ import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.PlayerEventSummaryDTO;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
+import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.model.dto.PlayerStatsByEventDTO;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
@@ -62,6 +63,7 @@ public class ClubhouseService {
     private final StatsService statsService;
     private final ClubhouseEvaluationService evaluationService;
     private final ClubhouseMilestoneService milestoneService;
+    private final EventHonorsService eventHonorsService;
     private final UserClubhouseConfigService configService;
 
     /** 配置保存与读取统一使用球员所属租户，避免跨租户浏览时的租户口径分叉。 */
@@ -157,6 +159,18 @@ public class ClubhouseService {
         Player player = findPlayer(userId);
         Map<String, Object> config = configService.getOrCreate(userId, player.getTenantId());
         return milestoneService.build(player.getId(), null, config);
+    }
+
+    /** 个人荣誉按需加载：全租户生涯已结束赛事的最佳阵容与个人奖项，不随顶部范围筛选变化。 */
+    public PlayerHonorsDto getHonors(Long userId) {
+        Player player = findPlayer(userId);
+        return eventHonorsService.playerHonors(player.getId(), player.getTenantId());
+    }
+
+    /** 公开个人主页个人荣誉：全面开放（含未认领球员），仅返回该球员的生涯荣誉。 */
+    public PlayerHonorsDto getPublicHonors(Long playerId) {
+        Player player = resolvePublicPlayer(playerId);
+        return eventHonorsService.playerHonors(player.getId(), player.getTenantId());
     }
 
     public Map<String, Object> getSprays(Long userId, Long teamId, Long eventId, String requestedGameMode) {
@@ -429,6 +443,10 @@ public class ClubhouseService {
         }
         return eventRepository.findAllById(eventIds).stream()
                 .filter(event -> event.getDeletedAt() == null && Objects.equals(tenantId, event.getTenantId()))
+                // 任务 #73（M1）：公开个人主页（guest 可达）不下发私人赛事（confirmed 登记行
+                // 来自方案 A 建赛自动补登）——泄露私人赛事名/积分排名；随 events 过滤，
+                // primaryEventName/standing 自然不会命中私人赛事实例。
+                .filter(event -> !Event.SCOPE_TEAM_PRIVATE.equals(event.getEventScope()))
                 .sorted(this::compareEventPriority)
                 .toList();
     }

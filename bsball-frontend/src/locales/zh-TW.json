@@ -618,7 +618,9 @@
       "emptyTeams": "暫無可管理的球隊",
       "emptyTeamsDesc": "你還沒有被指派為任何球隊的負責人。如有疑問請聯繫聯盟管理員，也可以先去我的主場查看個人數據。",
       "actions": {
-        "quickRecord": "快速記錄"
+        "quickRecord": "快速記錄",
+        "leagueData": "聯盟數據",
+        "privateData": "私人數據"
       },
       "tabs": {
         "roster": "球隊名冊",
@@ -677,7 +679,52 @@
         "hint": "共 {n} 名球員（含暫無出賽紀錄者），點擊列查看明細。",
         "noRecordNote": "計數為 0 表示暫無出賽紀錄。",
         "empty": "暫無球員數據",
-        "settingsSaved": "數據項設定已儲存"
+        "settingsSaved": "數據項設定已儲存",
+        "scopeNoteAll": "統計含未納入排行的比賽與私人賽事",
+        "scopeNoteOfficial": "統計僅含正式賽事",
+        "scopeNotePrivate": "統計僅含私人比賽（快速紀錄）",
+        "officialSection": "正式數據",
+        "privateSection": "私人比賽數據"
+      },
+      "standing": {
+        "title": "本隊戰績",
+        "empty": "暫無戰績數據"
+      },
+      "officialGames": {
+        "title": "逐場比賽",
+        "empty": "暫無正式比賽",
+        "isHome": "主場",
+        "isAway": "客場"
+      },
+      "privateGames": {
+        "title": "私人紀錄",
+        "desc": "本隊專屬的私人比賽，僅主客兩隊相關帳號可見，不進入排行與正式統計。",
+        "create": "新建私人比賽",
+        "empty": "暫無私人比賽",
+        "loadFailed": "私人紀錄載入失敗",
+        "loadDenied": "無權查看私人紀錄",
+        "vs": "vs",
+        "statusScheduled": "未開始",
+        "statusLive": "進行中",
+        "statusFinal": "已結束",
+        "statusCancelled": "已取消",
+        "statusPostponed": "已延期",
+        "continueRecord": "繼續記錄",
+        "viewRecordSheet": "查看記錄表",
+        "dialogTitle": "新建私人比賽",
+        "opponentLabel": "對手球隊",
+        "opponentPlaceholder": "請選擇對手球隊",
+        "timeLabel": "比賽時間",
+        "timePlaceholder": "可選，預設為目前時間",
+        "venueLabel": "比賽場地",
+        "venuePlaceholder": "可選",
+        "submit": "建立並記錄",
+        "cancel": "取消",
+        "chooseOpponent": "請先選擇對手球隊",
+        "created": "私人比賽已建立，即將進入快速記錄",
+        "createFailed": "建立失敗",
+        "noQuickAccess": "目前帳號未獲快速記錄權限",
+        "noMenuAccess": "目前帳號未獲賽事選單權限，無法查看記錄表"
       },
       "import": {
         "title": "批次匯入球員",
@@ -1618,7 +1665,12 @@
       "gsFielding": "GS",
       "pitchAb": "AB",
       "bbHp": "BB+HBP"
-    }
+    },
+    "qualificationToggleLabel": "僅顯示達到上榜條件的球員",
+    "qualificationDisabled": "已顯示未達上榜條件的球員（僅包含有出賽統計紀錄的球員），排名僅供比較",
+    "qualificationNotMet": "未達上榜條件",
+    "qualificationDisabledByPosition": "按守備位置篩選時不適用上榜條件",
+    "fieldingPositionsHintOff": "已取消上榜條件篩選（僅包含有出賽統計紀錄的球員），排名僅供比較"
   },
   "player": {
     "profile": "球員資料",
@@ -2262,6 +2314,7 @@
       "statusStrikesN": "好球 {n}",
       "statusOutsN": "出局 {n}",
       "statusOnBase": "壘上 {n} 人",
+      "statusErrorsN": "失誤 {n} 個",
       "atBat": "第{order}棒 {name}",
       "vsPitcher": "投手：{name}",
       "padGridAria": "投球記錄按鍵",
@@ -2346,9 +2399,22 @@
       "stealSuccess": "盜壘成功",
       "stealFail": "盜壘失敗（出局）",
       "stealEmpty": "目前沒有可盜壘的跑者",
+      "padMove": "移動跑者",
+      "moveTitle": "跑者移動",
+      "movePickHint": "選擇要移動的跑者",
+      "moveTargetHint": "選擇移動目標",
+      "moveCauseHint": "選擇移動原因",
+      "moveCauseWildPitch": "暴投",
+      "moveCausePassedBall": "捕手漏接",
+      "moveCauseError": "失誤",
+      "moveCauseOther": "其他推進",
+      "moveTargetBlocked": "目標壘位已有跑者",
+      "moveHomeConfirm": "跑者不在三壘，確認為本壘得分？",
+      "moveHomeConfirmOk": "確認得分",
       "padSub": "換人",
       "subTitle": "換人記錄",
       "subPickTeamHint": "選擇球隊",
+      "subAbBlocked": "打席進行中，進攻方需等打席結束",
       "subPickSlotHint": "選擇被換下的槽位",
       "subPickInHint": "選擇換上球員",
       "subPoolEmpty": "板凳池沒有可上場的球員",
@@ -2429,6 +2495,8 @@
         "pitcherOther": "僅守備",
         "pitcherOutside": "僅守備",
         "pitcherHint": "可從打序中指定，或另選名冊中未進打序的球員（僅守備）。",
+        "positionAria": "守備位置",
+        "positionNone": "未指定",
         "next": "下一步",
         "prev": "上一步",
         "fullBoardLink": "改用完整秩序冊",
@@ -2765,6 +2833,9 @@
         "roleTwoWay": "二刀流",
         "rolePlayer": "球員"
       },
+      "honors": {
+        "label": "個人榮譽"
+      },
       "spray": {
         "label": "打擊落點"
       },
@@ -2791,6 +2862,36 @@
       "quickLinks": {
         "label": "快捷入口"
       }
+    },
+    "profileEdit": {
+      "entry": "編輯資料",
+      "title": "編輯個人資料",
+      "name": "姓名",
+      "nameEn": "英文名",
+      "nickname": "暱稱",
+      "gender": "性別",
+      "birthDate": "出生日期",
+      "birthPlace": "出生地",
+      "throwHand": "投球手",
+      "batHand": "擊球手",
+      "height": "身高（cm）",
+      "weight": "體重（kg）",
+      "positions": "守備位置",
+      "positionsPlaceholder": "僅用於個人展示，可多選",
+      "education": "學歷",
+      "draft": "選秀",
+      "debut": "首秀",
+      "intro": "簡介",
+      "nameRequired": "請填寫姓名",
+      "saved": "個人資料已儲存",
+      "saveFailed": "個人資料儲存失敗"
+    },
+    "honors": {
+      "subtitle": "生涯榮譽",
+      "summary": "最佳陣容 {lineup} · 個人獎項 {awards}",
+      "empty": "暫無個人榮譽",
+      "loadFailed": "個人榮譽載入失敗",
+      "bestLineup": "最佳陣容"
     },
     "publicProfile": {
       "title": "個人詳情"
@@ -3847,8 +3948,8 @@
     "ruleBatting": "打者門檻：PA ≥ {minPa}",
     "rulePitching": "投手門檻：IP ≥ {minIp}",
     "ruleLineupScope": "賽事整體資料；每名球員只進入一個位置，僅統計符合出場資格的球員",
-    "ruleAwards": "按賽事整體統計，每名球員可同時獲得多個獎項",
-    "ruleGoldGlove": "金手套門檻：守備局數 ≥ {minInnings}",
+    "ruleAwards": "按賽事整體統計；同一球員在金手套／銀棒獎內只能佔一個守位，不同獎項類型可兼得",
+    "ruleGoldGlove": "金手套門檻：守備局數 ≥ {minInnings} 局、出場 ≥ {minGames} 場、守備機會 ≥ 出場場次；達標者按綜合分（守備率 + 2 × 場均守備局數）排序",
     "ruleSilver": "銀棒獎不含投手（P），含指定打擊（DH）",
     "noPlayer": "暫無",
     "sampleSmall": "樣本較少",
@@ -3891,6 +3992,7 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "守備率",
+      "ggScore": "綜合分",
       "record": "勝-負"
     },
     "pos": {
@@ -3913,6 +4015,7 @@
       "searchPlaceholder": "輸入姓名或球隊搜尋",
       "groupPosition": "該位置出賽球員（按 {metric} 排序）",
       "groupAward": "該獎項候選球員（按 {metric} 排序）",
+      "groupAwardGoldGlove": "該獎項候選球員（達標者按綜合分排序）",
       "groupOthers": "其他出場球員（可搜尋）",
       "noCandidates": "暫無可選球員",
       "empty": "請選擇一名球員",
@@ -3926,6 +4029,7 @@
       "conflict": "該球員已在 {position}，同一球員不能佔據多個位置",
       "saveForbidden": "沒有儲存賽事榮譽的權限",
       "saveInvalid": "儲存內容不符合評選規則，請檢查後重試",
+      "awardConflict": "同一球員不能在同一獎項中佔據多個位置，請先恢復推薦或替換重複球員",
       "staleSave": "賽事榮譽已被他人修改，重新整理後將顯示最新內容"
     }
   },

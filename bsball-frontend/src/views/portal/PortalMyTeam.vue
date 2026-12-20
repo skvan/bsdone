@@ -29,13 +29,25 @@
         <header class="my-team-hero">
           <div class="my-team-hero__text">
             <p class="my-team-hero__kicker">BS BALL · MY TEAM</p>
-            <h1 class="my-team-hero__title">{{ t('portal.myTeam.title') }}</h1>
+            <!-- 任务 #806：标题=MY TEAM · 球队全称（缺省回落语言包 title；路由标签页标题仍用 meta.titleKey 原键） -->
+            <h1 class="my-team-hero__title">{{ heroTitle }}</h1>
             <p class="my-team-hero__lead">{{ t('portal.myTeam.lead') }}</p>
           </div>
           <div class="my-team-hero__actions" data-testid="my-team-actions">
             <button type="button" class="my-team-action my-team-action--quick" data-testid="my-team-quick-record" @click="goQuickRecord">
               <span class="my-team-action__num" aria-hidden="true">●</span>
               {{ t('portal.myTeam.actions.quickRecord') }}
+            </button>
+            <!-- 任务 #806：口径切换按钮（私人纪录 ↔ 联盟数据），viewMode 状态提升至本组件传给 MyTeamStatsPanel -->
+            <button
+              type="button"
+              class="my-team-action"
+              :class="{ 'my-team-action--scope-active': statsViewMode === 'official' }"
+              data-testid="my-team-scope-toggle"
+              :aria-pressed="statsViewMode === 'official'"
+              @click="toggleStatsView"
+            >
+              {{ statsViewMode === 'official' ? t('portal.myTeam.actions.privateData') : t('portal.myTeam.actions.leagueData') }}
             </button>
             <button type="button" class="my-team-action" data-testid="my-team-clubhouse-link" @click="goClubhouse">
               {{ t('portal.myTeam.nav.myClubhouse') }} →
@@ -76,6 +88,7 @@
                 ref="statsRef"
                 data-testid="my-team-stats"
                 :team="selectedTeam"
+                :view-mode="statsViewMode"
                 @open-detail="openDetail"
               />
             </el-tab-pane>
@@ -146,6 +159,8 @@ const teams = ref([]);
 const selectedTeamId = ref(null);
 const activeTab = ref('roster');
 const statsRef = ref(null);
+// 任务 #806：口径视图状态提升（private=私人默认 / official=联盟数据），hero 切换按钮驱动面板重查
+const statsViewMode = ref('private');
 
 const detailVisible = ref(false);
 const detailPlayer = ref(null);
@@ -158,6 +173,18 @@ const detailDrawerSize = computed(() =>
 const selectedTeam = computed(
   () => teams.value.find((x) => Number(x.id) === Number(selectedTeamId.value)) ?? null
 );
+
+// 任务 #806：hero 标题 = MY TEAM · 球队全称；球队名缺省回落语言包 title（防清单尚未就绪）
+const heroTitle = computed(() => {
+  const name = selectedTeam.value?.name;
+  return name ? `MY TEAM · ${name}` : t('portal.myTeam.title');
+});
+
+// 口径切换：同时切到数据 tab（快速记录旁的「联盟数据/私人数据」按钮）
+function toggleStatsView() {
+  statsViewMode.value = statsViewMode.value === 'private' ? 'official' : 'private';
+  activeTab.value = 'stats';
+}
 
 async function loadTeams() {
   teamsState.value = 'loading';
@@ -380,6 +407,11 @@ onMounted(async () => {
 .my-team-action--quick:hover {
   background: var(--bs-accent-hover);
   border-color: var(--bs-accent-hover);
+}
+/* 任务 #806：口径切换按钮激活态（official 时高亮） */
+.my-team-action--scope-active {
+  background: color-mix(in srgb, var(--bs-accent) 18%, var(--bs-hero-card));
+  border-color: var(--bs-accent);
 }
 .my-team-action__num {
   font-size: 9px;

@@ -90,7 +90,7 @@ class GameRosterValidationTest {
                 org.mockito.Mockito.mock(GameRevisionAuditService.class), gameSnapshotRepository);
         statService = new GamePlayerStatService(gamePlayerStatRepository, gameRepository,
                 eventRegistrationService, earnedRunReconstructionService,
-                org.mockito.Mockito.mock(GameFieldingAdjustmentService.class));
+                org.mockito.Mockito.mock(GameFieldingAdjustmentService.class), resourceGuard);
     }
 
     private static Event event() {

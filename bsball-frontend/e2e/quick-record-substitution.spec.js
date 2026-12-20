@@ -9,7 +9,8 @@ import {
 // 引擎级覆盖契约（PR #469 棒次口径 + 快照还原 Vl）——只 import engine.js（纯引擎零 API 依赖）：
 // ① 替补行 battingOrder=null（首格「-」）、被换下者保留棒次排上方、替补上场即建空白统计行
 // ② 换投：fieldingPitcherId 切换、pitchersUsed 登板序、新投手行 outsRecorded 从 0、原投手行保留
-// ③ 门禁：进行中打席（activeAbContext）/比赛已结束 → substitute 拒绝 + 视图 available=false
+// ③ 门禁（#804 拆分）：比赛已结束 → substitute 拒绝 + 视图 available=false；打席中仅防守方可换
+//    （进攻方拒绝，视图 teams[].canSub 按队区分：防守 true / 进攻 false）
 // ④ undo 快照式复原换人（lineup/bench/starters/slotSubHistory/substitutions/pitchersUsed 全回滚）
 // ⑤ transactionId 每笔 uuid 唯一（undo 后重新换人也是新 uuid，后端幂等键不冲突）
 // ⑥ 快照还原：私有键（quickRecord*）优先 + LiveGame Vl 键（lineupStarterIds/slotSubHistory/
@@ -162,10 +163,12 @@ test.describe('T3 换人·引擎级（node 直测）', () => {
     expect(s.substitutions[0].transactionId.length).toBeGreaterThan(10);
     // 日志行（summarizeTeamDiff 同口径）
     expect(s.eventLog.at(-1)).toContain('【主队】第2棒 主2(C) → 替补一(C)');
-    // 视图：板凳池排除 unavailable 与阵容成员；槽位显示当前占用者
+    // 视图：板凳池排除阵容成员；#804 再上场放开后被换下者回池（unavailable 仅记录语义，池中可见）
     const view = e.getSubstitutionView();
     expect(view.available).toBe(true);
-    expect(view.teams[1].pool).toEqual([]);
+    expect(view.teams[1].pool).toEqual([
+      expect.objectContaining({ playerId: 102, name: '主2', position: 'C' })
+    ]);
     expect(view.teams[1].slots[1]).toMatchObject({ playerId: 401, battingOrder: null, position: 'C' });
   });
 
@@ -198,15 +201,30 @@ test.describe('T3 换人·引擎级（node 直测）', () => {
     // DTO 源头状态：pitchersUsed 顺序即登板序（ip 三分制派生在 persistence 出口，UI 级断言）
   });
 
-  test('门禁：进行中打席/比赛已结束拒绝换人；undo 复原换人全量回滚', async () => {
+  test('门禁（打席中防守可换/进攻拒绝、比赛已结束拒绝）；undo 复原换人全量回滚', async () => {
     const e = makeEngine();
     e.syncBenchPool('home', [{ playerId: 401, name: '替补一', number: '40', position: '1B' }]);
-    // 进行中打席（与 T2 盗垒同口径）
+    e.syncBenchPool('away', [{ playerId: 301, name: '替补A', number: '30', position: '1B' }]);
+    // #804 门禁拆分：上半局客队进攻/主队防守，打席进行中防守方（主队）可换、进攻方（客队）拒绝
     e.recordBall('ball');
-    expect(e.getSubstitutionView().available).toBe(false);
-    expect(e.substitute({ team: 'home', slot: 2, outPlayerId: 102, inPlayerId: 401 }).ok).toBe(false);
-    e.undo(); // 回退该球（快照在动作前）
-    expect(e.getSubstitutionView().available).toBe(true);
+    const abView = e.getSubstitutionView();
+    expect(abView.available).toBe(true, '全局门禁仅比赛未结束（打席中不从菜单层禁用）');
+    expect(abView.activeAb).toBe(true);
+    expect(abView.teams[1].canSub).toBe(true, '防守方（主队）打席中可换');
+    expect(abView.teams[0].canSub).toBe(false, '进攻方（客队）打席中不可换');
+    const awayBlocked = e.substitute({ team: 'away', slot: 2, outPlayerId: 202, inPlayerId: 301 });
+    expect(awayBlocked.ok).toBe(false);
+    expect(awayBlocked.reason).toContain('打席进行中');
+    // 防守方打席中换人成功 → undo 回退该次换人（仍处打席中）
+    expect(e.substitute({ team: 'home', slot: 2, outPlayerId: 102, inPlayerId: 401 }).ok).toBe(true);
+    e.undo();
+    expect(e.getState().substitutions).toHaveLength(0);
+    expect(e.getState().lineup.home[1].playerId).toBe(102);
+    e.undo(); // 回退该球（快照在动作前）→ 打席结束，两侧门禁解除
+    const viewAfterUndo = e.getSubstitutionView();
+    expect(viewAfterUndo.activeAb).toBe(false);
+    expect(viewAfterUndo.teams[0].canSub).toBe(true);
+    expect(viewAfterUndo.teams[1].canSub).toBe(true);
     // 正常换人 → undo 全量回滚
     expect(e.substitute({ team: 'home', slot: 2, outPlayerId: 102, inPlayerId: 401 }).ok).toBe(true);
     e.undo();
@@ -333,7 +351,7 @@ test.describe('T3 换人·UI 级（local mocked）', () => {
     await expect(page.locator('.qsub__team', { hasText: '主队E2E' })).toContainText('3 人可上场');
     await expect(page.locator('.qsub__team', { hasText: '客队E2E' })).toBeDisabled();
 
-    // 第一次换人：第 2 棒 主2 → 主册10；摘要无换投提示（守位/棒次快照 fixture 全空位）
+    // 第一次换人：第 2 棒 主2 → 主册10；摘要无换投提示（非换投）
     await page.locator('.qsub__team', { hasText: '主队E2E' }).click();
     await page.locator('.qsub__row', { hasText: '第2棒' }).click();
     await page.locator('.qsub__row', { hasText: '主册10' }).click();
@@ -344,9 +362,10 @@ test.describe('T3 换人·UI 级（local mocked）', () => {
     await page.locator('.qsub__confirm').click();
     await expect(page.locator('.qsub__sheet')).toBeHidden();
 
-    // 第二次换人：第 3 棒 主3 → 主册11（板凳池减员 → 2 人可上场）
+    // 第二次换人：第 3 棒 主3 → 主册11（#804 再上场放开：换下者回池标 unavailable，
+    // 池仍 3 人可上场 = 主2（回池）/主册11/主册12）
     await openSubSheet(page);
-    await expect(page.locator('.qsub__team', { hasText: '主队E2E' })).toContainText('2 人可上场');
+    await expect(page.locator('.qsub__team', { hasText: '主队E2E' })).toContainText('3 人可上场');
     await uiSubstitute(page, { slotText: '第3棒', inText: '主册11' });
 
     await manualSave(page, m);
@@ -365,13 +384,12 @@ test.describe('T3 换人·UI 级（local mocked）', () => {
       expect(s.teamId).toBe(12);
       expect(s.inning).toBe(1);
       expect(s.topBottom).toBe('top');
-      expect(s.outPosition).toBeNull(); // fixture 行守位全空 → null（Eo 出口口径）
-      expect(s.inPosition).toBeNull();
       expect(typeof s.transactionId).toBe('string');
       expect(s.transactionId.length).toBeGreaterThan(10);
     }
-    expect(dto.substitutions[0]).toMatchObject({ slot: 2, outPlayerId: 102, inPlayerId: 110 });
-    expect(dto.substitutions[1]).toMatchObject({ slot: 3, outPlayerId: 103, inPlayerId: 111 });
+    // M1（#814 评审）后夹具打序行落守位码：out=槽位现任实际守位码；in=上场替补继承同槽守位
+    expect(dto.substitutions[0]).toMatchObject({ slot: 2, outPlayerId: 102, inPlayerId: 110, outPosition: 'C', inPosition: 'C' });
+    expect(dto.substitutions[1]).toMatchObject({ slot: 3, outPlayerId: 103, inPlayerId: 111, outPosition: '1B', inPosition: '1B' });
 
     // ── save-live DTO：打序行口径（棒次属该槽先发；替补 null 排其下；GS 先发 1 替补 0）──
     // away 无换人走基线（listOrder 0-9）；home 槽位循环：101→10、102→11、110→12、
@@ -408,25 +426,29 @@ test.describe('T3 换人·UI 级（local mocked）', () => {
     expect(snap.quickRecordPitchersUsed.home).toEqual([101]);
     expect(snap.homeFieldingPitcherId).toBe(101); // 非换投不变
     // 事件日志：subLine 权威格式
-    expect(snap.eventLog.at(-1)).toContain('【主队E2E】第3棒 主3(-) → 主册11(-)');
+    expect(snap.eventLog.at(-1)).toContain('【主队E2E】第3棒 主3(1B) → 主册11(1B)');
   });
 
-  test('门禁（进行中打席禁用/undo 恢复/终局入口消失）＋换投（新投手行登板序/outsRecorded 从 0）', async ({ page }) => {
+  test('门禁（打席中防守可换/进攻置灰、undo 恢复/终局入口消失）＋换投（新投手行登板序/outsRecorded 从 0）', async ({ page }) => {
     const m = await openRecordedPage(page);
 
     // 先给原投手 101 记 1 出局（三振）——供换投后「新投手行 outsRecorded 从 0」的对照
     await recordStrikeoutSwing(page);
     await expect(page.locator('.qsb__count--outs .qsb__dot.is-on')).toHaveCount(1);
 
-    // 门禁：进行中打席（1 坏球）→ ⋯ 菜单换人项禁用；undo 后恢复可用
+    // #804 门禁拆分：进行中打席（1 坏球）→ ⋯ 菜单换人入口仍可用；浮层内防守方（主队）可点，
+    // 进攻方（客队）置灰＋打席提示；撤销该球后打席结束，门禁解除
     await clickPad(page, 'ball');
     await page.locator('.qpp__more').click();
-    await expect(page.locator('.qpp__menu-item', { hasText: '换人' })).toBeDisabled();
-    await page.locator('.qpp__more').click(); // 关菜单
-    await page.locator('.qpp__aux-btn', { hasText: '撤销' }).click();
-    await page.locator('.qpp__more').click();
     await expect(page.locator('.qpp__menu-item', { hasText: '换人' })).toBeEnabled();
-    await page.locator('.qpp__more').click();
+    await page.locator('.qpp__menu-item', { hasText: '换人' }).click();
+    await expect(page.locator('.qsub__sheet')).toBeVisible();
+    await expect(page.locator('.qsub__team', { hasText: '主队E2E' })).toBeEnabled();
+    await expect(page.locator('.qsub__team', { hasText: '客队E2E' })).toBeDisabled();
+    await expect(page.locator('.qsub__ab-blocked')).toContainText('打席进行中');
+    await page.locator('.qsub__cancel').click();
+    await expect(page.locator('.qsub__sheet')).toBeHidden();
+    await page.locator('.qpp__aux-btn', { hasText: '撤销' }).click();
 
     // 换投：slot 1 现任投手徽标 → 摘要带换投提示 → 确认
     await openSubSheet(page);

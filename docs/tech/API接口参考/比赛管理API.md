@@ -232,18 +232,22 @@ EventService --> EventRepository
 ## 附录：接口清单与示例
 
 ### 赛事（Event）
-- GET /event/list?page=&pageSize=&sortProp=&sortOrder=
+- GET /event/list?page=&pageSize=&sortProp=&sortOrder=&eventScope=
   - 作用：分页查询赛事列表
+  - 赛事类型（任务 #67 数据边界一期）：可选 `eventScope` 参数过滤（值域 `official` 正式赛事 / `team_private` 球队私人；非法值按不过滤处理）。上下文行为：门户上下文（无 `X-Scope-Context: manage` 头）强制仅返回 `official`，私人赛事不公开展示；管理上下文（manage 头，含不受限 admin 与窄读球队负责人）全量可见、可按参数筛选，admin 保留编辑纠偏控制权。门户赛事列表（PortalEvents）与管理端共用本端点，靠上下文头分流。
   - 参考：`EventApi.java:51-55`
 - GET /event/{id}
   - 作用：获取单个赛事详情
   - 响应：附带 `specialRules` 字段（`{extraBatter, forceHalf, ohtaniRule}` 联赛特殊规则生效值；未挂联赛 / 无记录按默认兜底；Issue #275/#525，见文末专题）
+  - 门户 404（任务 #70 数据边界二期 D1）：非管理上下文请求 `event_scope=team_private` 的私人赛事返回 404（文案「赛事不存在或已删除」），与不存在口径一致不泄露存在性；管理上下文（manage 头）不受限可见，admin 保留控制权。契约细节见文末专题「球队私人赛事与私人比赛通道」。
   - 参考：`EventApi.java:57-64`
 - POST /event/create
   - 作用：创建赛事
+  - 赛事类型（任务 #67）：请求体新增 `eventScope`（值域 `official`/`team_private`），缺省 `official`；白名单校验，非法值返回 400（文案「不支持的赛事类型：xxx」）。私人赛事由系统自动维护（二期）但 admin 保留控制权。
   - 参考：`EventApi.java:66-70`
 - PUT /event/update/{id}
   - 作用：更新赛事
+  - 赛事类型（任务 #67）：请求体 `eventScope` 缺省时沿用存量值（防旧客户端把 `team_private` 翻回 `official`）；显式传值走白名单校验，非法值 400。
   - 参考：`EventApi.java:78-82`
 - DELETE /event/delete/{id}
   - 作用：删除赛事（软删除）
@@ -278,6 +282,10 @@ EventService --> EventRepository
 - POST /game/create
   - 作用：创建比赛
   - 参考：`GameApi.java:95-99`
+- POST /game/private
+  - 作用：快录新建私人比赛（任务 #70 数据边界二期；MY TEAM 门户入口，不走正式赛程逻辑）
+  - 契约：主队/对手必填，时间/场地可选；固定挂本队私人赛事（lazy 创建）、`status=scheduled`、比分 0:0；返回 `{id, eventId}` 供前端直接跳快速记录页。**旁路排赛报名制门槛**（见「排赛报名制门槛」小节的例外说明）。权限/守卫/可见性见文末专题「球队私人赛事与私人比赛通道」。
+  - 参考：`GameApi.java:157-167`
 - PUT /game/update/{id}
   - 作用：更新比赛
   - 参考：`GameApi.java:101-105`
@@ -503,6 +511,7 @@ EventService --> EventRepository
 - 历史赛事（require_roster=false）不校验（决策 8 宽松口径，照顾存量比赛）。
 - `require_roster` 创建时定型：编辑赛事一律沿用存量值（无 UI 开关，防请求体缺省把存量 false 赛事翻转）。
 - 排赛选队候选：`GET /event/{eventId}/game-team-options`（见《球队球员API》）；联盟解散守卫同步改为「名下赛事全部 ended 才可解散」（决策 6）。
+- 例外（任务 #70 数据边界二期）：`POST /game/private` 不走本门槛——私人赛事 `requireRoster=false` 且建赛时主客两队自动补登 `bs_event_team`（confirmed），见文末专题。
 
 ## 特殊规则：联赛收费能力 + 赛事级规则（Issue #275 / #274 / #525 / #479）
 
@@ -536,7 +545,7 @@ EventService --> EventRepository
 
 赛事状态为 `ended` 后，管理台「赛事管理」列表显示「荣誉评选」入口（权限点 `business:event:games`）。页面（标题「赛事荣誉」）含「最佳阵容」与「个人奖项」两个 Tab：系统按赛事整体数据实时推荐，主办方可人工替换后保存；**仅保存人工调整行，无行=系统推荐**。
 
-个人奖项四类：`MVP`（赛事最有价值球员）、`BEST_PITCHER`（最佳投手）、`GOLD_GLOVE`（金手套，按守位各一项）、`SILVER_SLUGGER`（银棒奖，除投手外按守位各一项）。同一球员可同时获得多个奖项；最佳阵容（系统推荐与人工保存）均不允许同一球员占据多个守位：人工行先占位，其余位置按候选稀缺度依次选人，推荐全局去重。
+个人奖项四类：`MVP`（赛事最有价值球员）、`BEST_PITCHER`（最佳投手）、`GOLD_GLOVE`（金手套，按守位各一项）、`SILVER_SLUGGER`（银棒奖，除投手外按守位各一项）。最佳阵容（系统推荐与人工保存）不允许同一球员占据多个守位；个人奖项按类型内去重：金手套各守位、银棒奖各守位各自不允许同一球员占两个守位（人工行先占位，其余守位按候选稀缺度依次选人，推荐排除已选球员），不同奖项类型之间仍可兼得（如 MVP + 金手套 + 银棒奖可同人）。
 
 ### 端点
 
@@ -564,7 +573,7 @@ EventService --> EventRepository
 ```
 
 - `selections`：最佳阵容逐位置选择；`position` 去空格转大写后须属于当前运动类型位置集（棒球：C/P/1B/2B/3B/SS/LF/CF/RF/DH；垒球：C/P/1B/2B/3B/SS/LF/CF/RF/XF/DH；`gameMode` 空值按 BASEBALL）。同一位置不得重复，同一 `playerId` 不得出现在多个位置。
-- `awards`：`awardType` 白名单 `MVP/BEST_PITCHER/GOLD_GLOVE/SILVER_SLUGGER`（大小写不敏感）。`MVP`/`BEST_PITCHER` 不得携带 `position`；`GOLD_GLOVE` 位置集为棒球 C/P/1B/2B/3B/SS/LF/CF/RF，垒球另含 XF（不含 DH）；`SILVER_SLUGGER` 位置集为棒球 C/1B/2B/3B/SS/LF/CF/RF/DH，垒球另含 XF（不含 P）。同一 `(awardType, position)` 不得重复；跨奖项允许同一球员。
+- `awards`：`awardType` 白名单 `MVP/BEST_PITCHER/GOLD_GLOVE/SILVER_SLUGGER`（大小写不敏感）。`MVP`/`BEST_PITCHER` 不得携带 `position`；`GOLD_GLOVE` 位置集为棒球 C/P/1B/2B/3B/SS/LF/CF/RF，垒球另含 XF（不含 DH）；`SILVER_SLUGGER` 位置集为棒球 C/1B/2B/3B/SS/LF/CF/RF/DH，垒球另含 XF（不含 P）。同一 `(awardType, position)` 不得重复；同一 `GOLD_GLOVE` 或同一 `SILVER_SLUGGER` 内同一 `playerId` 不得占据多个守位；跨奖项类型允许同一球员。
 - 非空 `playerId` 必须在本赛事出场球员池中；已软删球员的既有手工行（同键同人）放行以保留球队快照。
 - **全量替换语义**：`selections`/`awards` 为 `null` 表示本次不修改该类别；非 null 时以请求为准——请求中未出现的既有位置/奖项行会被删除，`playerId=null` 删除该键人工行（恢复推荐）。
 - **并发校验**：`expectedVersion` 非空时，服务在赛事行悲观锁内比对当前人工行指纹；不一致返回业务码 409「赛事荣誉已被他人修改，请刷新后重试」。缺省/null 表示不校验（兼容旧客户端）。
@@ -572,23 +581,23 @@ EventService --> EventRepository
 ### 响应（`Result<EventHonorsDto>`）
 
 - `eventId/eventName/gameMode/status`：赛事信息。
-- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`，`minIp = 最多应赛场次 × 1`，`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局）。
+- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts/goldGloveMinGames`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`，`minIp = 最多应赛场次 × 1`，`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局），`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`（金手套出场场次门槛）。
 - `slots[]`：最佳阵容，按运动类型固定位置顺序返回；每项 `position/recommended/selected/manual/qualified/candidates[]`：
   - `recommended`：系统推荐球员（无球员为 null）；`selected`：当前生效球员（有人工行时为人工球员，否则等于 `recommended`）；`manual`：是否存在人工调整；`qualified`：系统推荐是否达到门槛；`candidates[]`：该位置资格球员（整体 OPS 降序 / 投手 ERA 升序，最多 30 人）。
 - `awards[]`：四项个人奖项展开后的逐项视图，字段与 `slots` 相同（`awardType` + `position`，非位置类奖项 `position` 为空串）。
-- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct`。
+- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct,ggScore`（`ggScore` 为金手套综合分）。
 - `participants[]`：本赛事全部出场球员（整体打击榜 ∪ 投球榜 ∪ 守备榜按球员去重），`stats` 为 `{batting,pitching,fielding}` 分组（无数据的组为 null），供替换对话框使用。
 - `version`：当前人工行（最佳阵容 + 个人奖项）状态指纹；无人工行时为空状态指纹。保存时回传可避免并发覆盖。
 
 ### 评选口径（赛事整体）
 
-- **位置资格**：位置只决定候选资格，不参与统计口径。资格集来自 `bs_game_fielding_pos_stat`（逐位置守备统计，主）+ `bs_game_player_stat.position/first_position`（兜底/历史兼容）；统一去空格转大写，`XF1/XF2` 归一为 `XF`，`PH/PR/EP/OF/IF` 等非守位码忽略；过滤软删赛事/比赛/统计行与 `include_stats_in_ranking=false` 的比赛。
+- **位置资格**：位置只决定候选资格，不参与统计口径。资格集来自 `bs_game_fielding_pos_stat`（逐位置守备统计，主）+ `bs_game_player_stat.position/first_position`（兜底/历史兼容）；统一去空格转大写，`XF1/XF2` 归一为 `XF`，`PH/PR/EP/OF/IF` 等非守位码忽略；过滤软删赛事/比赛/统计行、`include_stats_in_ranking=false` 的比赛与 `event_scope` 非 `official` 的赛事（任务 #67：私人赛事不参与评选）。
 - **击球员位置（含 DH/XF）**：整体打击榜（`positionCode=null`、不套用资格线、OPS 降序、最多 500）按位置资格过滤后保留前 30 人为候选；推荐 = 第一个打席数 ≥ `minPa` 的球员，无人达标取第一名并 `qualified=false`。
 - **投手 P**：整体投球榜（不套用资格线、ERA 升序、最多 500）前 30 人为候选；推荐 = 第一个投球出局数 ≥ `minIp × 3` 的球员（`StatsFormatUtil.baseballIpToOuts` 换算），无人达标取第一名并 `qualified=false`。
 - **MVP**：整体打击榜第一个打席数 ≥ `minPa` 的球员；无位置资格限制。
 - **最佳投手**：与 P 位口径相同。
-- **金手套**：按位置守备榜（`bs_game_fielding_pos_stat`，`minOuts=0`、守备率降序、最多 30 人）；垒球 XF 分别查询 `XF/XF1/XF2` 后按球员合并 PO/A/E 并重算守备率。推荐 = 第一个守备出局数 ≥ `goldGloveMinOuts` 的球员；老赛事无逐位置数据时回落球员级守备榜（按位置筛选、`inn` 换算出局），仍无人达标取第一名并 `qualified=false`。人工替换的金手套球员按守备口径取数：该守位候选 → 球员级守备榜 → 档案兜底，不混入打击/投球数据。
-- **银棒奖**：除投手外的各守位（棒球含 DH，垒球含 XF），使用与最佳阵容相同的整体打击榜 + 位置资格，取第一个打席达标者。
+- **金手套**：按位置守备榜（`bs_game_fielding_pos_stat`，`minOuts=0`、守备率降序、最多 500 人）逐守位聚合；垒球 XF 分别查询 `XF/XF1/XF2` 后按球员合并 PO/A/E 并重算守备率。**硬门槛**（逐位置赛事整体，同时满足）：守备出局数 ≥ `goldGloveMinOuts`、出场场次 ≥ `goldGloveMinGames`、守备机会（PO+A+E）≥ 出场场次。**达标者按综合分排序**：`综合分 = 守备率 + 2 × 场均守备局数`（场均守备局数 = 守备局数 ÷ 最多应赛场次），同分依次比守备率、守备局数、出场场次、playerId；推荐 = 达标者中第一个未被同类型其他守位占用的球员。某守位无人达标（或达标者均被同类型占位）时按守备率第 1 名回落并标 `qualified=false`；老赛事无逐位置数据时回落球员级守备榜（按位置筛选、`inn` 换算出局、最多 500 人），口径相同。候选列表 = 达标者（综合分降序）在前 + 未达标（守备率降序）在后，最多 30 人。人工替换的金手套球员按守备口径取数：该守位候选 → 球员级守备榜 → 档案兜底，不混入打击/投球数据。
+- **银棒奖**：除投手外的各守位（棒球含 DH，垒球含 XF），使用与最佳阵容相同的整体打击榜 + 位置资格，取第一个打席达标者；各守位同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人，已选球员从后续守位排除；人工守位推荐允许自身）。
 - **球队归属**：榜单输出球员当前所属队；服务按本赛事「球员×出场球队」场次覆盖为赛事归属队（并列取球队 ID 小者），保存人工行的 `team_id` 快照同口径；快照缺失时依次回退出场队、球员当前所属队。
 
 ### 校验与错误
@@ -596,10 +605,52 @@ EventService --> EventRepository
 - 赛事不存在/已软删：404「赛事不存在」。
 - 非全局查询模式赛事租户与当前租户不一致：403「无权管理该赛事」；赛事管理权守卫失败：403「无权管理该赛事」；全局查询模式跳过租户比对，统计仍使用赛事 `tenantId`。
 - 赛事状态非 `ended`：400「赛事结束后才能评选赛事荣誉」。
-- 保存：位置非法 400「无效的位置：X」；位置重复 400「位置重复：X」；球员未在本赛事出场 400「该球员未在本赛事出场」；同一球员占据多个位置 400「同一球员不能占据多个位置」；未知奖项 400「无效的奖项类型：X」；奖项位置不在白名单 400「无效的奖项位置：X」；MVP/最佳投手带位置 400「该奖项无需指定位置：X」；奖项键重复 400「奖项重复：…」。
+- 保存：位置非法 400「无效的位置：X」；位置重复 400「位置重复：X」；球员未在本赛事出场 400「该球员未在本赛事出场」；同一球员占据多个位置 400「同一球员不能占据多个位置」；未知奖项 400「无效的奖项类型：X」；奖项位置不在白名单 400「无效的奖项位置：X」；MVP/最佳投手带位置 400「该奖项无需指定位置：X」；奖项键重复 400「奖项重复：…」；同一球员占据同一 `GOLD_GLOVE`/`SILVER_SLUGGER` 的多个守位 400「同一球员不能获得同一奖项的多个位置」。
 - 并发保存：`expectedVersion` 与当前人工行指纹不一致：业务码 409「赛事荣誉已被他人修改，请刷新后重试」。
 - 保存对赛事行加悲观锁（`EventRepository.findByIdForUpdate`）串行化并发写入；保存后返回与 GET 相同结构。
 - 迁移：`V20261202100000__event_best_lineup_slot.sql`（`bs_event_best_lineup_slot`，唯一约束 `(event_id, position)`，最佳阵容人工行）与 `V20261202110000__event_award.sql`（`bs_event_award`，唯一约束 `(event_id, award_type, position)`，个人奖项人工行）。两表均只存人工调整行，系统推荐不落库。
+
+## 球队私人赛事与私人比赛通道（任务 #70 数据边界二期）
+
+### 私人赛事自动维护（getOrCreateTeamPrivateEvent）
+
+- 归属锚点：`bs_event.owner_team_id`（迁移 `V20261218110000__event_owner_team_id.sql`，BIGINT NULL）。选 owner_team_id 专列而非 name 匹配：name 可被 admin 改，不作查找依据；部分唯一索引 `uq_event_owner_team_active`（`WHERE deleted_at IS NULL AND event_scope='team_private'`）保证每队至多一个在世私人赛事，lazy 首建的并发由唯一约束兜底（捕获冲突后重查，幂等；PR #813 Major 5 后事务结构见下文「任务 #73 边界修复」M4 更新）。
+- 创建时机：首次快录建赛触发（`getOrCreateTeamPrivateEvent(tenantId, teamId)`，宿主 `EventService`，`EventRegistrationService` 转发）；不做历史批量补建；未建过时查询端点返回 `eventId=null`（不「浏览即建」）。
+- 固定值：`name='{球队名}私人纪录'`（简体）、`leagueId=null`、`eventScope='team_private'`、`status='draft'`（赛事状态不参与统计过滤；门户赛事列表一期已强制 official，天然不可见）、`requireRoster=false`。
+- admin 控制权：管理端赛事列表天然可见可编辑（一期机制）；受限身份守卫 `assertCanManageEvent` 对 `leagueId=null` 的私人赛事一律 403（非其联盟举办，联盟管理员无特殊权）。球队软删/解散不级联删除私人赛事（最小做法：私人赛事与比赛记录保留，受 admin 管辖；解散守卫会先被「存在未开打的比赛」拦下）。
+- 参考：`EventService.java:173-227`（PR #813 Major 5 后三段式：主入口 + 查+建主体 + 新事务重查）
+
+### POST /game/private（快录新建私人比赛）
+
+- 权限（`ResourceGuard.assertCanCreatePrivateGame`）：不受限 admin 直通；受限身份须同时满足 `quick_record` 功能授权 ＋ 操作者绑定球队含主队（homeTeamId），否则 403「无权创建私人比赛」。本端点未登记 `sys_api`（`ApiPermissionService` 对未登记路径默认放行），服务层守卫是唯一权限闸门。
+- 请求体：`homeTeamId`（主队＝操作者绑定球队，必填）、`awayTeamId`（对手，必填；校验本租户存在、未软删、与主队互异）、`gameTime`（可选 String）、`venue`（可选）、`remark`（可选）；`gameday` 由后端从 `gameTime` 前 10 字符派生。
+- 固定行为：挂 `getOrCreateTeamPrivateEvent` 的私人赛事；`status='scheduled'`、比分 0:0、`gameMode` 沿用赛事值、赛制字段走 `normalizeTournamentFields`；**旁路 `assertGameTeamsEligible` 报名门槛**（私人赛事无报名流程），主客两队幂等补登 `bs_event_team`（status=confirmed）。
+- 返回：`Result.ok({id, eventId})`——前端直接跳快速记录页 `events/:eventId/games/:gameId/quick`（路由守卫 `meta.feature=quick_record` 走 `hasQuickRecordGate`）。
+- 参考：`GameApi.java:157-167`、`GameService.java:629`
+
+### GET /team/{teamId}/private-games（MY TEAM 私人纪录分区数据源）
+
+- 守卫：`assertCanManageTeam(teamId)`——依据 EffectiveScope（不受限 admin 直通；受限身份须绑定球队含 teamId，否则 403），与是否显式传 `X-Scope-Context: manage` 头无关；该头仅影响 player-stats 等端点的口径分流与窄读（任务 #815 评审：原表述不准确）。
+- 响应（任务 #73 M3，D-1 拍板=聚合）：`{eventId, privateEventName, games[], opponentOptions[]}`——两路聚合：本队为 owner 的私人赛事 ∨ 本队 confirmed 登记派生的私人赛事（含客队参赛场次，方案 A 建赛补登行派生），按 eventId 去重后合并比赛，按 `gameTime` 升序（nullsLast）＋ id 次序排序。`eventId`/`privateEventName` 仅指向本队 owner 赛事（新建私人比赛的挂载点，未建过时 null，不指向他队赛事）；`games` 每项自带 `eventId`（跳转按项取）；`opponentOptions` 仍为本租户未删球队宽投影（已滤本队；对手名由前端主/客判断后按 id→name 映射，契约最小改动未新增映射结构）。本队无 owner 赛事且无 confirmed 登记时 `games=[]`。
+- 参考：`TeamApi.java:136-179`（PR #813 Blocker 2 后含入口租户归属校验）
+
+### GET /team/{teamId}/official-games（MY TEAM 联盟口径逐场比赛列表，任务 #806）
+
+- 用途：MY TEAM 数据页联盟口径视图的逐场比赛列表（戰績卡复用 `/stats/standings` 零后端改动，本端点仅承载逐场列表）。
+- 守卫：`assertCanManageTeam(teamId)`——依据 EffectiveScope，与 private-games 同模式（不受限 admin 直通；受限身份须绑定球队含 teamId；与是否显式传 manage 头无关）；租户口径取 `requiredTenantId()`。
+- 查询参数：`eventIds`（可选，逗号分隔；任务 #815 评审：多值过滤，非法项跳过，优先于 `eventId`）、`eventId`（可选单值，兼容保留）、`years`（可选，重复参数或逗号分隔；按比赛年份 `gameday` 优先、`gameTime` 前缀回退，Java 层过滤）、`gameMode`（可选，任务 #815 评审：`BASEBALL`/`SOFTBALL` 大写归一，非法值不过滤；按赛事 gameMode 过滤，赛事空值回退 BASEBALL，照 standings gameFilterOptions 口径）、`page`（默认 1）、`size`（默认 20，上限 500 对齐 getStandings；任务 #815 评审：分页 long 计算，`page*size` int 溢出不再 500）。
+- 口径：本租户 + 未软删（比赛与赛事）+ `event_scope='official'`（空回退 official，JPQL `join Event e on g.eventId = e.id`）+ 主/客队＝teamId；**含全部状态**（scheduled/live/final/…，前端列表显示状态标签）；按 `gameTime` 降序（ISO 字符串降序＝时间降序，null 后置）＋ id 降序。
+- 返回：`PageResult`（`list/total`），行字段：`id/eventId/eventName/gameTime/gameday/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName`——`eventName` 由 eventId→Event.name 映射；对手名含已解散球队（`findByIdInIncludingDissolved`，历史对手仍可读，照 standings 队名口径）；`isHome` 由主/客判断后端算好。总数 0 时返回 `code=1000, msg=no_data` 与空分页。
+- 参考：`TeamApi.java` officialGames/officialGameRow、`GameRepository.findOfficialGamesForTeam`
+
+### 归属校验与可见性
+
+- 写入守卫（`ResourceGuard.hasQuickRecordGrantForGame`）：比赛所属赛事 `event_scope=team_private` 时，quick_record 通道要求操作者绑定球队含**主队**才可写（save-live / live-snapshot / lineup-snapshot 全走此守卫）；正式比赛沿用既有「或」口径不变；不受限 admin 直通。读取端（PR #813 评审 Minor 7 修正：原描述「限主队∨客队∨admin」与实现不符）：比赛详情 `GET /game/{id}` 与 live-snapshot 读在非 manage 上下文按 id 直达宽读（仅存在性/租户校验，无主队∨客队限制，弱边界与下方「公开记分页按比赛 ID 直达仍可看」标注同源）；管理上下文名册/球员统计由既有 manage 域查询（visibleEventIds 可见域）天然包含。
+- 赛事级可见（visibleEventIds）：私人比赛创建时主客两队幂等补登 `bs_event_team`（confirmed），`ScopeQuerySupport.visibleEventIds` 的「球队参赛派生」天然覆盖主客两队绑定账号——`GameService.get/list` 管理上下文可见性零特判，前端比赛列表/快录入口自然可见。
+- 门户 404 收口（D1）：`EventService.get` 非 manage 上下文对 `team_private` 返回 404（`EventService.java:129`）；`GameService.list` 带 `eventId` 且非 manage 上下文命中 `team_private` 赛事返回空列表（`GameService.java:155`，不泄露）；PR #813 评审 Major 3 后非 manage 上下文进一步在列表 spec 中统一排除 `team_private` 赛事（`GameService.java:171/191`），不带 eventId 的门户聚合路径（teamId/eventIds）同样不泄露。
+- 任务 #73 边界修复：B1 `EventRegistrationService.eventRestricted` 对 `team_private` 直接 false（方案 A 补登行不再锁死快录选人池/阵容/统计首记/名单链路，性能：先 exists 快判，仅已判 restricted 场景多一次 findById 主键查）；B2 `ResourceGuard.assertCanManageGame` team 分支对私人比赛仅放行主队（客队负责人 403）；M1 公开个人主页 `ClubhouseService.confirmedEvents` 过滤私人赛事（primaryEventName/standing 连带不命中）；M2 `listEventTeams` 非 manage 上下文命中私人赛事返回 404（roster 端点放行，私人赛空池无实质泄露）；m3 `listTeamRegistrations` 过滤私人赛事行（报名列表语义不含私人赛）；M4（PR #813 Major 5 更新）：`getOrCreateTeamPrivateEvent`「查+建」整体进 REQUIRES_NEW 独立事务（冲突异常自然传播触发内层 rollback-on-exception，外层事务不受殃及），winner 重查再开一层 REQUIRES_NEW（PG 同事务 aborted 25P02 不可重查）；并发首建幂等成功，真实链路不再 500。
+- 弱边界（PR 标注）：公开记分页按比赛 ID 直达仍可看——产品口径「不进全库资料」已由统计收口达成，记分表展示不属数据边界。
+- MY TEAM 展示：球员数据 tab 顶部「私人纪录」分区（比赛列表：时间/对手/状态/比分；live/scheduled「继续记录」跳快录，final「查看记录表」跳 AdminGameDetail）＋「正式数据」区块分区展示；i18n 五语 `portal.myTeam.privateGames`。admin 赛程列表（Games）不需改动（admin 不受限天然可见）。
 
 ---
 

@@ -12,6 +12,7 @@ import {
   goldGloveInnings,
   buildReplacementOptions,
   detectLineupConflict,
+  detectAwardConflict,
   isHonorsDirty,
   countManual,
   buildHonorsPayload
@@ -80,6 +81,23 @@ test('跨位置冲突：同一球员不允许占据多个位置', () => {
   assert.equal(detectLineupConflict(draft, 'SS', 7), null);
   assert.equal(detectLineupConflict(draft, '2B', 8), null);
   assert.equal(detectLineupConflict(draft, '2B', null), null);
+});
+
+test('同类型奖项冲突：金手套/银棒奖内同一球员不允许占两个守位，跨类型不冲突', () => {
+  const effective = {
+    'GOLD_GLOVE|SS': 7,
+    'GOLD_GLOVE|C': null,
+    'SILVER_SLUGGER|DH': 7,
+    'MVP|': 7
+  };
+  assert.equal(detectAwardConflict(effective, 'GOLD_GLOVE', 'C', 7), 'SS');
+  assert.equal(detectAwardConflict(effective, 'GOLD_GLOVE', 'SS', 7), null);
+  assert.equal(detectAwardConflict(effective, 'SILVER_SLUGGER', 'SS', 7), 'DH');
+  assert.equal(detectAwardConflict(effective, 'SILVER_SLUGGER', 'DH', 7), null);
+  assert.equal(detectAwardConflict(effective, 'GOLD_GLOVE', 'C', 8), null);
+  assert.equal(detectAwardConflict(effective, 'MVP', '', 7), null);
+  assert.equal(detectAwardConflict(effective, 'GOLD_GLOVE', 'C', null), null);
+  assert.equal(detectAwardConflict(null, 'GOLD_GLOVE', 'C', 7), null);
 });
 
 test('草稿比较：空值/缺失键等价，数字与字符串 id 等价', () => {
