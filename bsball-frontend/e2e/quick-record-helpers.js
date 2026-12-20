@@ -46,13 +46,17 @@ export function setAdminAuth(page, user = AUTH_FIXTURES.superAdmin) {
 }
 
 // ── 快照 fixture：可直接进录制（playEventsComplete === true）───────
+// M1（#814 评审）：夹具打序行落守位码（对齐引擎 E 归责匹配口径：九方位码，投手＝P，
+// 首棒即先发投手，与 homeFieldingPitcherId/awayFieldingPitcherId 首个 id 一致）
+const FIXTURE_POSITIONS = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+
 function lineupRows(ids, namePrefix, numberBase, teamId) {
   return ids.map((id, i) => ({
     id,
     playerId: id,
     name: `${namePrefix}${i + 1}`,
     number: String(numberBase + i),
-    position: '',
+    position: FIXTURE_POSITIONS[i] ?? '',
     battingOrder: i + 1,
   }));
 }

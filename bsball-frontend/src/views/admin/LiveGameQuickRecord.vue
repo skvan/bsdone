@@ -77,6 +77,7 @@
             :strikes="view.strikes"
             :outs="view.outs"
             :bases="view.bases"
+            :team-errors="view.teamErrors"
           />
 
           <!-- 离线暂存横幅（task5）：断网录制中 / 有待上传 / 上传中 / 放弃本地后提示；

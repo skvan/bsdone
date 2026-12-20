@@ -6,7 +6,7 @@
 //   CS 第三出局走既有半局结束流程、flush 后 undo 回滚一致。
 // UI 级：盗垒入口禁用态/浮层两阶段交互、盗本垒得分保存 payload（快照+save-live 双侧）、
 //   局面闸禁用态（空垒/2 出局）、CS 第三出局半局结束链路（1下+reconstruct）。
-// 捕手 fixture：守方 lineup position==='C'（默认 buildRecordSnapshot 守位全空）。
+// 捕手 fixture：守方 lineup position==='C'（默认 buildRecordSnapshot 已按九方位落码，捕手为 slot 2）。
 
 import { test, expect } from '@playwright/test';
 import { createQuickRecordEngine } from '../src/utils/quickRecord/engine.js';
@@ -255,7 +255,7 @@ test.describe('盗垒引擎（node 直测）', () => {
 
 // ── UI 级（local-mocked）───────────────────────────────────────
 
-/** 带捕手守位的录制快照（默认 fixture 守位全空 → 捕手记功无目标行） */
+/** 带捕手守位的录制快照（默认 fixture 已落守位码；此处显式指定主/客捕手 slot 2） */
 function snapshotWithCatchers() {
   const snap = buildRecordSnapshot();
   snap.homeLineup[1].position = 'C'; // 主2 #2 = 主队捕手（上半局守方）
