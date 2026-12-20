@@ -25,6 +25,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.entity.Game;
 import com.bsball.model.entity.Team;
@@ -44,6 +45,7 @@ import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import java.util.Collection;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -104,7 +106,15 @@ class GameServiceRegionFilterTest {
                 gameSnapshotRepository);
     }
 
+    @AfterEach
+    void tearDown() {
+        ScopeContextHolder.clear();
+    }
+
     private void stubListContext() {
+        // manage 上下文：本文件聚焦 region/province 过滤语义，与 PR #813 Major 3 的门户排除
+        // team_private 子查询无关（门户上下文会给 spec 追加排除谓词，改变 subquery 交互次数）。
+        ScopeContextHolder.setManage(true);
         when(tenantQueryPolicyService.tenantIdOrNullForQuery()).thenReturn(TENANT);
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
         when(accountScopeService.resolveCurrent()).thenReturn(mock(com.bsball.model.dto.EffectiveScope.class));

@@ -159,10 +159,11 @@ test.describe('快速记录 ↔ LiveGame 快照互操作（local mocked）', () 
     await expect(page.locator('.qpp__key--ball')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('.qr-restore-ok')).toBeVisible();
 
-    // 占用者/棒次/名册池：槽位 2 行＝主册10（替补占用者）；池＝主册11/主册12（2 人可上场）
+    // 占用者/棒次/名册池：槽位 2 行＝主册10（替补占用者）；#804 再上场放开后被换下者主2 回池，
+    // 池＝主2（回池）/主册11/主册12（3 人可上场）
     await page.locator('.qpp__more').click();
     await page.locator('.qpp__menu-item', { hasText: '换人' }).click();
-    await expect(page.locator('.qsub__team', { hasText: '主队E2E' })).toContainText('2 人可上场');
+    await expect(page.locator('.qsub__team', { hasText: '主队E2E' })).toContainText('3 人可上场');
     await page.locator('.qsub__team', { hasText: '主队E2E' }).click();
     await expect(page.locator('.qsub__row', { hasText: '第2棒' })).toContainText('主册10');
 

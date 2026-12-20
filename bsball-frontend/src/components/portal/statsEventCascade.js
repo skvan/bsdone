@@ -1,5 +1,6 @@
 // statsEventCascade —— 行为保真移植自编译产物 statsEventCascade-8E_5J1uN（recon-gen-b3.mjs 生成，勿手改）
 // 别名身份经 recon-probe2.mjs 运行时探针实证；body 为编译产物正文原样
+// #763 上榜条件开关：PortalLeadersTable 球员名后「未达上榜条件」徽标为登记性移植偏差（详见 leader-qual-badge）
 import { nextTick as H, withModifiers as q, createElementBlock as C, defineComponent as Y, createTextVNode as W, computed as K, toDisplayString as v, createElementVNode as w, unref as j, normalizeClass as $, createBlock as A, ref as D, createVNode as g, openBlock as h, withCtx as f, onUnmounted as X, Fragment as F, resolveComponent as ne, watch as I, onMounted as J, renderList as oe, createCommentVNode as V } from 'vue';
 import { DArrowRight as ee, DArrowLeft as te } from '@element-plus/icons-vue';
 import { ElIcon as le, ElTableColumn as ae, ElTable as re, ElButton as se, ElTooltip as Q } from 'element-plus';
@@ -361,7 +362,7 @@ var de={
 ,He={
   key:1
 }
-,Ee=["onClick"],Pe=112,ze=5,We=Y({
+,Ee=["onClick"],Pe=176,ze=5,We=Y({
   __name:"PortalLeadersTable",props:{
     rows:{
       
@@ -435,7 +436,7 @@ var de={
     expose:m,emit:y
   }
   ){
-    const r=e,n=y,i=D(null),u=D(null),L=D(null),d=K(()=>r.highlightMetricKey!==void 0?r.highlightMetricKey:L.value);
+    const{ t:gt }=Z(),r=e,n=y,i=D(null),u=D(null),L=D(null),d=K(()=>r.highlightMetricKey!==void 0?r.highlightMetricKey:L.value);
     function M(t){
       if(t)return r.metricCols.find(s=>s.prop===t)
     }
@@ -557,7 +558,10 @@ var de={
             }
             ,1032,["to"])):(h(),C("span",Me,v(o(a)),1))],8,xe)]),_:2
           }
-          ,1032,["content","visible"]),e.showMobileNamePopoverOnNumberClick&&a.number!=null&&a.number!==""?(h(),C("span",{
+          ,1032,["content","visible"]),a.qualified===!1?(h(),C("span",{
+            key:"qual",class:"leader-qual-badge"
+          }
+          ,v(gt("stats.qualificationNotMet")),1)):V("",!0),e.showMobileNamePopoverOnNumberClick&&a.number!=null&&a.number!==""?(h(),C("span",{
             key:0,class:"player-number player-number--clickable",onClick:q(B=>b(a),["stop"])
           }
           ," #"+v(a.number),9,Ne)):a.number!=null&&a.number!==""?(h(),C("span",je," #"+v(a.number),1)):V("",!0)])])]),_:1

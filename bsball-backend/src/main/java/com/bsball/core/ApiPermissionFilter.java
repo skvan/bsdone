@@ -128,7 +128,11 @@ implements Filter {
         long tenantId = this.resolveEffectiveTenantId(req, tokenAuth, userId, pathForEarly, req.getMethod());
         CurrentUserHolder.set((Long)userId, (Long)tenantId);
         String scopeCtx = req.getHeader("X-Scope-Context");
-        ScopeContextHolder.setManage(scopeCtx != null && "manage".equalsIgnoreCase(scopeCtx.trim()));
+        // PR #813 评审 Blocker 1：manage 语义不得作为匿名放行依据——仅对已认证请求信任该头，
+        // 匿名（userId == null）一律按门户语义（宽读公开数据），防伪造 X-Scope-Context: manage
+        // 绕过门户收口读私人赛事参赛队列表与比赛列表；受限身份的域内判定由服务层
+        // visibleEventIds 可见域校验兜底（EventRegistrationService.listEventTeams 与 EventService.get 同款）。
+        ScopeContextHolder.setManage(userId != null && scopeCtx != null && "manage".equalsIgnoreCase(scopeCtx.trim()));
         try {
             String path = req.getRequestURI();
             if (path == null) {

@@ -180,7 +180,7 @@
             <div class="rule-bar">
               <span class="rule-title">{{ t('honors.ruleTitle') }}</span>
               <span class="rule-item">{{ t('honors.ruleAwards') }}</span>
-              <span class="rule-item">{{ t('honors.ruleGoldGlove', { minInnings: goldGloveInningFloor }) }}</span>
+              <span class="rule-item">{{ t('honors.ruleGoldGlove', { minInnings: goldGloveInningFloor, minGames: data.goldGloveMinGames ?? 0 }) }}</span>
               <span class="rule-item">{{ t('honors.ruleSilver') }}</span>
             </div>
 
@@ -480,6 +480,7 @@ import {
   buildHonorsPayload,
   buildReplacementOptions,
   countManual,
+  detectAwardConflict,
   detectLineupConflict,
   goldGloveInnings,
   goldGlovePositions,
@@ -546,6 +547,15 @@ const effectiveLineup = computed(() => {
   });
   return map;
 });
+// 当前生效奖项（草稿优先，其次系统推荐）：用于同类型奖项内跨守位冲突检测
+const effectiveAwards = computed(() => {
+  const map = {};
+  awards.value.forEach((award) => {
+    const player = awardPlayer(award);
+    if (player) map[awardKeyOf(award)] = player.playerId;
+  });
+  return map;
+});
 
 const dirty = computed(() =>
   isHonorsDirty(lineupInitial.value, lineupDraft.value, awardInitial.value, awardDraft.value)
@@ -575,8 +585,12 @@ const dialogTitle = computed(() => {
   return t('honors.dialog.titleAward', { name: awardTitle(target.source) });
 });
 const dialogGroupLabel = computed(() => {
+  const target = dialogTarget.value;
+  if (target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE) {
+    return t('honors.dialog.groupAwardGoldGlove');
+  }
   const metric = t(`honors.stats.${dialogMetricKey.value}`);
-  return t(dialogTarget.value?.kind === 'slot' ? 'honors.dialog.groupPosition' : 'honors.dialog.groupAward', { metric });
+  return t(target?.kind === 'slot' ? 'honors.dialog.groupPosition' : 'honors.dialog.groupAward', { metric });
 });
 const dialogMetricKey = computed(() => metricKeyOf(dialogTarget.value?.source, dialogTarget.value?.kind));
 const dialogPreview = computed(() => {
@@ -721,8 +735,13 @@ async function save() {
         // 不自动 load：避免静默丢弃用户其他未保存修改；用户可用「刷新」按钮（有脏确认）获取最新内容
         ElMessage.error(t('honors.errors.staleSave'));
       } else if (e?.apiCode === 403) ElMessage.error(t('honors.errors.saveForbidden'));
-      else if (e?.apiCode === 400) ElMessage.error(t('honors.errors.saveInvalid'));
-      else ElMessage.error(e?.message || t('honors.saveFailed'));
+      else if (e?.apiCode === 400) {
+        ElMessage.error(
+          String(e?.message || '').includes('同一奖项')
+            ? t('honors.errors.awardConflict')
+            : t('honors.errors.saveInvalid')
+        );
+      } else ElMessage.error(e?.message || t('honors.saveFailed'));
     }
   });
 }
@@ -840,7 +859,8 @@ function extraLine(kind, stats) {
     return `${t('honors.stats.record')} ${formatValue(stats.w)}-${formatValue(stats.l)} · ${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.sv')} ${formatValue(stats.sv)}`;
   }
   if (kind === 'fielding') {
-    return `${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.inn')} ${formatValue(stats.inn)} · ${t('honors.stats.pb')} ${formatValue(stats.pb)}`;
+    const base = `${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.inn')} ${formatValue(stats.inn)} · ${t('honors.stats.pb')} ${formatValue(stats.pb)}`;
+    return stats.ggScore == null ? base : `${base} · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`;
   }
   return `${t('honors.stats.hr')} ${formatValue(stats.hr)} · ${t('honors.stats.rbi')} ${formatValue(stats.rbi)} · ${t('honors.stats.sb')} ${formatValue(stats.sb)} · ${t('honors.stats.pa')} ${formatValue(stats.pa)}`;
 }
@@ -886,25 +906,35 @@ function metricKeyOf(source, kind) {
 
 function optionLabel(player) {
   const metric = dialogMetricKey.value;
-  const stats = statsOf(player, statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind));
+  const target = dialogTarget.value;
+  const stats = statsOf(player, statsKindOf(target?.source, target?.kind));
   const value = formatValue(stats?.[metric] ?? player?.score);
   const base = [player?.playerName || '-', player?.number ? `#${player.number}` : '', player?.teamName || '']
     .filter(Boolean)
     .join(' · ');
-  return `${base} · ${t(`honors.stats.${metric}`)} ${value}${conflictSuffix(player)}`;
+  const composite =
+    target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE && stats?.ggScore != null
+      ? ` · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`
+      : '';
+  return `${base} · ${t(`honors.stats.${metric}`)} ${value}${composite}${conflictSuffix(player)}`;
+}
+
+function conflictPositionOf(playerId) {
+  const target = dialogTarget.value;
+  if (!target) return null;
+  if (target.kind === 'slot') {
+    return detectLineupConflict(effectiveLineup.value, target.source.position, playerId);
+  }
+  return detectAwardConflict(effectiveAwards.value, target.source.awardType, target.source.position, playerId);
 }
 
 function conflictSuffix(player) {
-  const target = dialogTarget.value;
-  if (target?.kind !== 'slot') return '';
-  const conflict = detectLineupConflict(effectiveLineup.value, target.source.position, player?.playerId);
+  const conflict = conflictPositionOf(player?.playerId);
   return conflict ? `（${t('honors.dialog.conflict', { position: conflict })}）` : '';
 }
 
 function isOptionDisabled(player) {
-  const target = dialogTarget.value;
-  if (target?.kind !== 'slot') return false;
-  return detectLineupConflict(effectiveLineup.value, target.source.position, player?.playerId) != null;
+  return conflictPositionOf(player?.playerId) != null;
 }
 
 function openSlot(slot) {
@@ -939,12 +969,12 @@ function confirmReplace() {
     selected != null && !manualAtLoad && recommendedId != null && String(selected) === String(recommendedId)
       ? null
       : selected;
+  const conflict = conflictPositionOf(selected);
+  if (conflict) {
+    ElMessage.warning(t('honors.errors.conflict', { position: positionLabel(conflict) }));
+    return;
+  }
   if (target.kind === 'slot') {
-    const conflict = detectLineupConflict(effectiveLineup.value, target.source.position, selected);
-    if (conflict) {
-      ElMessage.warning(t('honors.errors.conflict', { position: positionLabel(conflict) }));
-      return;
-    }
     lineupDraft.value = { ...lineupDraft.value, [key]: value };
   } else {
     awardDraft.value = { ...awardDraft.value, [key]: value };

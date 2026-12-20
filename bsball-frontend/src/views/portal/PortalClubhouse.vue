@@ -15,6 +15,7 @@
           <template v-else>
             <el-button v-if="canEditLayout && freeBoard && !layoutEditing && renderableModules.length" ref="layoutEditEntryEl" class="layout-edit-entry" :disabled="layoutSaving" @click="enterLayoutEditing">{{ translate('clubhouse.header.editLayout') }}</el-button>
             <el-button link type="primary" class="clubhouse-share-entry" :disabled="layoutEditing || layoutSaving" @click="openSharePanel">{{ translate('clubhouse.share.entry') }}</el-button>
+            <el-button link type="primary" class="profile-edit-entry" :disabled="layoutEditing || layoutSaving" @click="openProfileEditor">{{ translate('clubhouse.profileEdit.entry') }}</el-button>
             <el-button link type="primary" :disabled="layoutEditing || layoutSaving" @click="openSettings">{{ translate('clubhouse.settings.title') }}</el-button>
             <el-button link type="primary" @click="goAccount">{{ translate('nav.accountProfile') }}</el-button>
             <el-button @click="goPortal">{{ translate('clubhouse.header.backToPortal') }}</el-button>
@@ -136,6 +137,9 @@
               </div>
             </div>
           </div>
+        </section>
+        <section v-if="honorsItems.length || honorsLoading || honorsError" class="panel dashboard-module public-honors-panel" data-module-key="honors">
+          <ClubhouseHonors :payload="honorsPayload" :loading="honorsLoading" :error="honorsError" @reload="reloadHonors" />
         </section>
         <section class="panel dashboard-module public-stats-panel" data-module-key="playerStats">
           <ClubhousePlayerStats
@@ -316,6 +320,24 @@
             </div>
           </article>
         </div>
+      </section>
+
+      <section
+        v-if="isModuleVisible('honors')"
+        class="panel honors-panel dashboard-module"
+        data-module-key="honors"
+        :tabindex="layoutEditing ? 0 : undefined"
+        :style="moduleLayoutStyle('honors')"
+        @click="selectModule('honors')"
+        @pointerdown="startModulePointer('honors', $event)"
+        @keydown="onModuleKeydown('honors', $event)"
+      >
+        <ClubhouseHonors
+          :payload="honorsPayload"
+          :loading="honorsLoading"
+          :error="honorsError"
+          @reload="reloadHonors"
+        />
       </section>
 
       <section
@@ -949,6 +971,92 @@
       @save="saveLongImage"
       @closed="closePoster"
     />
+
+    <el-dialog
+      v-if="!readonly"
+      v-model="profileEditorOpen"
+      :title="translate('clubhouse.profileEdit.title')"
+      width="min(720px, 94vw)"
+      append-to-body
+      destroy-on-close
+      class="profile-edit-dialog"
+    >
+      <el-form v-loading="profileEditorLoading" label-position="top" @submit.prevent>
+        <div class="profile-edit-grid">
+          <el-form-item :label="translate('clubhouse.profileEdit.name')">
+            <el-input v-model="profileForm.name" maxlength="50" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.nameEn')">
+            <el-input v-model="profileForm.nameEn" maxlength="80" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.nickname')">
+            <el-input v-model="profileForm.nickname" maxlength="50" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.gender')">
+            <el-select v-model="profileForm.gender" class="profile-edit-control">
+              <el-option :label="translate('accountProfile.genderSecret')" :value="0" />
+              <el-option :label="translate('accountProfile.genderMale')" :value="1" />
+              <el-option :label="translate('accountProfile.genderFemale')" :value="2" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.birthDate')">
+            <el-date-picker
+              v-model="profileForm.birthDate"
+              type="date"
+              value-format="YYYY-MM-DD"
+              class="profile-edit-control"
+            />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.birthPlace')">
+            <el-input v-model="profileForm.birthPlace" maxlength="80" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.height')">
+            <el-input v-model="profileForm.height" maxlength="10" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.weight')">
+            <el-input v-model="profileForm.weight" maxlength="10" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.throwHand')">
+            <el-select v-model="profileForm.throwHand" clearable class="profile-edit-control">
+              <el-option v-for="code in HAND_OPTIONS" :key="code" :label="translate(`player.hand.${code}`)" :value="code" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.batHand')">
+            <el-select v-model="profileForm.batHand" clearable class="profile-edit-control">
+              <el-option v-for="code in HAND_OPTIONS" :key="code" :label="translate(`player.hand.${code}`)" :value="code" />
+            </el-select>
+          </el-form-item>
+          <el-form-item class="profile-edit-full" :label="translate('clubhouse.profileEdit.positions')">
+            <el-select
+              v-model="profileForm.profilePositions"
+              multiple
+              filterable
+              clearable
+              class="profile-edit-control"
+              :placeholder="translate('clubhouse.profileEdit.positionsPlaceholder')"
+            >
+              <el-option v-for="code in PROFILE_POSITION_OPTIONS" :key="code" :label="translate(`honors.pos.${code}`)" :value="code" />
+            </el-select>
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.education')">
+            <el-input v-model="profileForm.education" maxlength="80" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.draft')">
+            <el-input v-model="profileForm.draft" maxlength="120" />
+          </el-form-item>
+          <el-form-item :label="translate('clubhouse.profileEdit.debut')">
+            <el-input v-model="profileForm.debut" maxlength="40" />
+          </el-form-item>
+          <el-form-item class="profile-edit-full" :label="translate('clubhouse.profileEdit.intro')">
+            <el-input v-model="profileForm.intro" type="textarea" :rows="3" maxlength="500" />
+          </el-form-item>
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="profileEditorOpen = false">{{ translate('accountProfile.cancel') }}</el-button>
+        <el-button type="primary" :loading="profileSaving" @click="saveProfile">{{ translate('accountProfile.save') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -965,6 +1073,7 @@ import { accountApi } from '../../api/account';
 import { useAuthStore } from '../../stores/auth';
 import ClubhousePlayerCard from '../../components/portal/ClubhousePlayerCard.vue';
 import ClubhousePlayerStats from '../../components/portal/ClubhousePlayerStats.vue';
+import ClubhouseHonors from '../../components/portal/ClubhouseHonors.vue';
 import ClubhouseSharePanel from '../../components/portal/ClubhouseSharePanel.vue';
 import ClubhouseImagePreview from '../../components/portal/ClubhouseImagePreview.vue';
 import { captureClubhouseLongImage, downloadBlob } from '../../utils/clubhouseLongImage.js';
@@ -1015,11 +1124,13 @@ function statMatrixLabel(key) {
 
 const SCOPE_ALL = 0;
 const DEFAULT_RANK_KEYS = ['batting.avg', 'batting.h', 'batting.obp', 'batting.rbi'];
-const DEFAULT_MODULE_KEYS = ['ranks', 'evaluation', 'spray', 'milestones', 'performance', 'playerStats', 'teams', 'schedule', 'recentGames', 'quickLinks'];
+const DEFAULT_MODULE_KEYS = ['ranks', 'evaluation', 'honors', 'spray', 'milestones', 'performance', 'playerStats', 'teams', 'schedule', 'recentGames', 'quickLinks'];
 const CONFIG_VERSION = 4;
 const CONFIG_LAYOUT = 'v4-board';
 const MILESTONE_TRACK_INSET = 4;
 const RESIZE_HANDLES = ['nw', 'n', 'ne', 'w', 'e', 'sw', 's', 'se'];
+const HAND_OPTIONS = ['R', 'L', 'B'];
+const PROFILE_POSITION_OPTIONS = ['C', 'P', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH', 'XF'];
 const HANDLE_LABEL_KEYS = {
   nw: 'clubhouse.layoutEdit.resizeNw',
   n: 'clubhouse.layoutEdit.resizeN',
@@ -1036,6 +1147,7 @@ function handleLabel(handle) {
 const MODULE_LABEL_KEYS = {
   ranks: 'clubhouse.modules.ranks.label',
   evaluation: 'clubhouse.modules.evaluation.label',
+  honors: 'clubhouse.modules.honors.label',
   spray: 'clubhouse.modules.spray.label',
   milestones: 'clubhouse.modules.milestones.label',
   performance: 'clubhouse.modules.performance.label',
@@ -1061,6 +1173,26 @@ const publicUnavailable = ref(false);
 const initialScopeApplied = ref(false);
 const sharePanelOpen = ref(false);
 const claimSubmitting = ref(false);
+const profileEditorOpen = ref(false);
+const profileEditorLoading = ref(false);
+const profileSaving = ref(false);
+const profileForm = reactive({
+  name: '',
+  nameEn: '',
+  nickname: '',
+  gender: 0,
+  birthDate: '',
+  birthPlace: '',
+  height: '',
+  weight: '',
+  throwHand: '',
+  batHand: '',
+  profilePositions: [],
+  education: '',
+  draft: '',
+  debut: '',
+  intro: ''
+});
 const capturing = ref(false);
 const posterGenerating = ref(false);
 const posterDialogOpen = ref(false);
@@ -1092,6 +1224,10 @@ const swapTargetRect = ref(null);
 const milestonePayload = ref(null);
 const milestonesLoading = ref(false);
 const milestonesError = ref('');
+const honorsPayload = ref(null);
+const honorsLoading = ref(false);
+const honorsError = ref('');
+const honorsItems = computed(() => (Array.isArray(honorsPayload.value?.items) ? honorsPayload.value.items : []));
 const sprayPayload = ref(null);
 const spraysLoading = ref(false);
 const spraysError = ref('');
@@ -1448,7 +1584,7 @@ async function generateLongImage() {
       wechat: isWechat.value,
       waitUntil: async () => {
         const deadline = Date.now() + 15000;
-        while ((milestonesLoading.value || spraysLoading.value || sprayAnim.running)
+        while ((milestonesLoading.value || honorsLoading.value || spraysLoading.value || sprayAnim.running)
           && Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 80));
         }
@@ -1479,6 +1615,95 @@ function saveLongImage() {
   const result = posterResult.value;
   if (!result?.blob) return;
   downloadBlob(result.blob, longImageFilename());
+}
+
+function normalizeProfileHand(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  const value = text.toUpperCase().replace(/[投打]$/, '');
+  return HAND_OPTIONS.includes(value) ? value : text;
+}
+
+function fillProfileForm(source) {
+  const profile = source || {};
+  const positions = Array.isArray(profile.profilePositions)
+    ? profile.profilePositions
+    : (Array.isArray(profile.positions) ? profile.positions : []);
+  profileForm.name = profile.name || '';
+  profileForm.nameEn = profile.nameEn || '';
+  profileForm.nickname = profile.nickname || '';
+  profileForm.gender = profile.gender === 1 || profile.gender === 2 ? profile.gender : 0;
+  profileForm.birthDate = profile.birthDate || '';
+  profileForm.birthPlace = profile.birthPlace || '';
+  profileForm.height = profile.height == null ? '' : String(profile.height);
+  profileForm.weight = profile.weight == null ? '' : String(profile.weight);
+  profileForm.throwHand = normalizeProfileHand(profile.throwHand);
+  profileForm.batHand = normalizeProfileHand(profile.batHand);
+  profileForm.profilePositions = positions.filter((code) => PROFILE_POSITION_OPTIONS.includes(code));
+  profileForm.education = profile.education || '';
+  profileForm.draft = profile.draft || '';
+  profileForm.debut = profile.debut || '';
+  profileForm.intro = profile.intro || '';
+}
+
+async function openProfileEditor() {
+  if (layoutEditing.value || layoutSaving.value) return;
+  fillProfileForm(player.value);
+  profileEditorOpen.value = true;
+  profileEditorLoading.value = true;
+  try {
+    const profile = await accountApi.getPlayerProfile();
+    if (profile && profileEditorOpen.value) fillProfileForm(profile);
+  } catch (error) {
+    // 读取详细档案失败时沿用驾驶舱已下发的资料字段
+    if (isAuthSessionError(error)) await redirectToLogin();
+  } finally {
+    profileEditorLoading.value = false;
+  }
+}
+
+async function saveProfile() {
+  if (profileSaving.value || !player.value.id) return;
+  const name = profileForm.name.trim();
+  if (!name) {
+    ElMessage.warning(translate('clubhouse.profileEdit.nameRequired'));
+    return;
+  }
+  profileSaving.value = true;
+  try {
+    await accountApi.updateSelfProfile(player.value.id, {
+      name,
+      nameEn: profileForm.nameEn.trim(),
+      nickname: profileForm.nickname.trim(),
+      gender: profileForm.gender,
+      birthDate: profileForm.birthDate || '',
+      birthPlace: profileForm.birthPlace.trim(),
+      height: profileForm.height.trim(),
+      weight: profileForm.weight.trim(),
+      throwHand: profileForm.throwHand || '',
+      batHand: profileForm.batHand || '',
+      profilePositions: [...profileForm.profilePositions],
+      education: profileForm.education.trim(),
+      draft: profileForm.draft.trim(),
+      debut: profileForm.debut.trim(),
+      intro: profileForm.intro.trim()
+    });
+    profileEditorOpen.value = false;
+    ElMessage.success(translate('clubhouse.profileEdit.saved'));
+    try {
+      await load();
+    } catch (reloadError) {
+      console.error('[ClubhouseProfileReload]', reloadError);
+    }
+  } catch (error) {
+    if (isAuthSessionError(error)) {
+      await redirectToLogin();
+      return;
+    }
+    ElMessage.error(error?.message || translate('clubhouse.profileEdit.saveFailed'));
+  } finally {
+    profileSaving.value = false;
+  }
 }
 
 async function submitClaim() {
@@ -3111,6 +3336,9 @@ async function load() {
   milestonePayload.value = null;
   milestonesError.value = '';
   milestonesLoading.value = false;
+  honorsPayload.value = null;
+  honorsError.value = '';
+  honorsLoading.value = false;
   sprayPayload.value = null;
   spraysError.value = '';
   spraysLoading.value = false;
@@ -3170,6 +3398,7 @@ async function load() {
         }
       }
     }
+    void loadHonors(seq);
     if (!readonly.value) {
       resetDraft();
       void loadMilestones(seq);
@@ -3197,6 +3426,37 @@ async function load() {
   } finally {
     if (seq === requestSeq) loading.value = false;
   }
+}
+
+async function loadHonors(seq) {
+  const need = readonly.value || renderableModules.value.some((module) => module.key === 'honors');
+  if (!need) {
+    honorsPayload.value = null;
+    honorsLoading.value = false;
+    return;
+  }
+  honorsLoading.value = true;
+  honorsError.value = '';
+  try {
+    const result = readonly.value
+      ? await publicClubhouseApi.honors(publicPlayerId.value)
+      : await clubhouseApi.honors();
+    if (seq !== requestSeq) return;
+    honorsPayload.value = result || {};
+  } catch (error) {
+    if (seq !== requestSeq) return;
+    if (!readonly.value && isAuthSessionError(error)) {
+      await redirectToLogin();
+      return;
+    }
+    honorsError.value = error?.message || translate('clubhouse.honors.loadFailed');
+  } finally {
+    if (seq === requestSeq) honorsLoading.value = false;
+  }
+}
+
+function reloadHonors() {
+  void loadHonors(requestSeq);
 }
 
 async function loadMilestones(seq) {
@@ -3483,7 +3743,7 @@ onBeforeUnmount(() => {
 
 .evaluation-panel { margin-top: 20px; padding: 19px 21px 16px; }
 .public-claim-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--bs-accent) 45%, var(--bs-hairline)); border-radius: 10px; background: var(--bs-accent-soft); font-size: 12px; color: var(--bs-ink); }
-.public-profile-panel, .public-stats-panel { margin-top: 20px; padding: 19px 21px 16px; }
+.public-profile-panel, .public-honors-panel, .public-stats-panel { margin-top: 20px; padding: 19px 21px 16px; }
 .public-profile-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: 13px; }
 .public-profile-list dt { color: var(--bs-text-muted); }
 .public-profile-list dd { margin: 0; color: var(--bs-ink); }
@@ -3586,6 +3846,7 @@ button.public-affil-link { cursor: pointer; text-decoration: underline; text-und
 .radar-empty span { margin-top: 6px; font-size: 11px; color: var(--bs-text-muted); }
 
 .milestone-panel { padding: 19px 21px 16px; }
+.honors-panel { padding: 19px 21px 16px; }
 .milestone-head { align-items: flex-end; }
 .milestone-summary { display: flex; align-items: center; gap: 16px; padding-bottom: 2px; font-size: 10px; color: var(--bs-text-muted); }
 .milestone-summary b { margin-left: 3px; font-family: var(--bs-font-num); font-size: 13px; color: var(--bs-ink); }
@@ -3869,6 +4130,7 @@ html[data-portal-theme="dark"] .sch-event.teal { color: #7fd1c8; background: rgb
   .eval-overall { align-self: stretch; justify-content: space-between; gap: 14px; padding: 14px 16px 13px 18px; }
   .eo-score b { font-size: 44px; }
   .milestone-panel { padding: 17px 16px 14px; }
+  .honors-panel { padding: 17px 16px 14px; }
   .milestone-head { align-items: flex-start; flex-direction: column; gap: 8px; }
   .milestone-summary { align-self: flex-end; flex-wrap: wrap; justify-content: flex-end; }
   .milestone-body { grid-template-columns: 1fr; gap: 18px; }
@@ -3937,7 +4199,8 @@ html.clubhouse-route .portal-footer {
   background: var(--bs-ink) !important;
 }
 html.clubhouse-route .portal-layout { --el-color-primary: var(--bs-accent); }
-html.clubhouse-route .clubhouse-settings {
+html.clubhouse-route .clubhouse-settings,
+html.clubhouse-route .profile-edit-dialog {
   --el-bg-color: var(--bs-surface);
   --el-bg-color-overlay: var(--bs-surface);
   --el-text-color-primary: var(--bs-ink);
@@ -3947,5 +4210,12 @@ html.clubhouse-route .clubhouse-settings {
   --el-border-color-light: var(--bs-hairline-soft);
   --el-color-primary: var(--bs-accent);
   --el-color-primary-light-9: var(--bs-accent-soft);
+}
+html.clubhouse-route .profile-edit-dialog .el-dialog__title { color: var(--bs-ink); font-family: var(--bs-font-serif); }
+.profile-edit-dialog .profile-edit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.profile-edit-dialog .profile-edit-full { grid-column: 1 / -1; }
+.profile-edit-dialog .profile-edit-control { width: 100%; }
+@media (max-width: 600px) {
+  .profile-edit-dialog .profile-edit-grid { grid-template-columns: 1fr; }
 }
 </style>

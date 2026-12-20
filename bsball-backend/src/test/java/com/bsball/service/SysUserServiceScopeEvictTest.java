@@ -9,13 +9,19 @@
  */
 package com.bsball.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.model.entity.Player;
+import com.bsball.model.entity.PlayerClaim;
 import com.bsball.model.entity.SysUser;
+import com.bsball.repository.PlayerClaimRepository;
+import com.bsball.repository.PlayerRepository;
 import com.bsball.repository.SysRoleRepository;
 import com.bsball.repository.SysTenantRepository;
 import com.bsball.repository.SysUserRepository;
@@ -51,6 +57,10 @@ class SysUserServiceScopeEvictTest {
     private SysRoleRepository sysRoleRepository;
     @Mock
     private AccountScopeService accountScopeService;
+    @Mock
+    private PlayerRepository playerRepository;
+    @Mock
+    private PlayerClaimRepository playerClaimRepository;
 
     private SysUserService service;
 
@@ -59,7 +69,7 @@ class SysUserServiceScopeEvictTest {
         CurrentUserHolder.clear();
         service = new SysUserService(sysUserRepository, sysUserRoleRepository, sysUserTenantRepository,
                 sysTenantRepository, sysUserTenantManageService, apiPermissionService, sysRoleRepository,
-                accountScopeService);
+                accountScopeService, playerRepository, playerClaimRepository);
     }
 
     @AfterEach
@@ -111,5 +121,48 @@ class SysUserServiceScopeEvictTest {
 
         assertNotNull(saved);
         verify(accountScopeService).evictUserScopeCacheAfterCommit(id);
+    }
+
+    @Test
+    @DisplayName("delete 账号：清空球员绑定、撤销已通过认领、取消待审认领并失效范围缓存")
+    void delete_releasesPlayerLinksAndClaims() {
+        SysUser user = new SysUser();
+        user.setId(55L);
+        when(sysUserRepository.findById(55L)).thenReturn(Optional.of(user));
+
+        Player player = new Player();
+        player.setId(2L);
+        player.setUserId(55L);
+        when(playerRepository.findByUserIdAndDeletedAtIsNull(55L)).thenReturn(List.of(player));
+
+        PlayerClaim approved = new PlayerClaim();
+        approved.setId(9L);
+        approved.setPlayerId(2L);
+        approved.setStatus(PlayerClaim.STATUS_APPROVED);
+        PlayerClaim approved2 = new PlayerClaim();
+        approved2.setId(11L);
+        approved2.setPlayerId(4L);
+        approved2.setStatus(PlayerClaim.STATUS_APPROVED);
+        when(playerClaimRepository.findByUserIdAndStatusAndDeletedAtIsNull(55L, PlayerClaim.STATUS_APPROVED))
+                .thenReturn(List.of(approved, approved2));
+
+        PlayerClaim pending = new PlayerClaim();
+        pending.setId(10L);
+        pending.setPlayerId(3L);
+        pending.setStatus(PlayerClaim.STATUS_PENDING);
+        when(playerClaimRepository.findByUserIdAndStatusAndDeletedAtIsNull(55L, PlayerClaim.STATUS_PENDING))
+                .thenReturn(List.of(pending));
+
+        service.delete(55L, 1L);
+
+        assertNull(player.getUserId());
+        assertEquals(PlayerClaim.STATUS_REVOKED, approved.getStatus());
+        assertEquals(PlayerClaim.STATUS_REVOKED, approved2.getStatus());
+        assertEquals(PlayerClaim.STATUS_CANCELLED, pending.getStatus());
+        verify(playerRepository).save(player);
+        verify(playerClaimRepository).save(approved);
+        verify(playerClaimRepository).save(approved2);
+        verify(playerClaimRepository).save(pending);
+        verify(accountScopeService).evictUserScopeCacheAfterCommit(55L);
     }
 }

@@ -20,7 +20,9 @@ class StatsLeadersOrderByTest {
     @Test
     @DisplayName("合法字段与 asc 方向按白名单拼接")
     void acceptsWhitelistedField() {
-        assertEquals("q.era ASC, q.gp DESC, q.playerid ASC", StatsLeadersOrderBy.pitching("era", "asc"));
+        // #763：投球排序与打击榜一致带 NULL 置后守卫（去掉资格线后 whip/era 可能为 NULL）
+        assertEquals("CASE WHEN q.era IS NULL THEN 1 ELSE 0 END, q.era ASC, q.gp DESC, q.playerid ASC",
+                StatsLeadersOrderBy.pitching("era", "asc"));
     }
 
     @Test

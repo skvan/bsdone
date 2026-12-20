@@ -33,6 +33,9 @@ public class GamePlayerStatService {
     private final EventRegistrationService eventRegistrationService;
     private final EarnedRunReconstructionService earnedRunReconstructionService;
     private final GameFieldingAdjustmentService fieldingAdjustmentService;
+    /** PR #813 评审 Major 4：统计写链路（create/update/delete）写守卫——league_organizer 谓词放行全部 /game，
+     * assertRosterForWrite 对 team_private 空转，原可按 id 越权增改删私人比赛统计行。 */
+    private final ResourceGuard resourceGuard;
 
     public List<GamePlayerStat> listByGame(Long gameId) {
         List<GamePlayerStat> rows = this.gamePlayerStatRepository.findByGameId(gameId);
@@ -67,6 +70,10 @@ public class GamePlayerStatService {
         if (entity != null) {
             // create 只允许新建；带 id 的请求必须走 update，避免 merge 绕过引擎守卫
             entity.setId(null);
+            // PR #813 评审 Major 4：写守卫（管理权∨quick_record 兜底；私人比赛要求主队 ∈ 自有球队）。
+            if (entity.getGameId() != null) {
+                this.resourceGuard.assertCanRecordGame(entity.getGameId());
+            }
             this.deriveOutsRecorded(entity, null);
             this.assertRosterForWrite(entity.getGameId(), entity.getTeamId(), entity.getPlayerId());
             if (this.isEngineManaged(entity.getGameId())) {
@@ -86,6 +93,14 @@ public class GamePlayerStatService {
         Long finalGameId = entity.getGameId() != null ? entity.getGameId() : existing.getGameId();
         Long finalTeamId = entity.getTeamId() != null ? entity.getTeamId() : existing.getTeamId();
         Long finalPlayerId = entity.getPlayerId() != null ? entity.getPlayerId() : existing.getPlayerId();
+        // PR #813 评审 Major 4：写守卫——既有行所属比赛与移动目标比赛（不同场时）都须可写；
+        // 权限先于名单校验。
+        if (existing.getGameId() != null) {
+            this.resourceGuard.assertCanRecordGame(existing.getGameId());
+        }
+        if (finalGameId != null && !Objects.equals(finalGameId, existing.getGameId())) {
+            this.resourceGuard.assertCanRecordGame(finalGameId);
+        }
         this.assertRosterForWrite(finalGameId, finalTeamId, finalPlayerId);
         boolean engineManaged = this.isEngineManaged(existing.getGameId())
                 || this.isEngineManaged(finalGameId);
@@ -147,6 +162,10 @@ public class GamePlayerStatService {
     @Transactional
     public void delete(Long id) {
         GamePlayerStat existing = this.gamePlayerStatRepository.findById(id).orElse(null);
+        // PR #813 评审 Major 4：写守卫（权限先于业务校验）；无 gameId 的脏数据行保持既有可删行为。
+        if (existing != null && existing.getGameId() != null) {
+            this.resourceGuard.assertCanRecordGame(existing.getGameId());
+        }
         if (existing != null && existing.getPlayerId() != null && existing.getGameId() != null) {
             Game game = this.gameRepository.findById(existing.getGameId()).orElse(null);
             Long tenantId = game != null ? game.getTenantId() : existing.getTenantId();
@@ -231,12 +250,14 @@ public class GamePlayerStatService {
             GameRepository gameRepository,
             EventRegistrationService eventRegistrationService,
             EarnedRunReconstructionService earnedRunReconstructionService,
-            GameFieldingAdjustmentService fieldingAdjustmentService) {
+            GameFieldingAdjustmentService fieldingAdjustmentService,
+            ResourceGuard resourceGuard) {
         this.gamePlayerStatRepository = gamePlayerStatRepository;
         this.gameRepository = gameRepository;
         this.eventRegistrationService = eventRegistrationService;
         this.earnedRunReconstructionService = earnedRunReconstructionService;
         this.fieldingAdjustmentService = fieldingAdjustmentService;
+        this.resourceGuard = resourceGuard;
     }
 }
 

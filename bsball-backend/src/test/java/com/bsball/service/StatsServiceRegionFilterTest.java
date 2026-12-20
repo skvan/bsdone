@@ -97,8 +97,9 @@ class StatsServiceRegionFilterTest {
 
     private static PageResult<?> callBattingWithRegion(StatsService service, List<Long> teamIds,
             String region, String provinceAdcode) {
+        // Issue #763：region 重载新增 applyQualification 透传参数；本测试沿用缺省语义 true
         return service.getBattingLeaders(null, null, null, teamIds, null, null, null, null, null, null,
-                1, 20, null, null, region, provinceAdcode);
+                1, 20, null, null, region, provinceAdcode, true);
     }
 
     @Test
@@ -264,6 +265,32 @@ class StatsServiceRegionFilterTest {
         assertEquals(Boolean.FALSE, winner.get("dissolved"));
         assertEquals(Integer.valueOf(2), winner.get("points"));
         verify(teamRepository).findIdsByRegion(eq(Long.valueOf(TENANT_ID)), anyCollection());
+    }
+
+    @Test
+    @DisplayName("standings：teamId 行级过滤（任务 #815 评审 Major 1）——只保留本队行，total 与分页一致")
+    void standingsTeamIdFiltersRowsToTargetTeam() {
+        // 1 队 5:3 胜 2 队；3 队 4:1 胜 2 队——整榜含 1/2/3 三队行
+        List<StandingGameRowDTO> games = List.of(
+                game(1L, 1L, 2L, 5, 3),
+                game(2L, 2L, 3L, 1, 4));
+        when(statsLeadersMapper.selectStandingGames(any(), any(), any(), any(), any())).thenReturn(games);
+        when(teamRepository.findByIdInIncludingDissolved(anyCollection())).thenReturn(List.of(
+                team(1L, "A队"), team(2L, "B队"), team(3L, "C队")));
+
+        PageResult<Map<String, Object>> page = service.getStandings(null, null, null, null,
+                1, 20, null, null, Long.valueOf(2L));
+
+        assertEquals(1L, page.getTotal());
+        assertEquals(1, page.getList().size());
+        assertEquals(Long.valueOf(2L), page.getList().get(0).get("teamId"));
+        assertEquals("B队", page.getList().get(0).get("teamName"));
+
+        // teamId 无对应行：空页（total=0），前端不再静默无数据而是拿得到明确空结果
+        PageResult<Map<String, Object>> miss = service.getStandings(null, null, null, null,
+                1, 20, null, null, Long.valueOf(9L));
+        assertEquals(0L, miss.getTotal());
+        assertTrue(miss.getList().isEmpty());
     }
 
     @Test
