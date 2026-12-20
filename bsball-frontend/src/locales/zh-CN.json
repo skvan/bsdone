@@ -2863,6 +2863,29 @@
         "label": "快捷入口"
       }
     },
+    "profileEdit": {
+      "entry": "编辑资料",
+      "title": "编辑个人资料",
+      "name": "姓名",
+      "nameEn": "英文名",
+      "nickname": "昵称",
+      "gender": "性别",
+      "birthDate": "出生日期",
+      "birthPlace": "出生地",
+      "throwHand": "投球手",
+      "batHand": "击球手",
+      "height": "身高（cm）",
+      "weight": "体重（kg）",
+      "positions": "守备位置",
+      "positionsPlaceholder": "仅用于个人展示，可多选",
+      "education": "学历",
+      "draft": "选秀",
+      "debut": "首秀",
+      "intro": "简介",
+      "nameRequired": "请填写姓名",
+      "saved": "个人资料已保存",
+      "saveFailed": "个人资料保存失败"
+    },
     "honors": {
       "subtitle": "生涯荣誉",
       "summary": "最佳阵容 {lineup} · 个人奖项 {awards}",
