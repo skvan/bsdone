@@ -696,7 +696,8 @@ export function createQuickRecordEngine(config = {}) {
       bases: state.bases,
       batter: batterRunner(),
       code,
-      direction: state.pending.direction
+      direction: state.pending.direction,
+      outs: state.outs
     });
     return ok({ phase: 'confirm' });
   }
@@ -872,8 +873,9 @@ export function createQuickRecordEngine(config = {}) {
         runnerNumber: runner.number ?? null,
         fromBase,
         responsiblePitcherId: pitcher ? Number(pitcher.playerId) : null,
-        // #804 修复（评审 Major 1）：origin 按原因映射——PB 进 PENDING 人审、ERROR/WP 判
-        // 非自责，均为 ER 通道消费 origin 的既定规则（后端不读 runCause）；其余保持 NORMAL
+        // #804 修复（评审 Major 1）：origin 按原因映射——ER 通道消费 origin：PB 进 PENDING 人审、
+        // ERROR 判非自责；WP 落 EARNED（与完整版 EarnedRunReconstructionEngine 口径一致，
+        // 仅 ERROR/TIE_BREAK/INTERFERENCE/PASSED_BALL 非自责或挂起）；其余保持 NORMAL
         origin: (cause === 'PASSED_BALL' || cause === 'ERROR' || cause === 'WILD_PITCH') ? cause : 'NORMAL',
         runCause: cause,
         // 归属上下文在移动时点捕获：半局翻转后 flush 也不会把上半局的分挂到下半局

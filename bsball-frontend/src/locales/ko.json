@@ -2212,7 +2212,6 @@
       "movePickHint": "이동할 주자를 선택하세요",
       "moveTargetHint": "이동할 목표를 선택하세요",
       "moveCauseHint": "이동 사유를 선택하세요",
-      "moveCauseStolenBase": "도루",
       "moveCauseWildPitch": "폭투",
       "moveCausePassedBall": "포일",
       "moveCauseError": "실책",

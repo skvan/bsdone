@@ -58,9 +58,10 @@ export function leadForcedBase(bases) {
  * @param {{playerId:number,name:string,number:string|number|null}|null} params.batter 打者
  * @param {string} params.code resultCode（ALL_RESULT_CODES ∪ WALK_CODES）
  * @param {string|null} [params.direction] 方向代码（仅用于 resultText）
+ * @param {number|null} [params.outs] 当前出局数（G 第三出局封杀判定；缺省按 0 处理）
  * @returns {QrPreview}
  */
-export function computePlayPreview({ bases, batter, code, direction = null }) {
+export function computePlayPreview({ bases, batter, code, direction = null, outs = null }) {
   const src = cleanBases(bases);
   const fates = {};
   const put = (runner, fate, fromBase) => {
@@ -115,6 +116,13 @@ export function computePlayPreview({ bases, batter, code, direction = null }) {
       // #803：滚地球出局＝打者出局＋最前沿强迫链推进（一垒起连续占垒者依次挤进一垒位，
       // 满垒时三垒跑者回本垒进 runs）；非强迫跑者不动。操作者仍可在垒包确认中逐跑者否决
       // （applyPreviewBaseCycle 既有机制不变）。rbi 口径不变（G 不在 RBI_AUTO_CODES，恒 0）。
+      // PR #811 复审 Major：2 出局时打者出局即第三出局，与完整版 LiveGame 同源口径
+      // （l.outs++ 后 e==='G' && l.outs<3 才推进；封杀第三出局不得分）——跑者全部原地、不计分。
+      if (Number(outs) >= 2) {
+        stayAll();
+        put(batter, 'out', 0);
+        break;
+      }
       const plan = resolveGroundOutForceAdvance({ runners: src });
       const settled = new Set();
       for (const move of plan.moves ?? []) {

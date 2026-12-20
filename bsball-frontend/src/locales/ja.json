@@ -2215,7 +2215,6 @@
       "movePickHint": "移動する走者を選択",
       "moveTargetHint": "移動先を選択",
       "moveCauseHint": "移動理由を選択",
-      "moveCauseStolenBase": "盗塁",
       "moveCauseWildPitch": "暴投",
       "moveCausePassedBall": "捕逸",
       "moveCauseError": "失策",

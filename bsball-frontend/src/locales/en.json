@@ -2344,7 +2344,6 @@
       "movePickHint": "Select runner to move",
       "moveTargetHint": "Select destination",
       "moveCauseHint": "Select reason",
-      "moveCauseStolenBase": "Steal",
       "moveCauseWildPitch": "Wild pitch",
       "moveCausePassedBall": "Passed ball",
       "moveCauseError": "Error",

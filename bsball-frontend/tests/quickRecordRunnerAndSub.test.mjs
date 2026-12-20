@@ -296,7 +296,7 @@ test('moveRunner 得分 origin 映射：PB→PASSED_BALL、WP→WILD_PITCH、OTH
     origins.push(engine.getState().pendingStealRuns.at(-1).origin);
   }
   assert.deepEqual(origins, ['PASSED_BALL', 'WILD_PITCH', 'NORMAL']);
-  // flush 后 ER 通道消费 origin：PB 落 PENDING 人审、WP 判非自责、NORMAL 自责
+  // flush 后 ER 通道消费 origin：PB 落 PENDING 人审、ERROR 判非自责、其余（含 WP）按完整版 ER 引擎口径入账
   assert.equal(engine.flushPendingStealRuns(), 3);
   const evs = engine.getState().playEvents.filter((e) => e.resultCode === 'MANUAL_RUN');
   assert.equal(evs.length, 3);
@@ -333,7 +333,7 @@ test('非三垒回本垒：引擎层不挡、正常得分（评审 Minor 7 案�
   assert.equal(st.pendingStealRuns[0].origin, 'NORMAL', 'OTHER 保持 NORMAL');
 });
 
-test('G 满垒 2 出局：得分先于第三出局计入半局结束（评审 Minor 7 案例 3）', () => {
+test('G 满垒 2 出局：第三出局封杀，跑者原地不得分（与 LiveGame 同源口径）', () => {
   const engine = makeEngine();
   const strikeout = () => {
     assert.equal(engine.recordBall('strike').ok, true);
@@ -345,18 +345,18 @@ test('G 满垒 2 出局：得分先于第三出局计入半局结束（评审 Mi
   strikeout(); // 2 出局
   loadBases(engine); // 满垒：3 垒 P102、2 垒 P103、1 垒 P104
   const preview = groundOutPreview(engine); // 打者 P105
-  assert.equal(preview.fates['102'].fate, 'score');
-  assert.equal(preview.fates['103'].fate, 'base3');
-  assert.equal(preview.fates['104'].fate, 'base2');
+  assert.equal(preview.fates['102'].fate, 'base3', '封杀第三出局不得分：三垒跑者原地');
+  assert.equal(preview.fates['103'].fate, 'base2');
+  assert.equal(preview.fates['104'].fate, 'base1');
   assert.equal(preview.fates['105'].fate, 'out');
   assert.equal(engine.confirmPlay().ok, true); // 打者出局 = 第 3 出局
   const st = engine.getState();
-  assert.equal(st.scores.away, 1, '三垒跑者得分先于第三出局计入（强迫链仅三垒跑者回本垒）');
+  assert.equal(st.scores.away, 0, '第三出局为打者出局：跑者不得分（LiveGame l.outs++ 后 outs<3 才推进）');
   assert.equal(st.outs, 0, '半局已换边');
   assert.equal(st.isTop, false);
   assert.equal(st.halfEvents.at(-1).type, 'halfEnd');
-  assert.equal(st.halfEvents.at(-1).runs, 1);
-  assert.equal(st.innings.at(-1).runs, 1);
+  assert.equal(st.halfEvents.at(-1).runs, 0);
+  assert.equal(st.innings.at(-1).runs, 0);
 });
 
 test('打席中换投后以 K 落定：投手归属替补（评审 Minor 7 案例 4，BB 路径见上）', () => {

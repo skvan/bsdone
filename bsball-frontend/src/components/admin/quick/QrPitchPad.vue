@@ -67,7 +67,7 @@
             :disabled="!moveAvailable"
             @click="pickMove"
           >{{ t('admin.quickRecord.padMove') }}</button>
-          <!-- T3 换人：比赛未结束且无进行中打席时可用（subAvailable 由页面给，口径同引擎守卫） -->
+          <!-- T3 换人：比赛未结束即可用（subAvailable 由页面给＝引擎全局门禁 available；打席中进攻方置灰由 QrSubSheet 按队 canSub 处理） -->
           <button
             type="button"
             class="qpp__menu-item"
@@ -132,7 +132,7 @@ defineProps({
   stealAvailable: { type: Boolean, default: false },
   // #803 跑者移动入口可用性：无进行中打席且垒上有跑者（页面算好传入）
   moveAvailable: { type: Boolean, default: false },
-  // T3 换人入口可用性：比赛未结束且无进行中打席（页面算好传入，口径同引擎守卫）
+  // T3 换人入口可用性：比赛未结束（页面算好传入＝引擎全局门禁 available；打席中进攻方置灰由 QrSubSheet 按队 canSub 处理）
   subAvailable: { type: Boolean, default: false }
 });
 

@@ -2351,7 +2351,6 @@
       "movePickHint": "选择要移动的跑者",
       "moveTargetHint": "选择移动目标",
       "moveCauseHint": "选择移动原因",
-      "moveCauseStolenBase": "盗垒",
       "moveCauseWildPitch": "暴投",
       "moveCausePassedBall": "捕手漏接",
       "moveCauseError": "失误",

@@ -98,7 +98,6 @@ export function csLine({ fielderPos, runner, from, to, outsCum = 0, total = 0 } 
 
 /** 跑者移动原因 → 日志用原因名（OTHER=无归属的推进） */
 export const MOVE_CAUSE_CN = {
-  STOLEN_BASE: '盗垒',
   WILD_PITCH: '暴投',
   PASSED_BALL: '捕手漏接',
   ERROR: '失误',
