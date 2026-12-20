@@ -81,5 +81,19 @@ JpaSpecificationExecutor<Game> {
     @Query(value="select distinct g.awayTeamId from Game g where g.deletedAt is null "
             + "and g.eventId in :eventIds and g.awayTeamId is not null")
     public List<Long> findDistinctAwayTeamIdsByEventIds(@Param(value="eventIds") Collection<Long> eventIds);
+
+    /**
+     * 任务 #806：球队正式赛事逐场列表（GET /team/{teamId}/official-games）。
+     * 口径：本租户 + 未软删（比赛与赛事）+ event_scope='official'（空回退 official）+ 主/客队=teamId；
+     * 含全部状态（scheduled/live/final/…，列表由前端显示状态标签）；
+     * 按 gameTime 降序（ISO 字符串降序=时间降序；null 后置）+ id 降序。
+     * JPQL join on：Game 与 Event 无关联仅 eventId（JPA 2.1+）。
+     */
+    @Query(value="select g from Game g join Event e on g.eventId = e.id "
+            + "where g.deletedAt is null and e.deletedAt is null and g.tenantId = :tenantId "
+            + "and coalesce(e.eventScope, 'official') = 'official' "
+            + "and (g.homeTeamId = :teamId or g.awayTeamId = :teamId) "
+            + "order by g.gameTime desc nulls last, g.id desc")
+    public List<Game> findOfficialGamesForTeam(@Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId);
 }
 

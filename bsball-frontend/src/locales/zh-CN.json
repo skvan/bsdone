@@ -618,7 +618,9 @@
       "emptyTeams": "暂无可管理的球队",
       "emptyTeamsDesc": "你还没有被指派为任何球队的负责人。如有疑问请联系联盟管理员，也可以先去我的主场查看个人数据。",
       "actions": {
-        "quickRecord": "快速记录"
+        "quickRecord": "快速记录",
+        "leagueData": "联盟数据",
+        "privateData": "私人数据"
       },
       "tabs": {
         "roster": "球队名册",
@@ -680,7 +682,19 @@
         "settingsSaved": "数据项设置已保存",
         "scopeNoteAll": "统计含未纳入排行的比赛与私人赛事",
         "scopeNoteOfficial": "统计仅含正式赛事",
-        "officialSection": "正式数据"
+        "scopeNotePrivate": "统计仅含私人比赛（快速纪录）",
+        "officialSection": "正式数据",
+        "privateSection": "私人比赛数据"
+      },
+      "standing": {
+        "title": "本队战绩",
+        "empty": "暂无战绩数据"
+      },
+      "officialGames": {
+        "title": "逐场比赛",
+        "empty": "暂无正式比赛",
+        "isHome": "主场",
+        "isAway": "客场"
       },
       "privateGames": {
         "title": "私人纪录",
@@ -694,6 +708,7 @@
         "statusLive": "进行中",
         "statusFinal": "已结束",
         "statusCancelled": "已取消",
+        "statusPostponed": "已延期",
         "continueRecord": "继续记录",
         "viewRecordSheet": "查看记录表",
         "dialogTitle": "新建私人比赛",

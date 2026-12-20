@@ -591,7 +591,9 @@
       "emptyTeams": "관리할 수 있는 팀이 없습니다",
       "emptyTeamsDesc": "아직 어떤 팀의 책임자로도 지정되지 않았습니다. 문의 사항은 리그 관리자에게 연락하세요. 내 홈에서 개인 데이터를 볼 수도 있습니다.",
       "actions": {
-        "quickRecord": "빠른 기록"
+        "quickRecord": "빠른 기록",
+        "leagueData": "리그 데이터",
+        "privateData": "비공개 데이터"
       },
       "tabs": {
         "roster": "팀 명단",
@@ -653,7 +655,19 @@
         "settingsSaved": "데이터 항목 설정을 저장했습니다",
         "scopeNoteAll": "통계에 랭킹 미포함 경기와 비공개 대회가 포함됩니다",
         "scopeNoteOfficial": "통계에는 공식 대회만 포함됩니다",
-        "officialSection": "공식 데이터"
+        "scopeNotePrivate": "통계에는 비공개 경기(빠른 기록)만 포함됩니다",
+        "officialSection": "공식 데이터",
+        "privateSection": "비공개 경기 데이터"
+      },
+      "standing": {
+        "title": "팀 성적",
+        "empty": "성적 데이터가 없습니다"
+      },
+      "officialGames": {
+        "title": "경기 목록",
+        "empty": "공식 경기가 없습니다",
+        "isHome": "홈",
+        "isAway": "원정"
       },
       "privateGames": {
         "title": "비공개 기록",
@@ -667,6 +681,7 @@
         "statusLive": "진행 중",
         "statusFinal": "종료",
         "statusCancelled": "취소됨",
+        "statusPostponed": "연기",
         "continueRecord": "기록 계속하기",
         "viewRecordSheet": "기록표 보기",
         "dialogTitle": "비공개 경기 만들기",

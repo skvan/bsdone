@@ -592,7 +592,9 @@
       "emptyTeams": "管理できるチームがありません",
       "emptyTeamsDesc": "まだどのチームの責任者にも任命されていません。ご不明な点はリーグ管理者にお問い合わせください。マイホームで個人データを見ることもできます。",
       "actions": {
-        "quickRecord": "クイック記録"
+        "quickRecord": "クイック記録",
+        "leagueData": "リーグデータ",
+        "privateData": "プライベートデータ"
       },
       "tabs": {
         "roster": "チーム名簿",
@@ -654,7 +656,19 @@
         "settingsSaved": "データ項目設定を保存しました",
         "scopeNoteAll": "集計にはランキング対象外の試合とプライベート大会を含みます",
         "scopeNoteOfficial": "集計には公式大会のみを含みます",
-        "officialSection": "公式データ"
+        "scopeNotePrivate": "集計にはプライベート試合（クイック記録）のみを含みます",
+        "officialSection": "公式データ",
+        "privateSection": "プライベート試合データ"
+      },
+      "standing": {
+        "title": "チーム戦績",
+        "empty": "戦績データがありません"
+      },
+      "officialGames": {
+        "title": "試合一覧",
+        "empty": "公式試合がありません",
+        "isHome": "ホーム",
+        "isAway": "ビジター"
       },
       "privateGames": {
         "title": "プライベート記録",
@@ -668,6 +682,7 @@
         "statusLive": "試合中",
         "statusFinal": "終了",
         "statusCancelled": "中止",
+        "statusPostponed": "延期",
         "continueRecord": "記録を続ける",
         "viewRecordSheet": "記録表を見る",
         "dialogTitle": "プライベート試合を作成",
