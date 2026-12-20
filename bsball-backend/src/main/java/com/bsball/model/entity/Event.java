@@ -86,6 +86,10 @@ extends BaseEntity {
     @Comment(value="赛事类型：official=正式赛事（默认，入公开统计）/ team_private=球队私人（不入排行与公开数据）")
     private String eventScope;
 
+    /** 任务 #70（数据边界二期）：归属球队ID——team_private 私人赛事的系统维护锚点（正式赛事恒为 null）。 */
+    @Comment(value="归属球队ID（team_private 私人赛事专用，系统自动维护）")
+    private Long ownerTeamId;
+
     /**
      * 非持久化：赛事级特殊规则与联赛收费能力标识（Issue #275，2026-10-24 口径）。
      * GET /event/{id} 返回 {specialRulesEnabled, hasEventRules, extraBatter, forceHalf, ohtaniRule}；
@@ -191,6 +195,11 @@ extends BaseEntity {
         return this.eventScope;
     }
 
+    /** 任务 #70（数据边界二期）：球队私人赛事归属球队（getOrCreateTeamPrivateEvent 查找锚点）。 */
+    public Long getOwnerTeamId() {
+        return this.ownerTeamId;
+    }
+
     @Generated
     public void setTenantId(Long tenantId) {
         this.tenantId = tenantId;
@@ -260,6 +269,10 @@ extends BaseEntity {
 
     public void setEventScope(String eventScope) {
         this.eventScope = eventScope;
+    }
+
+    public void setOwnerTeamId(Long ownerTeamId) {
+        this.ownerTeamId = ownerTeamId;
     }
 
     public void setPointsWin(Integer pointsWin) {

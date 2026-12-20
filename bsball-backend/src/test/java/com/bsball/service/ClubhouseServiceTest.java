@@ -14,6 +14,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bsball.common.PageResult;
@@ -1205,6 +1206,98 @@ class ClubhouseServiceTest {
 
         assertEquals(page, service.getPublicPlayerStatsDrillDown(
                 10L, "batting", "avg", 1, 20, null, null, null, null));
+    }
+
+    // ------------------------------------------------------------------ confirmedEvents/buildTeams：私人赛事过滤（任务 #73 M1）
+
+    @Test
+    @DisplayName("公开主页球队赛事：方案 A 补登的私人赛事被过滤——guest 主页不下发私人赛事（M1）")
+    @SuppressWarnings("unchecked")
+    void confirmedEvents_filtersOutTeamPrivateEvents() throws Exception {
+        EventTeam privateReg = new EventTeam();
+        privateReg.setEventId(12L);
+        privateReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        EventTeam officialReg = new EventTeam();
+        officialReg.setEventId(11L);
+        officialReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(100L))
+                .thenReturn(List.of(privateReg, officialReg));
+        Event official = new Event();
+        official.setId(11L);
+        official.setTenantId(1L);
+        official.setName("花城联赛");
+        official.setStatus("ongoing");
+        official.setStartDate("2026-03-01");
+        official.setGameMode("BASEBALL");
+        Event privateEvent = new Event();
+        privateEvent.setId(12L);
+        privateEvent.setTenantId(1L);
+        privateEvent.setName("海珠蓝鸟私人赛");
+        privateEvent.setStatus("ongoing");
+        privateEvent.setStartDate("2026-03-02");
+        privateEvent.setGameMode("BASEBALL");
+        privateEvent.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        privateEvent.setOwnerTeamId(200L);
+        when(eventRepository.findAllById(any())).thenReturn(List.of(privateEvent, official));
+
+        Method m = ClubhouseService.class.getDeclaredMethod("confirmedEvents", Long.class, Long.class);
+        m.setAccessible(true);
+        List<Event> out = (List<Event>) m.invoke(service, 100L, 1L);
+
+        assertEquals(1, out.size());
+        assertEquals(11L, out.get(0).getId());
+        assertTrue(out.stream().noneMatch(e -> Event.SCOPE_TEAM_PRIVATE.equals(e.getEventScope())));
+    }
+
+    @Test
+    @DisplayName("公开主页球队聚合：私人赛事不进 events/primaryEventName，standing 仅按官方赛事查询（M1）")
+    @SuppressWarnings("unchecked")
+    void buildTeams_privateEventNotInPayloadAndStandingOnlyForOfficial() throws Exception {
+        PlayerTeam entry = new PlayerTeam();
+        entry.setTeamId(100L);
+        entry.setNumber("7");
+        Team team = new Team();
+        team.setId(100L);
+        team.setName("海珠蓝鸟");
+        when(teamRepository.findAllById(any())).thenReturn(List.of(team));
+        EventTeam privateReg = new EventTeam();
+        privateReg.setEventId(12L);
+        privateReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        EventTeam officialReg = new EventTeam();
+        officialReg.setEventId(11L);
+        officialReg.setStatus(EventTeam.STATUS_CONFIRMED);
+        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(100L))
+                .thenReturn(List.of(privateReg, officialReg));
+        Event official = new Event();
+        official.setId(11L);
+        official.setTenantId(1L);
+        official.setName("花城联赛");
+        official.setStatus("ongoing");
+        official.setStartDate("2026-03-01");
+        official.setGameMode("BASEBALL");
+        Event privateEvent = new Event();
+        privateEvent.setId(12L);
+        privateEvent.setTenantId(1L);
+        privateEvent.setName("海珠蓝鸟私人赛");
+        privateEvent.setStatus("ongoing");
+        privateEvent.setStartDate("2026-03-02");
+        privateEvent.setGameMode("BASEBALL");
+        privateEvent.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findAllById(any())).thenReturn(List.of(privateEvent, official));
+        when(statsService.getStandings(11L, null, null, "BASEBALL", 1, 100))
+                .thenReturn(PageResult.of(List.of(), 0L));
+
+        Method m = ClubhouseService.class.getDeclaredMethod("buildTeams", List.class, Long.class);
+        m.setAccessible(true);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) m.invoke(service, List.of(entry), 1L);
+
+        assertEquals(1, rows.size());
+        Map<String, Object> row = rows.get(0);
+        assertEquals(1, ((List<?>) row.get("events")).size());
+        assertEquals("花城联赛", row.get("primaryEventName"));
+        verify(statsService).getStandings(11L, null, null, "BASEBALL", 1, 100);
+        // M1 连带：primary 不可能命中私人赛事 → 私人赛事 never 触发 standings 查询
+        verifyNoMoreInteractions(statsService);
     }
 
     private void stubTwoTeamsSameEvent() {

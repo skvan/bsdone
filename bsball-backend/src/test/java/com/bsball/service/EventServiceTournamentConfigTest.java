@@ -53,7 +53,7 @@ class EventServiceTournamentConfigTest {
     void setUp() {
         service = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 resourceGuard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
-                eventSpecialRuleService);
+                eventSpecialRuleService, org.mockito.Mockito.mock(com.bsball.repository.TeamRepository.class), null);
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
     }
 

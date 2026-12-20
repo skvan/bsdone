@@ -14,6 +14,7 @@
 package com.bsball.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -74,7 +75,7 @@ class EventServiceEventScopeTest {
     void setUp() {
         service = new EventService(eventRepository, leagueRepository, accountScopeService, scopeQuerySupport,
                 resourceGuard, tenantQueryPolicyService, gameRepository, leagueSpecialRuleService,
-                eventSpecialRuleService);
+                eventSpecialRuleService, org.mockito.Mockito.mock(com.bsball.repository.TeamRepository.class), null);
     }
 
     @AfterEach
@@ -252,6 +253,52 @@ class EventServiceEventScopeTest {
         assertEquals(0L, pr.getTotal());
         verify(eventRepository).findByDeletedAtIsNullAndEventScope(eq(Event.SCOPE_TEAM_PRIVATE), any());
         verify(eventRepository, never()).findByDeletedAtIsNull(any());
+    }
+
+    // ===== get：门户口 404 收口（任务 #70 数据边界二期 D1） =====
+
+    @Test
+    @DisplayName("详情：门戶上下文对私人赛事返回 null（D1 收口，不泄露存在性，不再走可见域判定）")
+    void get_portalContext_teamPrivate_returnsNull() {
+        Event ev = event(null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+
+        assertNull(service.get(EVENT_ID));
+        verify(accountScopeService, never()).resolveCurrent();
+        verify(scopeQuerySupport, never()).visibleEventIds(any(), eq(TENANT_ID));
+    }
+
+    @Test
+    @DisplayName("详情：门戶上下文正式赛事不受影响（继续走可见域判定）")
+    void get_portalContext_official_stillResolved() {
+        Event ev = event(null);
+        ev.setEventScope(Event.SCOPE_OFFICIAL);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(null);
+        when(eventSpecialRuleService.hasRules(EVENT_ID)).thenReturn(false);
+        when(leagueSpecialRuleService.isSpecialRulesEnabled(null)).thenReturn(false);
+
+        assertEquals(EVENT_ID, service.get(EVENT_ID).getId());
+    }
+
+    @Test
+    @DisplayName("详情：管理上下文可见私人赛事（不受限宽读；admin 控制权）")
+    void get_manageContext_teamPrivate_visible() {
+        ScopeContextHolder.setManage(true);
+        Event ev = event(null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+        when(scopeQuerySupport.visibleEventIds(any(), eq(TENANT_ID))).thenReturn(null);
+        when(eventSpecialRuleService.hasRules(EVENT_ID)).thenReturn(false);
+        when(leagueSpecialRuleService.isSpecialRulesEnabled(null)).thenReturn(false);
+
+        assertEquals(EVENT_ID, service.get(EVENT_ID).getId());
     }
 
     @Test

@@ -1,0 +1,329 @@
+/*
+ * 任务 #70（数据边界二期）：快录新建私人比赛（GameService.createPrivateGame）与
+ * 门户比赛列表收口（GameService.list 的 D1 分支）。
+ *
+ * 契约：
+ *   - createPrivateGame：挂 getOrCreateTeamPrivateEvent 的私人赛事（eventScope=team_private）、
+ *     status=scheduled、比分 0:0、gameMode 随赛事、gameday 缺省由 gameTime 前 10 字符派生
+ *     （显式传入保留）；主客两队幂等补登 bs_event_team（confirmed）；
+ *   - 校验链：assertPrivateGameTeams（主客必填/互异/本租户未软删）→ assertCanCreatePrivateGame
+ *     （unrestricted 直通；受限须 quick_record 授权＋主队 ∈ 自有球队）→ 旁路 assertGameTeamsEligible
+ *     报名门槛（不走正式赛程 create 主路径）；
+ *   - list：门户上下文（非 manage）按 eventId 查询命中 team_private 赛事 → 空页（不泄露赛程与比分）。
+ *
+ * 风格：外部依赖一律 Mockito mock，不启动 Spring、不连库；GameService 手工 new（15 参构造）。
+ */
+package com.bsball.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.bsball.common.PageResult;
+import com.bsball.core.ScopeContextHolder;
+import com.bsball.exception.BusinessException;
+import com.bsball.model.entity.Event;
+import com.bsball.model.entity.Game;
+import com.bsball.repository.EventRepository;
+import com.bsball.repository.GameFieldingPosStatRepository;
+import com.bsball.repository.GamePlayerStatRepository;
+import com.bsball.repository.GameRepository;
+import com.bsball.repository.GameSnapshotRepository;
+import com.bsball.repository.GameSubstitutionEventRepository;
+import com.bsball.repository.StadiumRepository;
+import com.bsball.service.query.ScopeQuerySupport;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+
+@ExtendWith(MockitoExtension.class)
+@SuppressWarnings({"rawtypes", "unchecked"})
+@DisplayName("GameService：快录新建私人比赛（任务 #70 数据边界二期）")
+class GameServicePrivateGameTest {
+
+    private static final long TENANT_ID = 2L;
+    private static final long EVENT_ID = 900L;
+    private static final long HOME_ID = 100L;
+    private static final long AWAY_ID = 200L;
+
+    @Mock
+    private GameRepository gameRepository;
+    @Mock
+    private GamePlayerStatRepository gamePlayerStatRepository;
+    @Mock
+    private GameSubstitutionEventRepository gameSubstitutionEventRepository;
+    @Mock
+    private EventRepository eventRepository;
+    @Mock
+    private StadiumRepository stadiumRepository;
+    @Mock
+    private AccountScopeService accountScopeService;
+    @Mock
+    private ScopeQuerySupport scopeQuerySupport;
+    @Mock
+    private ResourceGuard resourceGuard;
+    @Mock
+    private TenantQueryPolicyService tenantQueryPolicyService;
+    @Mock
+    private EarnedRunReconstructionService earnedRunReconstructionService;
+    @Mock
+    private EventRegistrationService eventRegistrationService;
+    @Mock
+    private GameFieldingPosStatRepository gameFieldingPosStatRepository;
+    @Mock
+    private GameFieldingAdjustmentService fieldingAdjustmentService;
+    @Mock
+    private GameRevisionAuditService revisionAuditService;
+    @Mock
+    private GameSnapshotRepository gameSnapshotRepository;
+
+    private GameService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new GameService(gameRepository, gamePlayerStatRepository, gameSubstitutionEventRepository,
+                eventRepository, stadiumRepository, accountScopeService, scopeQuerySupport, resourceGuard,
+                tenantQueryPolicyService, earnedRunReconstructionService, eventRegistrationService,
+                gameFieldingPosStatRepository, fieldingAdjustmentService, revisionAuditService, gameSnapshotRepository);
+    }
+
+    @AfterEach
+    void tearDown() {
+        ScopeContextHolder.clear();
+    }
+
+    // ===== createPrivateGame：正常建赛 =====
+
+    @Test
+    @DisplayName("建赛：固定值（eventId/租户/scheduled/比分 0/gameMode 随赛事）＋ gameday 派生 ＋ 主客两队登记行")
+    void createPrivateGame_fixedValues_andGamedayDerived() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID)).thenReturn(privateEvent());
+        when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
+
+        Game body = new Game();
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(AWAY_ID);
+        body.setGameTime("2026-12-20 14:00:00");
+        body.setVenue("市体育场");
+
+        Game saved = service.createPrivateGame(body);
+
+        assertEquals(EVENT_ID, saved.getEventId().longValue());
+        assertEquals(HOME_ID, saved.getHomeTeamId().longValue());
+        assertEquals(AWAY_ID, saved.getAwayTeamId().longValue());
+        assertEquals(TENANT_ID, saved.getTenantId().longValue());
+        assertEquals("scheduled", saved.getStatus());
+        assertEquals(0, saved.getHomeScore().intValue());
+        assertEquals(0, saved.getAwayScore().intValue());
+        assertEquals("2026-12-20", saved.getGameday());
+        assertEquals("BASEBALL", saved.getGameMode());
+        assertEquals("市体育场", saved.getVenue());
+        // 方案 A：主客两队幂等补登 bs_event_team（confirmed）→ visibleEventIds 球队派生天然覆盖
+        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, HOME_ID);
+        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, AWAY_ID);
+        // 旁路报名门槛：不走 assertGameTeamsEligible（私人赛事无报名流程）
+        verify(eventRegistrationService, never()).assertGameTeamsEligible(anyLong(), any(), any());
+    }
+
+    @Test
+    @DisplayName("建赛：显式 gameday 保留（不用 gameTime 派生覆盖）")
+    void createPrivateGame_explicitGameday_kept() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID)).thenReturn(privateEvent());
+        when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
+
+        Game body = new Game();
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(AWAY_ID);
+        body.setGameTime("2026-12-20 14:00:00");
+        body.setGameday("2026-12-21");
+
+        Game saved = service.createPrivateGame(body);
+
+        assertEquals("2026-12-21", saved.getGameday());
+    }
+
+    // ===== 校验链传播 =====
+
+    @Test
+    @DisplayName("建赛：主客队校验失败 → 400 且不建赛（守卫不触达）")
+    void createPrivateGame_teamValidationRejected_noSave() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        doThrow(new BusinessException(400, "对手球队不能与本队相同"))
+                .when(eventRegistrationService).assertPrivateGameTeams(TENANT_ID, HOME_ID, HOME_ID);
+
+        Game body = new Game();
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(HOME_ID);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.createPrivateGame(body));
+
+        assertEquals(400, ex.getCode());
+        verify(resourceGuard, never()).assertCanCreatePrivateGame(any());
+        verify(gameRepository, never()).save(any(Game.class));
+    }
+
+    @Test
+    @DisplayName("建赛：建赛守卫拒绝 → 403 传播且不查私人赛事、不落库")
+    void createPrivateGame_guardRejected_noSave() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        doThrow(new BusinessException(403, "无权创建私人比赛"))
+                .when(resourceGuard).assertCanCreatePrivateGame(HOME_ID);
+
+        Game body = new Game();
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(AWAY_ID);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.createPrivateGame(body));
+
+        assertEquals(403, ex.getCode());
+        verify(eventRegistrationService, never()).getOrCreateTeamPrivateEvent(anyLong(), any());
+        verify(gameRepository, never()).save(any(Game.class));
+    }
+
+    // ===== list：门户上下文收口（D1） =====
+
+    @Test
+    @DisplayName("列表：门戶上下文按 eventId 查私人赛事 → 空页（不泄露赛程与比分）")
+    void list_portalContext_privateEvent_empty() {
+        Event ev = new Event();
+        ev.setId(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+
+        PageResult<Game> pr = service.list(1, 20, null, null, EVENT_ID, null, null, null, null, null);
+
+        assertEquals(0L, pr.getTotal());
+        verifyNoInteractions(gameRepository);
+    }
+
+    @Test
+    @DisplayName("列表：管理上下文查私人赛事比赛不走 D1 短路（不查赛事、直接 findAll 正常路径）")
+    void list_manageContext_privateEvent_notShortCircuited() {
+        ScopeContextHolder.setManage(true);
+        when(tenantQueryPolicyService.tenantIdOrNullForQuery()).thenReturn(TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(com.bsball.model.dto.EffectiveScope.unrestricted());
+        when(scopeQuerySupport.visibleEventIds(any(), anyLong())).thenReturn(null);
+        when(gameRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of()));
+
+        PageResult<Game> pr = service.list(1, 20, null, null, EVENT_ID, null, null, null, null, null);
+
+        assertEquals(0L, pr.getTotal());
+        verify(gameRepository).findAll(any(Specification.class), any(Pageable.class));
+        // manage 路径不进 D1 分支（eventId 走 spec 过滤，不需要查赛事 eventScope）
+        verifyNoInteractions(eventRepository);
+    }
+
+    // ===== list：门戶上下文统一排除私人赛事（PR #813 评审 Major 3） =====
+
+    @Test
+    @DisplayName("Major 3：门戶上下文不带 eventId（按 teamId 聚合等路径）→ spec 子查询排除 team_private 赛事")
+    void list_portalContext_noEventId_specExcludesTeamPrivate() {
+        when(tenantQueryPolicyService.tenantIdOrNullForQuery()).thenReturn(TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(com.bsball.model.dto.EffectiveScope.unrestricted());
+        when(scopeQuerySupport.visibleEventIds(any(), anyLong())).thenReturn(null);
+        when(gameRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of()));
+
+        service.list(1, 20, null, null, null, null, null, HOME_ID, null, null);
+
+        ArgumentCaptor<Specification<Game>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(gameRepository).findAll(captor.capture(), any(Pageable.class));
+        CriteriaBuilder cb = mock(CriteriaBuilder.class);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class);
+        Root<Game> root = mock(Root.class);
+        Subquery<Long> privateSub = mock(Subquery.class);
+        Root<Event> peRoot = mock(Root.class);
+        Path<Long> eventIdPath = mock(Path.class);
+        when(query.subquery(Long.class)).thenReturn(privateSub);
+        when(privateSub.from(Event.class)).thenReturn(peRoot);
+        when(peRoot.get("id")).thenReturn(mock(Path.class));
+        when(peRoot.get("eventScope")).thenReturn(mock(Path.class));
+        // 同名 get(String) 一旦 stub 过，Mockito 严格模式对其他未 stub 属性的调用会 fail-fast，
+        // 故 root 上被 toPredicate 触达的属性全部显式 stub。
+        when(root.get("deletedAt")).thenReturn(mock(Path.class));
+        when(root.get("tenantId")).thenReturn(mock(Path.class));
+        when(root.<Long>get("eventId")).thenReturn(eventIdPath);
+        when(root.get("homeTeamId")).thenReturn(mock(Path.class));
+        when(root.get("awayTeamId")).thenReturn(mock(Path.class));
+        when(eventIdPath.in(privateSub)).thenReturn(mock(Predicate.class));
+
+        captor.getValue().toPredicate(root, query, cb);
+
+        // 排除谓词：eventId not in（eventScope='team_private' 赛事子查询）
+        verify(query, times(1)).subquery(Long.class);
+        verify(privateSub).from(Event.class);
+        verify(peRoot).get("eventScope");
+        verify(cb).equal(any(Expression.class), eq(Event.SCOPE_TEAM_PRIVATE));
+        verify(eventIdPath).in(privateSub);
+        verify(cb).not(any(Predicate.class));
+        // teamId 主/客条件仍并存
+        verify(root).get("homeTeamId");
+        verify(root).get("awayTeamId");
+    }
+
+    @Test
+    @DisplayName("Major 3：管理上下文不带 eventId → 不追加排除子查询（行为不变）")
+    void list_manageContext_noEventId_noExclusionSubquery() {
+        ScopeContextHolder.setManage(true);
+        when(tenantQueryPolicyService.tenantIdOrNullForQuery()).thenReturn(TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(com.bsball.model.dto.EffectiveScope.unrestricted());
+        when(scopeQuerySupport.visibleEventIds(any(), anyLong())).thenReturn(null);
+        when(gameRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of()));
+
+        service.list(1, 20, null, null, null, null, null, HOME_ID, null, null);
+
+        ArgumentCaptor<Specification<Game>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(gameRepository).findAll(captor.capture(), any(Pageable.class));
+        CriteriaBuilder cb = mock(CriteriaBuilder.class);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class);
+        Root<Game> root = mock(Root.class);
+
+        captor.getValue().toPredicate(root, query, cb);
+
+        verify(query, never()).subquery(Long.class);
+        verify(root, never()).get("eventId");
+    }
+
+    // ===== 辅助 =====
+
+    private static Event privateEvent() {
+        Event ev = new Event();
+        ev.setId(EVENT_ID);
+        ev.setTenantId(TENANT_ID);
+        ev.setOwnerTeamId(HOME_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        ev.setGameMode("BASEBALL");
+        return ev;
+    }
+}

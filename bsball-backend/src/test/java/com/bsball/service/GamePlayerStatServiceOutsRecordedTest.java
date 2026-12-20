@@ -38,7 +38,8 @@ class GamePlayerStatServiceOutsRecordedTest {
     void setUp() {
         service = new GamePlayerStatService(gamePlayerStatRepository, gameRepository,
                 eventRegistrationService, earnedRunReconstructionService,
-                org.mockito.Mockito.mock(GameFieldingAdjustmentService.class));
+                org.mockito.Mockito.mock(GameFieldingAdjustmentService.class),
+                org.mockito.Mockito.mock(ResourceGuard.class));
         lenient().when(gamePlayerStatRepository.save(any(GamePlayerStat.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
     }
