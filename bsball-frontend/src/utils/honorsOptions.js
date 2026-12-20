@@ -75,6 +75,22 @@ export function detectLineupConflict(lineupDraft, position, playerId) {
   return null;
 }
 
+/**
+ * 同一位置类奖项（金手套/银棒奖）内，同一球员已在其他守位入选时返回冲突守位码，否则返回 null。
+ * effectiveAwards 为 awardKey（`类型|位置`）到 playerId 的映射，含草稿与系统推荐。
+ */
+export function detectAwardConflict(effectiveAwards, awardType, position, playerId) {
+  if (playerId == null) return null;
+  if (awardType !== AWARD_GOLD_GLOVE && awardType !== AWARD_SILVER_SLUGGER) return null;
+  const currentKey = awardKey(awardType, position);
+  const prefix = `${awardType}|`;
+  for (const [key, value] of Object.entries(effectiveAwards || {})) {
+    if (key === currentKey || !key.startsWith(prefix) || value == null) continue;
+    if (String(value) === String(playerId)) return key.slice(prefix.length);
+  }
+  return null;
+}
+
 /** 草稿是否有未保存调整（跨类别）；空值与缺失键等价。 */
 export function isHonorsDirty(lineupInitial, lineupDraft, awardInitial, awardDraft) {
   return draftChanged(lineupInitial, lineupDraft) || draftChanged(awardInitial, awardDraft);

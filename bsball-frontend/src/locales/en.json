@@ -3914,8 +3914,8 @@
     "ruleBatting": "Batting threshold: PA ≥ {minPa}",
     "rulePitching": "Pitching threshold: IP ≥ {minIp}",
     "ruleLineupScope": "Whole-event stats; each player fills only one position, only eligible players are counted",
-    "ruleAwards": "Whole-event stats; a player may win multiple awards",
-    "ruleGoldGlove": "Gold Glove threshold: fielding innings ≥ {minInnings}",
+    "ruleAwards": "Whole-event stats; within Gold Glove or Silver Slugger a player fills only one position, different award types can be combined",
+    "ruleGoldGlove": "Gold Glove threshold: fielding innings ≥ {minInnings}, games ≥ {minGames}, chances ≥ games played; qualified players ranked by composite score (fielding % + 2 × innings per game)",
     "ruleSilver": "Silver Slugger excludes pitchers (P) and includes the DH",
     "noPlayer": "No selection",
     "sampleSmall": "Small sample",
@@ -3958,6 +3958,7 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "FLD%",
+      "ggScore": "Composite",
       "record": "W-L"
     },
     "pos": {
@@ -3980,6 +3981,7 @@
       "searchPlaceholder": "Search by name or team",
       "groupPosition": "Players at this position (sorted by {metric})",
       "groupAward": "Candidates for this award (sorted by {metric})",
+      "groupAwardGoldGlove": "Candidates for this award (qualified players sorted by composite score)",
       "groupOthers": "Other participants (searchable)",
       "noCandidates": "No players available",
       "empty": "Please select a player",
@@ -3993,6 +3995,7 @@
       "conflict": "This player is already at {position}; a player cannot occupy multiple positions",
       "saveForbidden": "You do not have permission to save event honors",
       "saveInvalid": "The submitted selections violate the selection rules. Please review and try again.",
+      "awardConflict": "A player cannot occupy multiple positions in the same award. Restore or replace the duplicate first.",
       "staleSave": "Event honors were modified by someone else. The latest version will be shown after refresh."
     }
   },

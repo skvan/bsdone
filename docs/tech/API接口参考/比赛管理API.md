@@ -545,7 +545,7 @@ EventService --> EventRepository
 
 赛事状态为 `ended` 后，管理台「赛事管理」列表显示「荣誉评选」入口（权限点 `business:event:games`）。页面（标题「赛事荣誉」）含「最佳阵容」与「个人奖项」两个 Tab：系统按赛事整体数据实时推荐，主办方可人工替换后保存；**仅保存人工调整行，无行=系统推荐**。
 
-个人奖项四类：`MVP`（赛事最有价值球员）、`BEST_PITCHER`（最佳投手）、`GOLD_GLOVE`（金手套，按守位各一项）、`SILVER_SLUGGER`（银棒奖，除投手外按守位各一项）。同一球员可同时获得多个奖项；最佳阵容（系统推荐与人工保存）均不允许同一球员占据多个守位：人工行先占位，其余位置按候选稀缺度依次选人，推荐全局去重。
+个人奖项四类：`MVP`（赛事最有价值球员）、`BEST_PITCHER`（最佳投手）、`GOLD_GLOVE`（金手套，按守位各一项）、`SILVER_SLUGGER`（银棒奖，除投手外按守位各一项）。最佳阵容（系统推荐与人工保存）不允许同一球员占据多个守位；个人奖项按类型内去重：金手套各守位、银棒奖各守位各自不允许同一球员占两个守位（人工行先占位，其余守位按候选稀缺度依次选人，推荐排除已选球员），不同奖项类型之间仍可兼得（如 MVP + 金手套 + 银棒奖可同人）。
 
 ### 端点
 
@@ -573,7 +573,7 @@ EventService --> EventRepository
 ```
 
 - `selections`：最佳阵容逐位置选择；`position` 去空格转大写后须属于当前运动类型位置集（棒球：C/P/1B/2B/3B/SS/LF/CF/RF/DH；垒球：C/P/1B/2B/3B/SS/LF/CF/RF/XF/DH；`gameMode` 空值按 BASEBALL）。同一位置不得重复，同一 `playerId` 不得出现在多个位置。
-- `awards`：`awardType` 白名单 `MVP/BEST_PITCHER/GOLD_GLOVE/SILVER_SLUGGER`（大小写不敏感）。`MVP`/`BEST_PITCHER` 不得携带 `position`；`GOLD_GLOVE` 位置集为棒球 C/P/1B/2B/3B/SS/LF/CF/RF，垒球另含 XF（不含 DH）；`SILVER_SLUGGER` 位置集为棒球 C/1B/2B/3B/SS/LF/CF/RF/DH，垒球另含 XF（不含 P）。同一 `(awardType, position)` 不得重复；跨奖项允许同一球员。
+- `awards`：`awardType` 白名单 `MVP/BEST_PITCHER/GOLD_GLOVE/SILVER_SLUGGER`（大小写不敏感）。`MVP`/`BEST_PITCHER` 不得携带 `position`；`GOLD_GLOVE` 位置集为棒球 C/P/1B/2B/3B/SS/LF/CF/RF，垒球另含 XF（不含 DH）；`SILVER_SLUGGER` 位置集为棒球 C/1B/2B/3B/SS/LF/CF/RF/DH，垒球另含 XF（不含 P）。同一 `(awardType, position)` 不得重复；同一 `GOLD_GLOVE` 或同一 `SILVER_SLUGGER` 内同一 `playerId` 不得占据多个守位；跨奖项类型允许同一球员。
 - 非空 `playerId` 必须在本赛事出场球员池中；已软删球员的既有手工行（同键同人）放行以保留球队快照。
 - **全量替换语义**：`selections`/`awards` 为 `null` 表示本次不修改该类别；非 null 时以请求为准——请求中未出现的既有位置/奖项行会被删除，`playerId=null` 删除该键人工行（恢复推荐）。
 - **并发校验**：`expectedVersion` 非空时，服务在赛事行悲观锁内比对当前人工行指纹；不一致返回业务码 409「赛事荣誉已被他人修改，请刷新后重试」。缺省/null 表示不校验（兼容旧客户端）。
@@ -581,11 +581,11 @@ EventService --> EventRepository
 ### 响应（`Result<EventHonorsDto>`）
 
 - `eventId/eventName/gameMode/status`：赛事信息。
-- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`，`minIp = 最多应赛场次 × 1`，`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局）。
+- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts/goldGloveMinGames`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`，`minIp = 最多应赛场次 × 1`，`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局），`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`（金手套出场场次门槛）。
 - `slots[]`：最佳阵容，按运动类型固定位置顺序返回；每项 `position/recommended/selected/manual/qualified/candidates[]`：
   - `recommended`：系统推荐球员（无球员为 null）；`selected`：当前生效球员（有人工行时为人工球员，否则等于 `recommended`）；`manual`：是否存在人工调整；`qualified`：系统推荐是否达到门槛；`candidates[]`：该位置资格球员（整体 OPS 降序 / 投手 ERA 升序，最多 30 人）。
 - `awards[]`：四项个人奖项展开后的逐项视图，字段与 `slots` 相同（`awardType` + `position`，非位置类奖项 `position` 为空串）。
-- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct`。
+- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct,ggScore`（`ggScore` 为金手套综合分）。
 - `participants[]`：本赛事全部出场球员（整体打击榜 ∪ 投球榜 ∪ 守备榜按球员去重），`stats` 为 `{batting,pitching,fielding}` 分组（无数据的组为 null），供替换对话框使用。
 - `version`：当前人工行（最佳阵容 + 个人奖项）状态指纹；无人工行时为空状态指纹。保存时回传可避免并发覆盖。
 
@@ -596,8 +596,8 @@ EventService --> EventRepository
 - **投手 P**：整体投球榜（不套用资格线、ERA 升序、最多 500）前 30 人为候选；推荐 = 第一个投球出局数 ≥ `minIp × 3` 的球员（`StatsFormatUtil.baseballIpToOuts` 换算），无人达标取第一名并 `qualified=false`。
 - **MVP**：整体打击榜第一个打席数 ≥ `minPa` 的球员；无位置资格限制。
 - **最佳投手**：与 P 位口径相同。
-- **金手套**：按位置守备榜（`bs_game_fielding_pos_stat`，`minOuts=0`、守备率降序、最多 30 人）；垒球 XF 分别查询 `XF/XF1/XF2` 后按球员合并 PO/A/E 并重算守备率。推荐 = 第一个守备出局数 ≥ `goldGloveMinOuts` 的球员；老赛事无逐位置数据时回落球员级守备榜（按位置筛选、`inn` 换算出局），仍无人达标取第一名并 `qualified=false`。人工替换的金手套球员按守备口径取数：该守位候选 → 球员级守备榜 → 档案兜底，不混入打击/投球数据。
-- **银棒奖**：除投手外的各守位（棒球含 DH，垒球含 XF），使用与最佳阵容相同的整体打击榜 + 位置资格，取第一个打席达标者。
+- **金手套**：按位置守备榜（`bs_game_fielding_pos_stat`，`minOuts=0`、守备率降序、最多 500 人）逐守位聚合；垒球 XF 分别查询 `XF/XF1/XF2` 后按球员合并 PO/A/E 并重算守备率。**硬门槛**（逐位置赛事整体，同时满足）：守备出局数 ≥ `goldGloveMinOuts`、出场场次 ≥ `goldGloveMinGames`、守备机会（PO+A+E）≥ 出场场次。**达标者按综合分排序**：`综合分 = 守备率 + 2 × 场均守备局数`（场均守备局数 = 守备局数 ÷ 最多应赛场次），同分依次比守备率、守备局数、出场场次、playerId；推荐 = 达标者中第一个未被同类型其他守位占用的球员。某守位无人达标（或达标者均被同类型占位）时按守备率第 1 名回落并标 `qualified=false`；老赛事无逐位置数据时回落球员级守备榜（按位置筛选、`inn` 换算出局、最多 500 人），口径相同。候选列表 = 达标者（综合分降序）在前 + 未达标（守备率降序）在后，最多 30 人。人工替换的金手套球员按守备口径取数：该守位候选 → 球员级守备榜 → 档案兜底，不混入打击/投球数据。
+- **银棒奖**：除投手外的各守位（棒球含 DH，垒球含 XF），使用与最佳阵容相同的整体打击榜 + 位置资格，取第一个打席达标者；各守位同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人，已选球员从后续守位排除；人工守位推荐允许自身）。
 - **球队归属**：榜单输出球员当前所属队；服务按本赛事「球员×出场球队」场次覆盖为赛事归属队（并列取球队 ID 小者），保存人工行的 `team_id` 快照同口径；快照缺失时依次回退出场队、球员当前所属队。
 
 ### 校验与错误
@@ -605,7 +605,7 @@ EventService --> EventRepository
 - 赛事不存在/已软删：404「赛事不存在」。
 - 非全局查询模式赛事租户与当前租户不一致：403「无权管理该赛事」；赛事管理权守卫失败：403「无权管理该赛事」；全局查询模式跳过租户比对，统计仍使用赛事 `tenantId`。
 - 赛事状态非 `ended`：400「赛事结束后才能评选赛事荣誉」。
-- 保存：位置非法 400「无效的位置：X」；位置重复 400「位置重复：X」；球员未在本赛事出场 400「该球员未在本赛事出场」；同一球员占据多个位置 400「同一球员不能占据多个位置」；未知奖项 400「无效的奖项类型：X」；奖项位置不在白名单 400「无效的奖项位置：X」；MVP/最佳投手带位置 400「该奖项无需指定位置：X」；奖项键重复 400「奖项重复：…」。
+- 保存：位置非法 400「无效的位置：X」；位置重复 400「位置重复：X」；球员未在本赛事出场 400「该球员未在本赛事出场」；同一球员占据多个位置 400「同一球员不能占据多个位置」；未知奖项 400「无效的奖项类型：X」；奖项位置不在白名单 400「无效的奖项位置：X」；MVP/最佳投手带位置 400「该奖项无需指定位置：X」；奖项键重复 400「奖项重复：…」；同一球员占据同一 `GOLD_GLOVE`/`SILVER_SLUGGER` 的多个守位 400「同一球员不能获得同一奖项的多个位置」。
 - 并发保存：`expectedVersion` 与当前人工行指纹不一致：业务码 409「赛事荣誉已被他人修改，请刷新后重试」。
 - 保存对赛事行加悲观锁（`EventRepository.findByIdForUpdate`）串行化并发写入；保存后返回与 GET 相同结构。
 - 迁移：`V20261202100000__event_best_lineup_slot.sql`（`bs_event_best_lineup_slot`，唯一约束 `(event_id, position)`，最佳阵容人工行）与 `V20261202110000__event_award.sql`（`bs_event_award`，唯一约束 `(event_id, award_type, position)`，个人奖项人工行）。两表均只存人工调整行，系统推荐不落库。

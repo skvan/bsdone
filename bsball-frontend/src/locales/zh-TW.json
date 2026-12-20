@@ -3915,8 +3915,8 @@
     "ruleBatting": "打者門檻：PA ≥ {minPa}",
     "rulePitching": "投手門檻：IP ≥ {minIp}",
     "ruleLineupScope": "賽事整體資料；每名球員只進入一個位置，僅統計符合出場資格的球員",
-    "ruleAwards": "按賽事整體統計，每名球員可同時獲得多個獎項",
-    "ruleGoldGlove": "金手套門檻：守備局數 ≥ {minInnings}",
+    "ruleAwards": "按賽事整體統計；同一球員在金手套／銀棒獎內只能佔一個守位，不同獎項類型可兼得",
+    "ruleGoldGlove": "金手套門檻：守備局數 ≥ {minInnings} 局、出場 ≥ {minGames} 場、守備機會 ≥ 出場場次；達標者按綜合分（守備率 + 2 × 場均守備局數）排序",
     "ruleSilver": "銀棒獎不含投手（P），含指定打擊（DH）",
     "noPlayer": "暫無",
     "sampleSmall": "樣本較少",
@@ -3959,6 +3959,7 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "守備率",
+      "ggScore": "綜合分",
       "record": "勝-負"
     },
     "pos": {
@@ -3981,6 +3982,7 @@
       "searchPlaceholder": "輸入姓名或球隊搜尋",
       "groupPosition": "該位置出賽球員（按 {metric} 排序）",
       "groupAward": "該獎項候選球員（按 {metric} 排序）",
+      "groupAwardGoldGlove": "該獎項候選球員（達標者按綜合分排序）",
       "groupOthers": "其他出場球員（可搜尋）",
       "noCandidates": "暫無可選球員",
       "empty": "請選擇一名球員",
@@ -3994,6 +3996,7 @@
       "conflict": "該球員已在 {position}，同一球員不能佔據多個位置",
       "saveForbidden": "沒有儲存賽事榮譽的權限",
       "saveInvalid": "儲存內容不符合評選規則，請檢查後重試",
+      "awardConflict": "同一球員不能在同一獎項中佔據多個位置，請先恢復推薦或替換重複球員",
       "staleSave": "賽事榮譽已被他人修改，重新整理後將顯示最新內容"
     }
   },
