@@ -344,6 +344,34 @@ test('M1：applyPitcherPosition 只落投手行 P（返回新数组不原地改�
   assert.deepEqual(applyPitcherPosition(rows, 0).map((r) => r.position), ['', '', 'SS']);
 });
 
+test('M1 复审：applyPitcherPosition 换投清理旧投手行 P（步骤③换投不残留两个 P 行）', () => {
+  // 旧投手 101 已落 P；步骤③ v-model 换投到 103（编辑器已卸载、watch 不触发）后经 payload 兜底重算
+  const rows = [
+    { id: 101, name: 'A', number: '1', teamId: 2, position: 'P', startingPosition: 'P' },
+    { id: 102, name: 'B', number: '2', teamId: 2, position: 'C', startingPosition: 'C' },
+    { id: 103, name: 'C', number: '3', teamId: 2, position: '' }
+  ];
+  const out = applyPitcherPosition(rows, 103);
+  assert.deepEqual(out.map((r) => r.position), ['', 'C', 'P'], '旧投手行 P 清回空串，其余守位保留，新投手落 P');
+  assert.equal(out[0].startingPosition, '', '旧投手行 startingPosition 同步清理');
+  assert.deepEqual(rows.map((r) => r.position), ['P', 'C', ''], '不得原地改');
+  assert.equal(out.filter((r) => r.position === 'P').length, 1, '换投后恰有一个 P 行');
+  // 换投到打序外的仅守备投手（不在 rows 中）：旧投手行同样清回空串，不残留 P
+  assert.deepEqual(applyPitcherPosition(rows, 999).map((r) => r.position), ['', 'C', ''], '无新行可落码时旧 P 也须清理');
+  // payload 兜底路径同样收敛：步骤③换投后的 homeRows 仍带旧 P，经 buildSetupLineupPayload 后只剩一个 P
+  const payload = buildSetupLineupPayload({
+    gameId: 901, gameMode: 'BASEBALL',
+    teamIds: { away: 1, home: 2 },
+    homeRows: rows.map((r) => ({ ...r, id: r.id, name: r.name, number: r.number, teamId: 2 })),
+    awayRows: [{ id: 201, name: 'X', number: '1', teamId: 1, position: '' }],
+    homePitcherId: 103,
+    awayPitcherId: 201
+  });
+  const pHome = payload.homeLineup.filter((r) => r.position === 'P');
+  assert.equal(pHome.length, 1, 'payload 主队应恰有一个 P 行');
+  assert.equal(pHome[0].id, 103, 'P 行应为新投手 103 而非旧投手 101');
+});
+
 test('M1：buildSetupLineupPayload 兜底——编辑器未落码时投手行也落 P（号码模式建档路径）', () => {
   // 客队号码模式建档行（buildAwayRowsFromCreated 产物 position 恒 ''——评审主断裂路径）
   const awayRows = buildAwayRowsFromCreated([{ number: '1', playerId: 201 }, { number: '2', playerId: 202 }], 1);

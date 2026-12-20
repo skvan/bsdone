@@ -142,13 +142,20 @@ export function buildAwayRowsFromCreated(created, teamId) {
 // 打序编辑器（pitcherId 变更）与门① payload 组装（buildSetupLineupPayload 兜底）共用。
 // 同步落 startingPosition='P'（setupPitcherRow 同款口径：门① 行 position/startingPosition
 // 一致；编辑器行多余键在 payload 重映射 setupLineupRows 时被丢弃，无副作用）。
-// 返回新数组不原地改（组件 emit 用值替换语义）；其余行 position 原样保留。
+// 返回新数组不原地改（组件 emit 用值替换语义）；其余行守位原样保留，
+// 但旧投手行残留的 P 会被清回 ''（PR #814 复审 Major：步骤③换投时编辑已卸载、watch 不触发，
+// 不清理会留下两个 P 行，引擎 .find 取到旧投手把 E 记到错误球员）。
 export function applyPitcherPosition(rows, pitcherId) {
+  const list = Array.isArray(rows) ? rows : [];
   const pid = Number(pitcherId);
-  if (!Number.isFinite(pid) || pid <= 0) return [...(Array.isArray(rows) ? rows : [])];
-  return (Array.isArray(rows) ? rows : []).map((r) => (
-    Number(r?.id) === pid ? { ...r, position: 'P', startingPosition: 'P' } : r
-  ));
+  if (!Number.isFinite(pid) || pid <= 0) return [...list];
+  return list.map((r) => {
+    if (Number(r?.id) === pid) return { ...r, position: 'P', startingPosition: 'P' };
+    if (r?.position === 'P' || r?.startingPosition === 'P') {
+      return { ...r, position: '', startingPosition: '' };
+    }
+    return r;
+  });
 }
 
 // ── 受限赛事：名单合并提交（submitRoster 全量替换 → 先并上既有名单） ────
