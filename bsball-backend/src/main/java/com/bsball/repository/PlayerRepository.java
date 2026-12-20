@@ -39,6 +39,8 @@ JpaSpecificationExecutor<Player> {
 
     public Optional<Player> findFirstByUserIdAndDeletedAtIsNull(Long userId);
 
+    public List<Player> findByUserIdAndDeletedAtIsNull(Long userId);
+
     public Optional<Player> findFirstByUserIdAndTenantIdAndDeletedAtIsNull(Long userId, Long tenantId);
 
     public List<Player> findByUserIdAndTenantIdAndDeletedAtIsNull(Long userId, Long tenantId);

@@ -40,6 +40,7 @@ import com.bsball.model.entity.Player;
 import com.bsball.model.entity.PlayerClaim;
 import com.bsball.model.entity.PlayerClaimInvite;
 import com.bsball.model.entity.PlayerTeam;
+import com.bsball.model.entity.SysUser;
 import com.bsball.model.entity.Team;
 import com.bsball.repository.PlayerClaimInviteRepository;
 import com.bsball.repository.PlayerClaimRepository;
@@ -205,6 +206,7 @@ class PlayerClaimServiceTest {
     void createInvite_claimedPlayer_rejected() {
         when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
         when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(player(PLAYER_ID, TENANT_ID, 99L)));
+        when(sysUserRepository.findById(99L)).thenReturn(Optional.of(user(99L, 1, null)));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.createInvite(CREATOR_ID, TEAM_ID, PLAYER_ID, null, null, null));
@@ -212,6 +214,29 @@ class PlayerClaimServiceTest {
         assertEquals(400, ex.getCode());
         assertTrue(ex.getMessage().contains("已被认领"));
         verify(playerTeamService, never()).plan(any(), any(), eq(true));
+        verify(playerClaimInviteRepository, never()).save(any(PlayerClaimInvite.class));
+    }
+
+    @Test
+    @DisplayName("①f 创建邀请：球员绑定指向已删除账号 → 视为未认领，直接入队")
+    void createInvite_staleLinkedPlayer_directJoins() {
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
+        Player p = player(PLAYER_ID, TENANT_ID, 10L);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
+        when(sysUserRepository.findById(10L)).thenReturn(Optional.of(user(10L, 1, LocalDateTime.now())));
+        when(playerTeamService.currentTeamIds(PLAYER_ID)).thenReturn(Set.of(11L));
+        PlayerTeam teamA = entry(21L, 11L, "7", true, 0);
+        when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(PLAYER_ID))
+                .thenReturn(List.of(teamA));
+        PlayerTeamService.PlayerTeamSyncPlan plan = new PlayerTeamService.PlayerTeamSyncPlan(
+                List.of(), List.of(), List.of(), null, Set.of(11L), Set.of(11L, TEAM_ID), List.of());
+        when(playerTeamService.plan(any(), any(), eq(true))).thenReturn(plan);
+        when(playerRepository.save(any(Player.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(personnelHistoryRecorder.recordPlayerTeamTransitions(any(), any(), any())).thenReturn(77L);
+
+        Map<String, Object> out = service.createInvite(CREATOR_ID, TEAM_ID, PLAYER_ID, null, null, null);
+
+        assertEquals("direct_joined", out.get("mode"));
         verify(playerClaimInviteRepository, never()).save(any(PlayerClaimInvite.class));
     }
 
@@ -625,6 +650,7 @@ class PlayerClaimServiceTest {
     void approve_sameTenantSecondProfile_rejected() {
         PlayerClaim claim = pendingClaim(50L, CLAIMANT_ID, PLAYER_ID);
         when(playerClaimRepository.findByIdAndDeletedAtIsNull(50L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(user(CLAIMANT_ID, 1, null)));
         Player p = player(PLAYER_ID, TENANT_ID, null);
         when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
         when(playerRepository.countClaimedByUserInTenantExcludingPlayer(CLAIMANT_ID, TENANT_ID, PLAYER_ID))
@@ -645,6 +671,7 @@ class PlayerClaimServiceTest {
     void approve_noOtherProfileInTenant_passes() {
         PlayerClaim claim = pendingClaim(50L, CLAIMANT_ID, PLAYER_ID);
         when(playerClaimRepository.findByIdAndDeletedAtIsNull(50L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(user(CLAIMANT_ID, null, null)));
         Player p = player(PLAYER_ID, TENANT_ID, null);
         when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
         when(playerRepository.countClaimedByUserInTenantExcludingPlayer(CLAIMANT_ID, TENANT_ID, PLAYER_ID))
@@ -666,8 +693,10 @@ class PlayerClaimServiceTest {
     void approve_playerAlreadyClaimed_400() {
         PlayerClaim claim = pendingClaim(50L, CLAIMANT_ID, PLAYER_ID);
         when(playerClaimRepository.findByIdAndDeletedAtIsNull(50L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(user(CLAIMANT_ID, 1, null)));
         Player p = player(PLAYER_ID, TENANT_ID, 99L);
         when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
+        when(sysUserRepository.findById(99L)).thenReturn(Optional.of(user(99L, 1, null)));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.approve(50L, CREATOR_ID, null));
@@ -675,6 +704,158 @@ class PlayerClaimServiceTest {
         assertEquals(400, ex.getCode());
         assertEquals("该球员已被认领", ex.getMessage());
         verify(playerRepository, never()).countClaimedByUserInTenantExcludingPlayer(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("⑯ 审核通过：申请人账号已删除 → 400，不绑定球员")
+    void approve_deletedApplicant_rejected() {
+        PlayerClaim claim = pendingClaim(50L, CLAIMANT_ID, PLAYER_ID);
+        when(playerClaimRepository.findByIdAndDeletedAtIsNull(50L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(user(CLAIMANT_ID, 1, LocalDateTime.now())));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(50L, CREATOR_ID, null));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("申请人账号不存在或已停用", ex.getMessage());
+        verify(playerRepository, never()).save(any(Player.class));
+        verify(playerClaimRepository, never()).save(any(PlayerClaim.class));
+    }
+
+    @Test
+    @DisplayName("⑰ 审核通过：申请人账号已停用 → 400，不绑定球员")
+    void approve_disabledApplicant_rejected() {
+        PlayerClaim claim = pendingClaim(50L, CLAIMANT_ID, PLAYER_ID);
+        when(playerClaimRepository.findByIdAndDeletedAtIsNull(50L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(user(CLAIMANT_ID, 0, null)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(50L, CREATOR_ID, null));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("申请人账号不存在或已停用", ex.getMessage());
+        verify(playerClaimRepository, never()).save(any(PlayerClaim.class));
+    }
+
+    @Test
+    @DisplayName("⑱ 提交认领：球员绑定指向已删除账号 → 允许提交")
+    void submitClaim_staleLinkedUser_allowed() {
+        Player target = player(PLAYER_ID, TENANT_ID, 10L);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(target));
+        when(sysUserRepository.findById(10L)).thenReturn(Optional.of(user(10L, 1, LocalDateTime.now())));
+        when(playerClaimRepository.existsByUserIdAndStatusAndDeletedAtIsNull(CLAIMANT_ID, "approved")).thenReturn(false);
+        when(playerClaimRepository.existsByUserIdAndStatusAndDeletedAtIsNull(CLAIMANT_ID, "pending")).thenReturn(false);
+        when(playerClaimRepository.findTopByUserIdAndStatusAndDeletedAtIsNullOrderByUpdatedAtDesc(CLAIMANT_ID, "cancelled"))
+                .thenReturn(Optional.empty());
+        when(playerClaimRepository.existsByPlayerIdAndStatusAndDeletedAtIsNull(PLAYER_ID, "pending")).thenReturn(false);
+        when(playerTeamService.currentTeamIds(PLAYER_ID)).thenReturn(Set.of());
+        when(playerClaimRepository.save(any(PlayerClaim.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PlayerClaim out = service.submitClaim(CLAIMANT_ID, PLAYER_ID, null, null);
+
+        assertEquals(PlayerClaim.STATUS_PENDING, out.getStatus());
+        verify(playerClaimRepository).save(any(PlayerClaim.class));
+    }
+
+    @Test
+    @DisplayName("⑲ 提交认领：球员已被活跃账号认领 → 仍拒绝")
+    void submitClaim_activeLinkedUser_rejected() {
+        Player target = player(PLAYER_ID, TENANT_ID, 99L);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(target));
+        when(sysUserRepository.findById(99L)).thenReturn(Optional.of(user(99L, 1, null)));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.submitClaim(CLAIMANT_ID, PLAYER_ID, null, null));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("该球员已被其他账号认领", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("⑳ 审核通过：球员绑定指向已删除账号 → 覆盖绑定并撤销旧通过记录")
+    void approve_staleLinkedPlayer_overwritesAndRevokesOld() {
+        PlayerClaim claim = pendingClaim(50L, CLAIMANT_ID, PLAYER_ID);
+        when(playerClaimRepository.findByIdAndDeletedAtIsNull(50L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(user(CLAIMANT_ID, 1, null)));
+        Player p = player(PLAYER_ID, TENANT_ID, 10L);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
+        when(sysUserRepository.findById(10L)).thenReturn(Optional.of(user(10L, 1, LocalDateTime.now())));
+        when(playerRepository.countClaimedByUserInTenantExcludingPlayer(CLAIMANT_ID, TENANT_ID, PLAYER_ID))
+                .thenReturn(0L);
+        PlayerClaim old = new PlayerClaim();
+        old.setId(9L);
+        old.setPlayerId(PLAYER_ID);
+        old.setUserId(10L);
+        old.setStatus(PlayerClaim.STATUS_APPROVED);
+        PlayerClaim old2 = new PlayerClaim();
+        old2.setId(12L);
+        old2.setPlayerId(PLAYER_ID);
+        old2.setUserId(10L);
+        old2.setStatus(PlayerClaim.STATUS_APPROVED);
+        when(playerClaimRepository.findByPlayerIdAndStatusAndDeletedAtIsNull(PLAYER_ID, PlayerClaim.STATUS_APPROVED))
+                .thenReturn(List.of(old, old2));
+
+        PlayerClaim out = service.approve(50L, CREATOR_ID, null);
+
+        assertEquals(PlayerClaim.STATUS_APPROVED, out.getStatus());
+        assertEquals(CLAIMANT_ID, p.getUserId());
+        assertEquals(PlayerClaim.STATUS_REVOKED, old.getStatus());
+        assertEquals(PlayerClaim.STATUS_REVOKED, old2.getStatus());
+        verify(playerClaimRepository).save(old);
+        verify(playerClaimRepository).save(old2);
+        verify(playerRepository).save(p);
+        verify(accountScopeService).evictUserScopeCacheAfterCommit(CLAIMANT_ID);
+    }
+
+    @Test
+    @DisplayName("⑳b 审核通过：球员 user_id 已清空但残留旧 approved 记录 → 仍撤销其他 approved")
+    void approve_unboundPlayerWithStaleApprovedRows_revokesOld() {
+        PlayerClaim claim = pendingClaim(51L, CLAIMANT_ID, PLAYER_ID);
+        when(playerClaimRepository.findByIdAndDeletedAtIsNull(51L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(user(CLAIMANT_ID, 1, null)));
+        Player p = player(PLAYER_ID, TENANT_ID, null);
+        when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
+        when(playerRepository.countClaimedByUserInTenantExcludingPlayer(CLAIMANT_ID, TENANT_ID, PLAYER_ID))
+                .thenReturn(0L);
+        PlayerClaim old = new PlayerClaim();
+        old.setId(9L);
+        old.setPlayerId(PLAYER_ID);
+        old.setUserId(10L);
+        old.setStatus(PlayerClaim.STATUS_APPROVED);
+        when(playerClaimRepository.findByPlayerIdAndStatusAndDeletedAtIsNull(PLAYER_ID, PlayerClaim.STATUS_APPROVED))
+                .thenReturn(List.of(old));
+
+        PlayerClaim out = service.approve(51L, CREATOR_ID, null);
+
+        assertEquals(PlayerClaim.STATUS_APPROVED, out.getStatus());
+        assertEquals(CLAIMANT_ID, p.getUserId());
+        assertEquals(PlayerClaim.STATUS_REVOKED, old.getStatus());
+        verify(playerClaimRepository).save(old);
+        verify(playerRepository).save(p);
+    }
+
+    @Test
+    @DisplayName("⑯b 审核通过：申请人账号不存在 → 400，不绑定球员")
+    void approve_missingApplicant_rejected() {
+        PlayerClaim claim = pendingClaim(52L, CLAIMANT_ID, PLAYER_ID);
+        when(playerClaimRepository.findByIdAndDeletedAtIsNull(52L)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.empty());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(52L, CREATOR_ID, null));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("申请人账号不存在或已停用", ex.getMessage());
+        verify(playerRepository, never()).save(any(Player.class));
+        verify(playerClaimRepository, never()).save(any(PlayerClaim.class));
+    }
+
+    private static SysUser user(Long id, Integer status, LocalDateTime deletedAt) {
+        SysUser u = new SysUser();
+        u.setId(id);
+        u.setStatus(status);
+        u.setDeletedAt(deletedAt);
+        return u;
     }
 
     private static PlayerClaim pendingClaim(Long id, Long userId, Long playerId) {
