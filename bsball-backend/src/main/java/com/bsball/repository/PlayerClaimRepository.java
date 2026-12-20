@@ -22,6 +22,10 @@ JpaSpecificationExecutor<PlayerClaim> {
 
     public List<PlayerClaim> findByUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(Long var1);
 
+    public List<PlayerClaim> findByUserIdAndStatusAndDeletedAtIsNull(Long userId, String status);
+
+    public List<PlayerClaim> findByPlayerIdAndStatusAndDeletedAtIsNull(Long playerId, String status);
+
     public boolean existsByUserIdAndPlayerIdAndStatusAndDeletedAtIsNull(Long var1, Long var2, String var3);
 
     public boolean existsByPlayerIdAndStatusAndDeletedAtIsNull(Long var1, String var2);

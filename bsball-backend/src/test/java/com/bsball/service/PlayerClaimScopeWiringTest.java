@@ -33,6 +33,7 @@ import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.entity.Player;
 import com.bsball.model.entity.PlayerClaim;
 import com.bsball.model.entity.PlayerTeam;
+import com.bsball.model.entity.SysUser;
 import com.bsball.repository.PlayerClaimInviteRepository;
 import com.bsball.repository.PlayerClaimRepository;
 import com.bsball.repository.PlayerRepository;
@@ -130,6 +131,7 @@ class PlayerClaimScopeWiringTest {
         PlayerClaim claim = pendingClaim();
         Player p = player(PLAYER_ID, null); // teamId 为空 → ensureSingleLeagueSingleTeam 短路，避免无关桩
         when(playerClaimRepository.findByIdAndDeletedAtIsNull(CLAIM_ID)).thenReturn(Optional.of(claim));
+        when(sysUserRepository.findById(CLAIMANT_ID)).thenReturn(Optional.of(activeUser(CLAIMANT_ID)));
         when(playerRepository.findById(PLAYER_ID)).thenReturn(Optional.of(p));
         when(playerClaimRepository.save(any(PlayerClaim.class))).thenAnswer(inv -> inv.getArgument(0));
         when(playerRepository.save(any(Player.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -285,5 +287,12 @@ class PlayerClaimScopeWiringTest {
         p.setId(id);
         p.setUserId(userId);
         return p;
+    }
+
+    private static SysUser activeUser(Long id) {
+        SysUser u = new SysUser();
+        u.setId(id);
+        u.setStatus(1);
+        return u;
     }
 }
