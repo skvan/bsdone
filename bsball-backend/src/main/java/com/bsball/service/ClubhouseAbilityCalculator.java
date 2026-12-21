@@ -37,7 +37,8 @@ public final class ClubhouseAbilityCalculator {
     private static final double TWO_WAY_MIN_RECENT_PA = 25.0;
     private static final int MIN_CALIBRATION_SAMPLE = 8;
     private static final int MIN_REGULAR_PLAYERS = 8;
-    private static final double REGULAR_MIN_PA = 20.0;
+    private static final double MIN_REGULAR_GAME_RATIO = 0.5;
+    private static final int MIN_REGULAR_ABSOLUTE_GAMES = 3;
     private static final double[] OLIVE_BANDS = {0.05, 0.20, 0.45, 0.70, 0.85, 0.95, 0.99};
     private static final double[] SCORE_ANCHORS = {60.0, 64.5, 69.5, 74.5, 79.5, 84.5, 89.5, 94.5, 100.0};
     private static final double[] DEFAULT_THRESHOLDS = {40.0, 47.0, 51.0, 55.0, 60.0, 68.0, 78.0};
@@ -86,7 +87,8 @@ public final class ClubhouseAbilityCalculator {
 
     /**
      * 联盟常规球员一个赛季出场场次中位数 G：按自然年合并该联盟赛事，
-     * 取最近一个有足够常规球员（PA≥20，至少 8 人）的年度；无足够样本时取最近年度全体球员中位数。
+     * 常规球员 = 该年度出场场次 ≥ max(3, ceil(年度最高个人出场 × 50%))；
+     * 取最近一个有足够常规球员（至少 8 人）的年度；无足够样本时取最近年度全体球员中位数。
      */
     static double computeLeagueG(List<ClubhouseAbilityStatRow> rows) {
         Map<Integer, Map<Long, PlayerYear>> years = new HashMap<>();
@@ -95,20 +97,29 @@ public final class ClubhouseAbilityCalculator {
             if (year == null || r.getPlayerId() == null || r.getGameId() == null) {
                 continue;
             }
-            PlayerYear py = years.computeIfAbsent(year, k -> new HashMap<>())
-                    .computeIfAbsent(r.getPlayerId(), k -> new PlayerYear());
-            py.games.add(r.getGameId());
-            if (!isPitcher(r)) {
-                py.pa += r.getPa() != null ? num(r.getPa()) : num(r.getAb());
-            }
+            years.computeIfAbsent(year, k -> new HashMap<>())
+                    .computeIfAbsent(r.getPlayerId(), k -> new PlayerYear())
+                    .games.add(r.getGameId());
         }
         List<Integer> desc = new ArrayList<>(years.keySet());
         desc.sort(Comparator.reverseOrder());
         for (Integer year : desc) {
-            List<Double> regular = new ArrayList<>();
+            List<Double> all = new ArrayList<>();
+            double maxGames = 0.0;
             for (PlayerYear py : years.get(year).values()) {
-                if (py.pa >= REGULAR_MIN_PA) {
-                    regular.add((double) py.games.size());
+                double gp = py.games.size();
+                all.add(gp);
+                maxGames = Math.max(maxGames, gp);
+            }
+            if (all.isEmpty()) {
+                continue;
+            }
+            int threshold = Math.max(MIN_REGULAR_ABSOLUTE_GAMES,
+                    (int) Math.ceil(maxGames * MIN_REGULAR_GAME_RATIO));
+            List<Double> regular = new ArrayList<>();
+            for (Double gp : all) {
+                if (gp >= threshold) {
+                    regular.add(gp);
                 }
             }
             if (regular.size() >= MIN_REGULAR_PLAYERS) {
@@ -1534,6 +1545,5 @@ public final class ClubhouseAbilityCalculator {
 
     private static final class PlayerYear {
         final Set<Long> games = new HashSet<>();
-        double pa;
     }
 }

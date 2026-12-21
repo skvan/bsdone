@@ -16,11 +16,12 @@ import org.junit.jupiter.api.Test;
 class ClubhouseAbilityCalculatorTest {
 
     @Test
-    @DisplayName("联盟参数：按年度常规球员出场中位数算 G，并按 d 缩放 K")
+    @DisplayName("联盟参数：常规球员按出场≥max(3,50%最高出场)判定，G 取中位数并按 d 缩放 K")
     void leagueParamsUsesSeasonMedianAndScalesK() {
         List<ClubhouseAbilityStatRow> rows = new ArrayList<>();
         long gameId = 1;
-        int[] games = {4, 5, 6, 7, 8, 9, 10, 11};
+        // 3 名只打 1~3 场的体验球员 + 10 名出场 9~18 场的常规球员；最高 18，阈值 9
+        int[] games = {1, 2, 3, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
         for (int p = 0; p < games.length; p++) {
             for (int g = 0; g < games[p]; g++) {
                 ClubhouseAbilityStatRow r = baseRow(100L + p, gameId++, "2026-04-0" + ((g % 8) + 1));
@@ -30,8 +31,8 @@ class ClubhouseAbilityCalculatorTest {
             }
         }
         ClubhouseAbilityCalculator.LeagueParams params = ClubhouseAbilityCalculator.leagueParams(rows);
-        assertEquals(7.5, params.g(), 1e-9);
-        double expectedD = Math.pow(0.5, 1 / 7.5);
+        assertEquals(13.5, params.g(), 1e-9);
+        double expectedD = Math.pow(0.5, 1 / 13.5);
         assertEquals(expectedD, params.d(), 1e-9);
         assertEquals(50.0 * (1 - 0.96) / (1 - expectedD), params.kBatting(), 1e-9);
     }
