@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.bsball.mapper.ClubhouseAbilityMapper">
+
+    <select id="selectStatRows" resultType="com.bsball.model.dto.ClubhouseAbilityStatRow">
+        SELECT
+            s.player_id AS player_id,
+            s.game_id AS game_id,
+            s.team_id AS team_id,
+            g.event_id AS event_id,
+            e.league_id AS league_id,
+            g.gameday AS gameday,
+            s.position AS position,
+            s.is_pitcher AS is_pitcher,
+            p.positions AS positions,
+            p.profile_positions AS profile_positions,
+            s.pa AS pa,
+            s.ab AS ab,
+            s.h AS h,
+            s.bb_hp AS bb_hp,
+            s.sb AS sb,
+            s.rbi AS rbi,
+            s.doubles AS doubles,
+            s.triples AS triples,
+            s.hr AS hr,
+            s.inside_park_hr AS inside_park_hr,
+            s.sf AS sf,
+            s.bb AS bb,
+            s.ibb AS ibb,
+            s.hbp AS hbp,
+            s.cs AS cs,
+            s.ip AS ip,
+            s.outs_recorded AS outs_recorded,
+            s.pitchh AS pitch_h,
+            s.pitch_bb AS pitch_bb,
+            s.pitch_bb_hp AS pitch_bb_hp,
+            s.pitch_hbp AS pitch_hbp,
+            s.pitch_so AS pitch_so,
+            s.pitch_hr AS pitch_hr,
+            s.pitch_inside_park_hr AS pitch_inside_park_hr,
+            s.er AS er,
+            s.def_inn AS def_inn,
+            s.tc AS tc,
+            s.po AS po,
+            s.a AS a,
+            s.e AS e,
+            s.dp AS dp,
+            s.pb AS pb,
+            s.catcher_cs AS catcher_cs,
+            s.catcher_sb AS catcher_sb,
+            s.fielding_gs AS fielding_gs
+        FROM bs_game_player_stat s
+        JOIN bs_game g ON s.game_id = g.id
+        JOIN bs_event e ON g.event_id = e.id
+        JOIN bs_player p ON s.player_id = p.id AND p.deleted_at IS NULL
+        WHERE e.tenant_id = #{tenantId}
+          AND COALESCE(NULLIF(e.game_mode, ''), 'BASEBALL') = #{gameMode}
+          AND g.deleted_at IS NULL
+          AND e.deleted_at IS NULL
+          AND COALESCE(g.include_stats_in_ranking, true) = true
+          AND COALESCE(e.event_scope, 'official') = 'official'
+        <if test="playerId != null">
+          AND s.player_id = #{playerId}
+        </if>
+        <if test="teamId != null">
+          AND s.team_id = #{teamId}
+        </if>
+        <if test="eventIds != null and eventIds.size() > 0">
+          AND g.event_id IN
+          <foreach collection="eventIds" item="eid" open="(" separator="," close=")">
+            #{eid}
+          </foreach>
+        </if>
+        <if test="leagueId != null">
+          AND COALESCE(e.league_id, 0) = #{leagueId}
+        </if>
+        ORDER BY s.player_id, g.gameday, s.game_id, s.id
+    </select>
+
+    <select id="selectLeagueKeys" resultType="long">
+        SELECT DISTINCT COALESCE(e.league_id, 0) AS league_id
+        FROM bs_event e
+        WHERE e.tenant_id = #{tenantId}
+          AND COALESCE(NULLIF(e.game_mode, ''), 'BASEBALL') = #{gameMode}
+          AND e.deleted_at IS NULL
+          AND COALESCE(e.event_scope, 'official') = 'official'
+          AND EXISTS (
+              SELECT 1
+              FROM bs_game g
+              JOIN bs_game_player_stat s ON s.game_id = g.id
+              JOIN bs_player p ON p.id = s.player_id AND p.deleted_at IS NULL
+              WHERE g.event_id = e.id
+                AND g.deleted_at IS NULL
+                AND COALESCE(g.include_stats_in_ranking, true) = true
+          )
+        ORDER BY league_id
+    </select>
+</mapper>
