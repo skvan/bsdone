@@ -221,6 +221,35 @@ class ClubhouseAbilityCalculatorTest {
         assertEquals(null, overall.get("score"));
     }
 
+    @Test
+    @DisplayName("仅有保送无打数（AB=0, PA>0）的打击行不会在 avg 空值处 NPE")
+    void walkOnlyBatterDoesNotThrowOnSnapshotAndEvaluation() {
+        List<ClubhouseAbilityStatRow> rows = new ArrayList<>();
+        long gid = 1;
+        for (int i = 0; i < 8; i++) {
+            ClubhouseAbilityStatRow r = baseRow(200L + i, gid++, "2026-04-01");
+            r.setPa(3.0);
+            r.setAb(2.0);
+            r.setH(1.0);
+            rows.add(r);
+        }
+        ClubhouseAbilityStatRow walkOnly = baseRow(300L, gid, "2026-04-02");
+        walkOnly.setPa(1.0);
+        walkOnly.setAb(0.0);
+        walkOnly.setH(0.0);
+        walkOnly.setBb(1.0);
+        rows.add(walkOnly);
+
+        Map<String, Object> snapshot = ClubhouseAbilityCalculator.buildSnapshot(rows, 2L, "BASEBALL", "2026-Q4");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> batting = (List<Map<String, Object>>) snapshot.get("batting");
+        assertTrue(batting.stream().anyMatch(r -> Long.valueOf(300L).equals(r.get("playerId")) && r.get("avg") == null));
+
+        Map<String, Object> eval = ClubhouseAbilityCalculator.evaluatePlayer(300L, "BASEBALL", List.of(walkOnly),
+                null, snapshot, "花城联盟 · 生涯");
+        assertEquals(true, eval.get("available"));
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> card(Map<String, Object> eval, String domain) {
         List<Map<String, Object>> cards = (List<Map<String, Object>>) eval.get("cards");

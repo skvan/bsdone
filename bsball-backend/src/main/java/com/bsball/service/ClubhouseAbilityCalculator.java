@@ -957,7 +957,7 @@ public final class ClubhouseAbilityCalculator {
             double singles = Math.max(0.0, h - doubles - triples - hr - insideParkHr);
             double tb = singles + 2.0 * doubles + 3.0 * triples + 4.0 * hr + 4.0 * insideParkHr;
             double bb = (bbRaw + hbp > 0.0) ? bbRaw : Math.max(bbHp - hbp, 0.0);
-            double avg = ab > 0.0 ? round3(h / ab) : null;
+            Double avg = ab > 0.0 ? round3(h / ab) : null;
             double walks = (bbRaw + hbp > 0.0) ? bbRaw + hbp : bbHp;
             double obpDen = ab + walks + sf;
             Double obp = obpDen > 0.0 ? round3((h + walks) / obpDen) : null;
