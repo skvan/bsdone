@@ -219,6 +219,13 @@ test('issue-457 A: 安打送分的得分行应归属第3棒打席块，第4棒�
     expect(b.bases[2], '第4棒块头部应显示一垒有人（T2P3）').toBe(true);
   }
 
+  // 正向断言（Nit-1）：得分行应归属第 3 棒打席块（T2P3 打席产生）
+  const b3 = blocks.filter((b) => b.order === '第3棒');
+  expect(b3.length, '应存在第3棒打席块').toBeGreaterThan(0);
+  for (const b of b3) {
+    expect(b.lines.some((t) => t.includes('回本垒得分')), '得分行应归属第3棒打席块').toBe(true);
+  }
+
   // 红断言①：第4棒块不应包含第3棒打席产生的得分行
   // 红断言②：第4棒块头部垒包不应残留三垒有人（跑者已回本垒得分，三垒已空）
   // 用 soft 断言：一次运行同时记录两条红证据

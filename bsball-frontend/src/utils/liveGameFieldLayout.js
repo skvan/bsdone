@@ -391,9 +391,13 @@ function isPlateScoreRow(e){
   const t=String(e||"").trim();
   return/(?:一垒|二垒|三垒)跑者\s+.+\s+回本垒得分/.test(t)||/(?:1B|2B|3B)\s+runner\s+.+\s+scores\b/i.test(t)
 }
-// 行尾打点引用的归责打者名：「…（T2P3：1打点）」/「… (T2P3: 1 RBI)」；无引用返回 null
+// 行尾打点引用的归责打者名：「…（T2P3：1打点）」/「… (T2P3: 1 RBI)」；无引用返回 null。
+// 右端锚定＋捕获组只排除所在轨括号种类（中文轨排全角、英文轨排半角）：打者名含另一类
+// 括号或冒号不再截断/失败。名字与本轨括号同种时解析失败 → 降级为回退最近已关块；
+// 当前写入侧 rbiNote 恒指向刚完成/上一棒打者，降级后仍归对。
 function parseScoreCreditRef(e){
-  const n=String(e||"").trim().match(/[（(]\s*([^（）()：:]*?)\s*[：:]\s*\d+\s*(?:打点|RBI)\s*[）)]\s*$/);
+  const t=String(e||"").trim();
+  const n=t.match(/[（]([^（）]*?)[：:]\s*\d+\s*打点[）]\s*$/)||t.match(/[(]([^()]*?):\s*\d+\s*RBI[)]\s*$/i);
   return n?n[1].trim()||null:null
 }
 // 得分跑者的原垒位（供源块快照扣除）；解析不到返回 null
@@ -404,7 +408,7 @@ function parseScoredBase(e){
 // 无打点引用时可回退「最近已关打席块」的前缀家族：
 // ① 上一棒内推进家族（菜单语义＝得分发生在上一棒，必然归属上一打席；含「上一棒战术结果内推进」）；
 // ② gt() 得分行家族（确认队列在打席行之后写入的安打得分/失误造成得分/野选推进得分/牺牲打得分/保送挤回）；
-// ③ 英文对应前缀。暴投 (WP)/捕逸 (PB)/盗垒等当前打席窗口内的拖拽得分不在门控内，保持原位不动。
+// ③ 英文对应前缀（须与 liveGameLogTexts.js 的 advanceText/runCauseLabel en 分支人工同步，同 gt() 的 runCauseLabel 同步声明）。暴投 (WP)/捕逸 (PB)/盗垒等当前打席窗口内的拖拽得分不在门控内，保持原位不动。
 function isRetroScoreFamily(e){
   const t=String(e||"").trim();
   return/^上一棒(?:战术结果)?内推进/.test(t)||gt(t)||/^advanced on previous play/i.test(t)||/^scored on (?:hit|error|fielder's choice|sacrifice)/i.test(t)
@@ -450,6 +454,18 @@ function attributePlateScoreRows(t){
       const u=parseScoredBase(i.text);
       u&&(e.retroScoredBases||(e.retroScoredBases={}),e.retroScoredBases[u]=!0)
     }
+  }
+}
+// #399/#457 评审 Minor-1：归责摘走孤儿块唯一得分行后，「本棒进行中」兜底孤儿块（无真实
+// 打席键，order 为空）可能 lines/pitchLines 全空，会被块视图（pbp-atbat-collapse）渲染成
+// 空折叠项——在此剔除。解析出打席键的孤儿块（title=第N棒）与全部正常打席块一律保留；
+// metaLines/pitcherLine/pitcherName 均为缓冲行子集，lines 全空时必为空，无需另判。
+// 右侧得分记录面板/timeline 走 groupLinesIntoBlocks 不经此处，不受影响；块视图各消费方
+// （Et/oe/ct/pt/we/K/ye）均对存活块迭代，空块剔除无空引用风险。
+function Cn(t){
+  for(let e=t.length-1;e>=0;e--){
+    const n=t[e];
+    n.order==null&&!n.lines.length&&!n.pitchLines.length&&t.splice(e,1)
   }
 }
 function St(e){
@@ -518,7 +534,7 @@ function K(e){
     ),n=[]
   };
   for(const i of e)n.push(i),y(i.text)&&s();
-  return s(),attributePlateScoreRows(t),t.reverse()
+  return s(),attributePlateScoreRows(t),Cn(t),t.reverse()
 }
 function D(e){
   const t=L(e);

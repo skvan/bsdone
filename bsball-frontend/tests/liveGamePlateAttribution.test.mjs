@@ -102,13 +102,15 @@ test('② 上一棒战术结果内推进 变体同样回退；gt 家族（野选
     { text: '野选推进得分：二垒跑者 T2P1 (#1) 回本垒得分' }
   ];
   const fcBlocks = buildPitchBlocks(fcRows);
-  const fcCurrent = fcBlocks[0];
   const fcB1 = findBlockByBatter(fcBlocks, 'T2P1');
-  assert.ok(!fcCurrent.lines.some((l) => l.text.includes('回本垒得分')), '孤儿块 lines 不再含 gt 得分行');
-  assert.equal(fcCurrent.pitchLines.length, 0, '孤儿块 pitchLines 本就不含（gt 过滤）');
+  // Minor-1：该孤儿块唯一行就是 gt 得分行，归责摘走后全空 → 已被剔除（不渲染空「本棒进行中」折叠项）
+  assert.equal(
+    fcBlocks.filter((b) => b.order == null && !b.lines.length && !b.pitchLines.length).length,
+    0,
+    '全空孤儿块已剔除'
+  );
   assert.equal(fcB1.lines.filter((l) => l.text.includes('回本垒得分')).length, 1, 'gt 得分行归回产生它的打席块 lines');
   assert.equal(fcB1.pitchLines.filter((l) => l.text.includes('回本垒得分')).length, 0, 'gt 家族行不进 pitchLines（隐藏语义不破坏）');
-  assert.deepEqual(fcCurrent.retroScoredBases, { 2: true }, '源块登记 retroScoredBases={2:true}');
 });
 
 test('③ 投球行不受影响：投手视角坏球行留当前块；暴投得分行保持原位不回溯', () => {
@@ -272,4 +274,72 @@ test('⑥ groupLinesIntoBlocks → buildPitchBlocks 全链路：eventLog 倒序�
   assert.ok(!current.lines.some((l) => l.text.includes('回本垒得分')), '当前块不含得分行');
   assert.equal(b3.lines.filter((l) => l.text.includes('回本垒得分')).length, 1, '得分行归入第3棒块');
   assert.deepEqual(current.retroScoredBases, { 3: true }, '源块登记 retroScoredBases');
+});
+
+test('⑦ 空孤儿块过滤：唯一得分行被摘走后的「本棒进行中」孤儿块被剔除；含投球行/有键孤儿块保留', () => {
+  // 无键孤儿块：缓冲只有得分行（无投球行、无键行）→ 摘走后行数组全空 → 剔除
+  const rows = [
+    { text: '第1棒 T2P1 (#1): 三垒安打（平飞球到三垒）' },
+    { text: '上一棒内推进（不计打点）：三垒跑者 T2P1 (#1) 回本垒得分' }
+  ];
+  const blocks = buildPitchBlocks(rows);
+  const b1 = findBlockByBatter(blocks, 'T2P1');
+  assert.equal(b1.lines.filter((l) => l.text.includes('回本垒得分')).length, 1, '得分行归回第1棒块');
+  assert.equal(
+    blocks.filter((b) => b.order == null && !b.lines.length && !b.pitchLines.length).length,
+    0,
+    '全空「本棒进行中」孤儿块已被剔除'
+  );
+
+  // 对照：含投球行的孤儿块摘走得分行后仍保留（pitchLines 非空，块视图继续展示投球行）
+  const withPitchRows = [
+    { text: '第1棒 T2P1 (#1): 三垒安打（平飞球到三垒）' },
+    { text: '主P: 坏球 (B1-S0)' },
+    { text: '上一棒内推进（不计打点）：三垒跑者 T2P1 (#1) 回本垒得分' }
+  ];
+  const withPitchBlocks = buildPitchBlocks(withPitchRows);
+  assert.equal(withPitchBlocks[0].title, '本棒进行中', '含坏球行的孤儿块保留');
+  assert.ok(withPitchBlocks[0].pitchLines.some((l) => l.text.includes('坏球')), '坏球投球行仍在');
+  assert.ok(!withPitchBlocks[0].lines.some((l) => l.text.includes('回本垒得分')), '得分行已摘走');
+
+  // 对照：从键行解析出真实打席键的孤儿块全空时仍保留（有 title 的块一律保留）
+  const keyedRows = [
+    { text: '第1棒 T2P1 (#1): 三垒安打（平飞球到三垒）' },
+    { text: '第2棒 T2P2 (#2): 挥空 (S1)' },
+    { text: '上一棒内推进（不计打点）：三垒跑者 T2P1 (#1) 回本垒得分' }
+  ];
+  const keyedBlocks = buildPitchBlocks(keyedRows);
+  const keyedOrphan = keyedBlocks.find((b) => String(b.batterName ?? '').replace(/\s*\(#\d+\)$/, '') === 'T2P2');
+  assert.ok(keyedOrphan, '解析出打席键的孤儿块保留');
+  assert.ok(String(keyedOrphan.title).includes('第2棒'), '该孤儿块 title 为真实打席键');
+});
+
+test('⑦ 引用解析放宽：名字含全角括号/冒号不再截断，捕获组只排除所在轨括号', () => {
+  // 中文轨：打者名含半角括号/冒号（如「陈(Oscar)」）不再被旧正则的排除类截断
+  const zhRows = [
+    { text: '第1棒 T2P1 (#1): 三垒安打（平飞球到三垒）' },
+    { text: '主P: 坏球 (B1-S0)' },
+    { text: '上一棒内推进（有打点）：三垒跑者 T2P1 (#1) 回本垒得分（陈(Oscar)：1打点）' }
+  ];
+  const zhBlocks = buildPitchBlocks(zhRows);
+  const zhB1 = findBlockByBatter(zhBlocks, 'T2P1');
+  assert.equal(
+    zhB1.lines.filter((l) => l.text.includes('回本垒得分')).length, 1,
+    '引用无同名块时降级回退最近已关块（仍归对）'
+  );
+  // 名字含括号且同名打席块存在 → 引用精确归责
+  const zhNamed = [
+    { text: '第1棒 陈(Oscar) (#1): 三垒安打（平飞球到三垒）' },
+    { text: '第2棒 T2P2 (#2): 挥空三振' },
+    { text: '第3棒 T2P3 (#3): 一垒安打（滚地球到一垒）' },
+    { text: '主P: 坏球 (B1-S0)' },
+    { text: '上一棒内推进（有打点）：三垒跑者 T2P1 (#1) 回本垒得分（陈(Oscar)：1打点）' }
+  ];
+  const namedBlocks = buildPitchBlocks(zhNamed);
+  const namedB1 = namedBlocks.find((b) => String(b.batterName ?? '').replace(/\s*\(#\d+\)$/, '') === '陈(Oscar)');
+  assert.ok(namedB1, '名字含括号的打席块存在');
+  assert.equal(
+    namedB1.lines.filter((l) => l.text.includes('回本垒得分')).length, 1,
+    '引用名含括号时仍精确归责到同名打席块'
+  );
 });
