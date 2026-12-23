@@ -262,3 +262,131 @@ test('issue-457 B: 满垒保送挤回得分文案归属第4棒块（tail 合并�
   const b4Text = b4.map((b) => `${b.summary ?? ''}\n${b.lines.join('\n')}`).join('\n');
   expect(b4Text, '满垒挤回得分文案应归属第4棒打席块（tail 合并在 BB 行）').toContain('满垒挤回本垒得一分');
 });
+
+// 场景 C（牺牲打菜单拖拽送分，无打点引用）：
+//   B1 三垒安打 → B2 三振（上一棒打席落定）→ B3 记一颗坏球 → 拖拽三垒跑者回本垒
+//   → rdm 安全菜单「上一棒内推进（牺牲打）」。牺牲打补记对三振不可用（wf 不记打点）
+//   → 得分行无打点引用，按「上一棒内推进」家族前缀回退最近已关打席块（第2棒）。
+//   期望：得分行归属第2棒块；第3棒当前块无得分行且头部三垒扣除。
+test('issue-457 C: 牺牲打菜单拖拽送分（无引用）归回上一棒打席块，当前块头部三垒扣除', async ({ page }) => {
+  const hooks = { savedSnapshots: [] };
+  await setupLiveGame(page, hooks);
+
+  await pickHit(page, '平飞球', '三垒安打');
+  await strikeout(page);
+  await recordBall(page);
+  await dragRunnerHome(page, '#1');
+  const rdmItems = page.locator('.rdm__item');
+  const sac = rdmItems.filter({ hasText: '牺牲' });
+  await expect(sac.first(), 'rdm 安全菜单应含「上一棒内推进（牺牲打）」项').toBeVisible();
+  await sac.first().click();
+  await page.waitForTimeout(600);
+
+  await page.getByRole('button', { name: '保存比赛' }).click();
+  await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(0);
+  hooks.lastSnapshotJson = hooks.savedSnapshots.at(-1);
+
+  const blocks = await readWatchBlocks(page);
+  const b2 = blocks.filter((b) => b.order === '第2棒');
+  const b3 = blocks.filter((b) => b.order === '第3棒');
+  expect(b2.length, '应存在第2棒打席块').toBeGreaterThan(0);
+  expect(b3.length, '应存在第3棒（当前打席）块').toBeGreaterThan(0);
+  // 无打点引用 → 按上一棒家族前缀回退最近已关块（第2棒）
+  for (const b of b2) {
+    expect(b.lines.some((t) => t.includes('回本垒得分')), '得分行应归属第2棒（上一棒）打席块').toBe(true);
+  }
+  const misplaced = b3.flatMap((b) => b.lines).filter((t) => t.includes('回本垒得分'));
+  expect(misplaced, `第3棒当前块不应包含得分行（实际：${JSON.stringify(misplaced)}）`).toEqual([]);
+  for (const b of b3) {
+    expect(b.bases[0], `第3棒块头部三垒应扣除（实际 bases=${JSON.stringify(b.bases)}，DOM 序 3B/2B/1B）`).toBe(false);
+    expect(b.bases[2], '第3棒块头部一垒应无人（B2 三振未上垒）').toBe(false);
+  }
+});
+
+// 场景 D（暴投拖拽送分）：
+//   B1 三垒安打 → B2 三振 → B3 记一颗坏球 → 拖拽三垒跑者回本垒 → rdm 安全菜单「暴投」。
+//   暴投得分行写入当前打席窗口（无打点引用、前缀「暴投 (WP)」非回退家族）→ 必须留在当前块。
+//   同时验证 #420 快照语义不回退：正常打席内得分不改变头部快照显示（三垒保持亮）。
+test('issue-457 D: 暴投拖拽送分留在当前块（不回溯），头部三垒按 #420 快照语义保持', async ({ page }) => {
+  const hooks = { savedSnapshots: [] };
+  await setupLiveGame(page, hooks);
+
+  await pickHit(page, '平飞球', '三垒安打');
+  await strikeout(page);
+  await recordBall(page);
+  await dragRunnerHome(page, '#1');
+  const rdmItems = page.locator('.rdm__item');
+  const wildPitch = rdmItems.filter({ hasText: '暴投' });
+  await expect(wildPitch.first(), 'rdm 安全菜单应含「暴投」项').toBeVisible();
+  await wildPitch.first().click();
+  await page.waitForTimeout(600);
+
+  await page.getByRole('button', { name: '保存比赛' }).click();
+  await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(0);
+  hooks.lastSnapshotJson = hooks.savedSnapshots.at(-1);
+
+  const blocks = await readWatchBlocks(page);
+  const b3 = blocks.filter((b) => b.order === '第3棒');
+  const earlier = blocks.filter((b) => b.order === '第1棒' || b.order === '第2棒');
+  expect(b3.length, '应存在第3棒（当前打席）块').toBeGreaterThan(0);
+  for (const b of b3) {
+    expect(b.lines.some((t) => t.includes('暴投')), '暴投得分行应留在第3棒当前块').toBe(true);
+    expect(b.bases[0], `第3棒块头部三垒保持快照显示（正常打席内得分不跳动；实际 bases=${JSON.stringify(b.bases)}）`).toBe(true);
+  }
+  const leaked = earlier.flatMap((b) => b.lines).filter((t) => t.includes('暴投'));
+  expect(leaked, `已关打席块不应含暴投得分行（实际：${JSON.stringify(leaked)}）`).toEqual([]);
+});
+
+// 场景 A2（undo→redo→restore 归属稳定性）：
+//   重放场景 A 流程后：撤销→重做→保存、reload（服务器快照恢复）→保存，
+//   三个时点的打席块归属（summary/bases/lines）必须与基线完全一致。
+//   归责是 eventLog 的纯函数导出，undo/redo/restore 改变 eventLog 后重算即可，不得产生漂移。
+test('issue-457 A2: 拖拽得分后 undo→redo→restore 的归属稳定性', async ({ page }) => {
+  const hooks = { savedSnapshots: [] };
+  await setupLiveGame(page, hooks);
+
+  await pickHit(page, '平飞球', '三垒安打');
+  await strikeout(page);
+  await pickHit(page, '滚地球', '一垒安打');
+  await recordBall(page);
+  await dragRunnerHome(page, '#1');
+  const rdmItems = page.locator('.rdm__item');
+  const rbi = rdmItems.filter({ hasText: '有打点' });
+  await expect(rbi.first(), 'rdm 安全菜单应含「上一棒内推进（有打点）」项').toBeVisible();
+  await rbi.first().click();
+  await page.waitForTimeout(600);
+
+  await page.getByRole('button', { name: '保存比赛' }).click();
+  await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(0);
+  hooks.lastSnapshotJson = hooks.savedSnapshots.at(-1);
+  const baseline = await readWatchBlocks(page);
+
+  // undo → redo → save
+  await page.goto('/bs-ball/bs-ball/admin/events/1/games/10/live');
+  await expect(page.getByRole('button', { name: '击出' })).toBeVisible();
+  await page.getByRole('button', { name: /撤销/ }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: /重做/ }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: '保存比赛' }).click();
+  await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(1);
+  hooks.lastSnapshotJson = hooks.savedSnapshots.at(-1);
+  const redone = await readWatchBlocks(page);
+
+  // restore：录入页 reload 从服务器快照恢复，再保存一次
+  await page.goto('/bs-ball/bs-ball/admin/events/1/games/10/live');
+  await expect(page.getByRole('button', { name: '击出' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: '击出' })).toBeVisible({ timeout: 15000 });
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: '保存比赛' }).click();
+  await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(2);
+  hooks.lastSnapshotJson = hooks.savedSnapshots.at(-1);
+  const restored = await readWatchBlocks(page);
+
+  const pick = (bs) => bs
+    .filter((b) => ['第1棒', '第3棒', '第4棒'].includes(b.order))
+    .map((b) => ({ order: b.order, summary: b.summary, bases: b.bases, lines: b.lines }));
+  expect(pick(redone), `undo→redo 后块归属应与基线一致（基线=${JSON.stringify(pick(baseline))}，实际=${JSON.stringify(pick(redone))}）`).toEqual(pick(baseline));
+  expect(pick(restored), 'restore 后块归属应与基线一致').toEqual(pick(baseline));
+});
