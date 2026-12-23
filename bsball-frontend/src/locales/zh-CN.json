@@ -3549,6 +3549,12 @@
       "templateConfirmTitle": "应用阵容模板",
       "templateRemoved": "模板中有 {count} 名球员不在本赛事报名名单中，已留空或移除，请重新选择",
       "templateLoadFailed": "加载模板失败",
+      "templateSource": "模板来源",
+      "templateSourceTeam": "队伍模板",
+      "templateSourceLastGame": "上一场比赛",
+      "templateLastGameInfo": "上一场：{date} 对 {opponent}",
+      "templateLastGameNone": "该球队暂无可用的上一场比赛阵容",
+      "templateLastGameLoadFailed": "加载上一场比赛阵容失败",
       "loadFailed": "加载失败",
       "position": {
         "C": "捕手",

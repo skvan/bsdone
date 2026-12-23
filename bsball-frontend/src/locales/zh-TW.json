@@ -3549,6 +3549,12 @@
       "templateConfirmTitle": "套用陣容範本",
       "templateRemoved": "範本中有 {count} 名球員不在本賽事報名名單中，已留空或移除，請重新選擇",
       "templateLoadFailed": "載入範本失敗",
+      "templateSource": "範本來源",
+      "templateSourceTeam": "隊伍範本",
+      "templateSourceLastGame": "上一場比賽",
+      "templateLastGameInfo": "上一場：{date} 對 {opponent}",
+      "templateLastGameNone": "該球隊暫無可用的上一場比賽陣容",
+      "templateLastGameLoadFailed": "載入上一場比賽陣容失敗",
       "loadFailed": "載入失敗",
       "position": {
         "C": "捕手",
