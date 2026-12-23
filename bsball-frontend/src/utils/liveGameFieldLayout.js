@@ -384,6 +384,74 @@ function gt(e){
   // 与 liveGameLogTexts.runCauseLabel 的得分行/出局行前缀保持同步
   return/^(?:安打得分|失误造成得分|野选推进得分|牺牲打得分)/.test(t)||/^(?:安打|失误|野选|牺牲打) ·/.test(t)||/^保送挤回/.test(t)
 }
+// #399/#457：独立得分行识别——「{原因}：{垒}跑者 {名} (#N) 回本垒得分[（打者：N打点）]」
+//（英文「{Reason}: {base} runner {name} (#N) scores[(Batter: N RBI)]」）。
+// 只匹配独立写入的得分行；tail 合并形态（满垒保送挤回得分文本在打席行 tail 内）不进入块行，天然不命中。
+function isPlateScoreRow(e){
+  const t=String(e||"").trim();
+  return/(?:一垒|二垒|三垒)跑者\s+.+\s+回本垒得分/.test(t)||/(?:1B|2B|3B)\s+runner\s+.+\s+scores\b/i.test(t)
+}
+// 行尾打点引用的归责打者名：「…（T2P3：1打点）」/「… (T2P3: 1 RBI)」；无引用返回 null
+function parseScoreCreditRef(e){
+  const n=String(e||"").trim().match(/[（(]\s*([^（）()：:]*?)\s*[：:]\s*\d+\s*(?:打点|RBI)\s*[）)]\s*$/);
+  return n?n[1].trim()||null:null
+}
+// 得分跑者的原垒位（供源块快照扣除）；解析不到返回 null
+function parseScoredBase(e){
+  const t=String(e||"").trim();
+  return/三垒跑者|3B\s+runner/i.test(t)?3:/二垒跑者|2B\s+runner/i.test(t)?2:/一垒跑者|1B\s+runner/i.test(t)?1:null
+}
+// 无打点引用时可回退「最近已关打席块」的前缀家族：
+// ① 上一棒内推进家族（菜单语义＝得分发生在上一棒，必然归属上一打席；含「上一棒战术结果内推进」）；
+// ② gt() 得分行家族（确认队列在打席行之后写入的安打得分/失误造成得分/野选推进得分/牺牲打得分/保送挤回）；
+// ③ 英文对应前缀。暴投 (WP)/捕逸 (PB)/盗垒等当前打席窗口内的拖拽得分不在门控内，保持原位不动。
+function isRetroScoreFamily(e){
+  const t=String(e||"").trim();
+  return/^上一棒(?:战术结果)?内推进/.test(t)||gt(t)||/^advanced on previous play/i.test(t)||/^scored on (?:hit|error|fielder's choice|sacrifice)/i.test(t)
+}
+// #399/#457：独立得分行按打席键归责（跨块回移）。
+// 扫描块 lines（全量快照）：上一棒内推进家族行同时存在于 pitchLines，而 gt 家族行（确认队列
+// 在打席行之后写入的安打得分/失误造成得分/野选推进得分/牺牲打得分）已被 s() 的 gt 过滤器
+// 滤出 pitchLines、只留在 lines，故归责必须以 lines 为源，否则 gt 家族行永远扫不到。
+// 规则：行尾打点引用的打者名 → 向前找最近同名打席块（batterName 去背号后精确匹配；
+// 引用指向源块自身时行已归属正确，不动）；引用缺失或匹配失败且前缀属回退家族 → 回退最近已关打席块；
+// 其余（暴投/捕逸/盗垒等当前窗口拖拽得分）保持原位。
+// 移动＝从源块 lines（及 pitchLines 若含）摘除，目标块 lines 按时序追加；非 gt 家族行同时进
+// 目标块 pitchLines（pitch item 可见），gt 家族行保持「只入 lines」的既有隐藏语义（显示走右侧得分记录面板）。
+// 源块登记 retroScoredBases，供头部垒包快照扣除（resolveAtBatGroupBases）。
+// 在 t.reverse() 之前按时间序执行：目标必为更早的已关打席块，天然避免对已移行重复处理。
+function attributePlateScoreRows(t){
+  for(let j=0;j<t.length;j++){
+    const e=t[j],n=e.lines;
+    if(!Array.isArray(n)||!n.length)continue;
+    const c0=e.batterName?String(e.batterName).replace(/\s*\(#\d+\)$/,""):null,r=[];
+    for(let s=0;s<n.length;s++){
+      const i=n[s];
+      if(!i||!isPlateScoreRow(i.text))continue;
+      const o=parseScoreCreditRef(i.text);
+      if(o&&c0&&o===c0)continue;
+      let a=-1;
+      if(o)for(let l=1;j-l>=0&&a<0;l++){
+        const c=t[j-l];
+        c.batterName&&String(c.batterName).replace(/\s*\(#\d+\)$/,"")===o&&(a=j-l)
+      }
+      if(a<0&&(o||isRetroScoreFamily(i.text)))for(let l=1;j-l>=0&&a<0;l++)t[j-l].batterName&&(a=j-l);
+      a>=0&&a<j&&r.push({
+        row:i,target:a
+      })
+    }
+    for(const{row:i,target:o}of r){
+      const a=e.lines.indexOf(i);
+      a>=0&&e.lines.splice(a,1);
+      const c=Array.isArray(e.pitchLines)?e.pitchLines.indexOf(i):-1;
+      c>=0&&e.pitchLines.splice(c,1);
+      const l=t[o];
+      l.lines.push(i),gt(i.text)||l.pitchLines.push(i);
+      const u=parseScoredBase(i.text);
+      u&&(e.retroScoredBases||(e.retroScoredBases={}),e.retroScoredBases[u]=!0)
+    }
+  }
+}
 function St(e){
   const t=e.trim();
   if(v(t))return t.replace(/^投手[:：]\s*/,"").trim()||void 0;
@@ -450,7 +518,7 @@ function K(e){
     ),n=[]
   };
   for(const i of e)n.push(i),y(i.text)&&s();
-  return s(),t.reverse()
+  return s(),attributePlateScoreRows(t),t.reverse()
 }
 function D(e){
   const t=L(e);
