@@ -16,13 +16,18 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.mapper.StatsLeadersMapper;
 import com.bsball.model.dto.BattingLeaderDTO;
 import com.bsball.model.dto.EventHonorsAwardDto;
 import com.bsball.model.dto.EventHonorsDto;
 import com.bsball.model.dto.EventHonorsPlayerDto;
+import com.bsball.model.dto.EventHonorsPublicAwardDto;
+import com.bsball.model.dto.EventHonorsPublicDto;
+import com.bsball.model.dto.EventHonorsPublicSlotDto;
 import com.bsball.model.dto.EventHonorsSaveRequest;
+import com.bsball.model.dto.EventHonorsShareDto;
 import com.bsball.model.dto.EventHonorsSlotDto;
 import com.bsball.model.dto.FieldingLeaderDTO;
 import com.bsball.model.dto.PitchingLeaderDTO;
@@ -31,10 +36,12 @@ import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventAward;
 import com.bsball.model.entity.EventBestLineupSlot;
+import com.bsball.model.entity.EventHonorsShare;
 import com.bsball.model.entity.Player;
 import com.bsball.model.entity.Team;
 import com.bsball.repository.EventAwardRepository;
 import com.bsball.repository.EventBestLineupSlotRepository;
+import com.bsball.repository.EventHonorsShareRepository;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GamePlayerStatRepository;
 import com.bsball.repository.PlayerRepository;
@@ -46,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -92,6 +100,8 @@ class EventHonorsServiceTest {
     private ResourceGuard resourceGuard;
     @Mock
     private TenantQueryPolicyService tenantQueryPolicyService;
+    @Mock
+    private EventHonorsShareRepository shareRepository;
 
     private EventHonorsService service;
 
@@ -100,7 +110,7 @@ class EventHonorsServiceTest {
         this.service = new EventHonorsService(this.eventRepository, this.slotRepository,
                 this.awardRepository, this.statsLeadersMapper, this.gamePlayerStatRepository,
                 this.teamRepository, this.playerRepository, this.resourceGuard,
-                this.tenantQueryPolicyService);
+                this.tenantQueryPolicyService, this.shareRepository);
         lenient().when(this.tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         lenient().when(this.tenantQueryPolicyService.isGlobalQueryMode()).thenReturn(false);
         lenient().when(this.statsLeadersMapper.selectFieldingPositionLeadersPage(any(), any(), any(),
@@ -111,6 +121,11 @@ class EventHonorsServiceTest {
                 .thenReturn(List.of());
         lenient().when(this.teamRepository.findAllById(any())).thenReturn(List.of());
         lenient().when(this.playerRepository.findById(any())).thenReturn(Optional.empty());
+    }
+
+    @AfterEach
+    void clearCurrentUser() {
+        CurrentUserHolder.clear();
     }
 
     // ---------- 最佳阵容：整体口径与位置资格 ----------
@@ -1076,7 +1091,161 @@ class EventHonorsServiceTest {
         assertTrue(honors.items().isEmpty());
     }
 
+    // ---------- 公开分享（Issue #832）----------
+
+    @Test
+    @DisplayName("分享开关：保存后返回最新状态并新建设置行")
+    void saveShare_createsRowAndReturnsEnabled() {
+        this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        when(this.shareRepository.findFirstByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(Optional.empty());
+        when(this.shareRepository.save(any(EventHonorsShare.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        EventHonorsShareDto dto = this.service.saveShare(EVENT_ID, true);
+
+        assertEquals(Boolean.TRUE, dto.enabled());
+        ArgumentCaptor<EventHonorsShare> captor = ArgumentCaptor.forClass(EventHonorsShare.class);
+        verify(this.shareRepository).save(captor.capture());
+        assertEquals(Long.valueOf(TENANT_ID), captor.getValue().getTenantId());
+        assertEquals(Long.valueOf(EVENT_ID), captor.getValue().getEventId());
+        assertEquals(Boolean.TRUE, captor.getValue().getEnabled());
+    }
+
+    @Test
+    @DisplayName("分享开关：已有设置行时原地更新为关闭")
+    void saveShare_updatesExistingRow() {
+        this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        EventHonorsShare row = new EventHonorsShare();
+        row.setId(5L);
+        row.setTenantId(TENANT_ID);
+        row.setEventId(EVENT_ID);
+        row.setEnabled(true);
+        when(this.shareRepository.findFirstByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(Optional.of(row));
+        when(this.shareRepository.save(any(EventHonorsShare.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        EventHonorsShareDto dto = this.service.saveShare(EVENT_ID, false);
+
+        assertEquals(Boolean.FALSE, dto.enabled());
+        assertEquals(Long.valueOf(5L), row.getId());
+        assertEquals(Boolean.FALSE, row.getEnabled());
+    }
+
+    @Test
+    @DisplayName("分享开关：enabled 为空返回 400")
+    void saveShare_rejectsNullEnabled() {
+        this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> this.service.saveShare(EVENT_ID, null));
+        assertEquals(400, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("分享开关：赛事未结束不可读取/保存（400）")
+    void share_requiresEndedEvent() {
+        this.stubEvent("ongoing", "BASEBALL", TENANT_ID, 10);
+        BusinessException read = assertThrows(BusinessException.class, () -> this.service.getShare(EVENT_ID));
+        assertEquals(400, read.getCode());
+        BusinessException write = assertThrows(BusinessException.class,
+                () -> this.service.saveShare(EVENT_ID, true));
+        assertEquals(400, write.getCode());
+    }
+
+    @Test
+    @DisplayName("分享开关：无设置行读取为 false，开启后读取为 true")
+    void getShare_readsRowState() {
+        this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        when(this.shareRepository.findFirstByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(Optional.empty());
+        assertEquals(Boolean.FALSE, this.service.getShare(EVENT_ID).enabled());
+
+        this.stubShareEnabled(true);
+        assertEquals(Boolean.TRUE, this.service.getShare(EVENT_ID).enabled());
+    }
+
+    @Test
+    @DisplayName("公开荣誉：未开启公开分享返回 403")
+    void getPublicHonors_rejectsWhenNotShared() {
+        this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        CurrentUserHolder.set(null, TENANT_ID);
+        when(this.shareRepository.findFirstByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(Optional.empty());
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> this.service.getPublicHonors(EVENT_ID));
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("公开荣誉：未结束或私人赛事即使开启开关也拒绝（403）")
+    void getPublicHonors_rejectsNotEndedOrPrivateEvent() {
+        this.stubEvent("ongoing", "BASEBALL", TENANT_ID, 10);
+        CurrentUserHolder.set(null, TENANT_ID);
+        this.stubShareEnabled(true);
+        BusinessException ongoing = assertThrows(BusinessException.class,
+                () -> this.service.getPublicHonors(EVENT_ID));
+        assertEquals(403, ongoing.getCode());
+
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        event.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        BusinessException privateEvent = assertThrows(BusinessException.class,
+                () -> this.service.getPublicHonors(EVENT_ID));
+        assertEquals(403, privateEvent.getCode());
+    }
+
+    @Test
+    @DisplayName("公开荣誉：赛事不存在或跨租户返回 404")
+    void getPublicHonors_rejectsMissingOrCrossTenant() {
+        when(this.eventRepository.findById(EVENT_ID)).thenReturn(Optional.empty());
+        CurrentUserHolder.set(null, TENANT_ID);
+        BusinessException missing = assertThrows(BusinessException.class,
+                () -> this.service.getPublicHonors(EVENT_ID));
+        assertEquals(404, missing.getCode());
+
+        this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        CurrentUserHolder.set(null, TENANT_ID + 1);
+        BusinessException crossTenant = assertThrows(BusinessException.class,
+                () -> this.service.getPublicHonors(EVENT_ID));
+        assertEquals(404, crossTenant.getCode());
+    }
+
+    @Test
+    @DisplayName("公开荣誉：开启开关后返回生效的最佳阵容与个人奖项（不下发候选池）")
+    void getPublicHonors_returnsTrimmedView() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        CurrentUserHolder.set(null, TENANT_ID);
+        this.stubShareEnabled(true);
+        BattingLeaderDTO batter = this.batting(1L, "头号捕手", 30, 0.600, 0.900);
+        this.stubBattingPool(event, List.of(batter));
+        this.stubEligibility(event, new Object[]{1L, "C"});
+        when(this.slotRepository.findByEventId(EVENT_ID))
+                .thenReturn(List.of(this.lineupRow("C", 1L, TEAM_A)));
+        when(this.awardRepository.findByEventId(EVENT_ID))
+                .thenReturn(List.of(this.awardRow("MVP", "", 1L, TEAM_A)));
+
+        EventHonorsPublicDto dto = this.service.getPublicHonors(EVENT_ID);
+
+        assertEquals(Long.valueOf(EVENT_ID), dto.eventId());
+        assertEquals("2026 春季联赛", dto.eventName());
+        assertEquals("BASEBALL", dto.gameMode());
+        EventHonorsPublicSlotDto catcher = dto.slots().stream()
+                .filter(item -> "C".equals(item.position())).findFirst().orElse(null);
+        assertNotNull(catcher);
+        assertNotNull(catcher.player());
+        assertEquals(1L, catcher.player().playerId());
+        EventHonorsPublicAwardDto mvp = dto.awards().stream()
+                .filter(item -> "MVP".equals(item.awardType())).findFirst().orElse(null);
+        assertNotNull(mvp);
+        assertNotNull(mvp.player());
+        assertEquals(1L, mvp.player().playerId());
+    }
+
     // ---------- 测试辅助 ----------
+
+    private void stubShareEnabled(boolean enabled) {
+        EventHonorsShare row = new EventHonorsShare();
+        row.setEventId(EVENT_ID);
+        row.setTenantId(TENANT_ID);
+        row.setEnabled(enabled);
+        lenient().when(this.shareRepository.findFirstByEventIdAndDeletedAtIsNull(EVENT_ID))
+                .thenReturn(Optional.of(row));
+    }
 
     private Event stubEvent(String status, String gameMode, long tenantId, int maxGames) {
         Event event = new Event();

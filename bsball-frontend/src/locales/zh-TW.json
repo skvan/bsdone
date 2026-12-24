@@ -4004,6 +4004,34 @@
       "saveInvalid": "儲存內容不符合評選規則，請檢查後重試",
       "awardConflict": "同一球員不能在同一獎項中佔據多個位置，請先恢復推薦或替換重複球員",
       "staleSave": "賽事榮譽已被他人修改，重新整理後將顯示最新內容"
+    },
+    "share": {
+      "switchLabel": "公開分享",
+      "switchHint": "開啟後，入口網站公開榮譽頁對所有人可見，可分享到微信等平台",
+      "enabled": "已開啟公開分享",
+      "disabled": "已關閉公開分享",
+      "saveFailed": "分享開關儲存失敗",
+      "copyLink": "複製連結",
+      "copySuccess": "連結已複製",
+      "copyFail": "複製失敗，請手動複製連結"
+    },
+    "public": {
+      "kicker": "EVENT HONORS · 已認證發布",
+      "subtitle": "最佳陣容與個人獎項 · 資料由 BSD 記分系統產生",
+      "shareKicker": "分享 · SHARE HONORS",
+      "shareEntry": "分享",
+      "shareFootnote": "小紅書 / Instagram 暫無網頁分享：點擊圖示會自動複製連結。",
+      "shareDescFallback": "最佳陣容與個人獎項",
+      "notPublicTitle": "榮譽尚未公開",
+      "notPublicDesc": "主辦方尚未公開本賽事的榮譽，請稍後再來。",
+      "notFoundTitle": "賽事榮譽不存在",
+      "notFoundDesc": "該賽事可能不存在，或榮譽尚未公開。",
+      "loadFailedTitle": "賽事榮譽載入失敗",
+      "loadFailedDesc": "請稍後重試，或返回賽事頁查看。",
+      "retry": "重試",
+      "backEvent": "返回賽事頁",
+      "backEvents": "返回賽事列表",
+      "footer": "由主辦方認證發布 · BSD棒壘球資料平台"
     }
   },
   "awards": {
