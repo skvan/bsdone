@@ -3515,6 +3515,12 @@
       "templateConfirmTitle": "Apply Lineup Template",
       "templateRemoved": "{count} players in the template are not on this event roster and were removed or left empty. Select them again.",
       "templateLoadFailed": "Failed to load the template.",
+      "templateSource": "Template source",
+      "templateSourceTeam": "Team template",
+      "templateSourceLastGame": "Last game",
+      "templateLastGameInfo": "Last game: {date} vs {opponent}",
+      "templateLastGameNone": "No usable lineup found from the team's last game",
+      "templateLastGameLoadFailed": "Failed to load last game lineup",
       "loadFailed": "Load failed.",
       "position": {
         "C": "Catcher",
