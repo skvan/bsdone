@@ -1,12 +1,17 @@
 package com.bsball.service;
 
+import com.bsball.core.CurrentUserHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.mapper.StatsLeadersMapper;
 import com.bsball.model.dto.BattingLeaderDTO;
 import com.bsball.model.dto.EventHonorsAwardDto;
 import com.bsball.model.dto.EventHonorsDto;
 import com.bsball.model.dto.EventHonorsPlayerDto;
+import com.bsball.model.dto.EventHonorsPublicAwardDto;
+import com.bsball.model.dto.EventHonorsPublicDto;
+import com.bsball.model.dto.EventHonorsPublicSlotDto;
 import com.bsball.model.dto.EventHonorsSaveRequest;
+import com.bsball.model.dto.EventHonorsShareDto;
 import com.bsball.model.dto.EventHonorsSlotDto;
 import com.bsball.model.dto.FieldingLeaderDTO;
 import com.bsball.model.dto.PitchingLeaderDTO;
@@ -15,10 +20,12 @@ import com.bsball.model.dto.PlayerHonorsDto;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventAward;
 import com.bsball.model.entity.EventBestLineupSlot;
+import com.bsball.model.entity.EventHonorsShare;
 import com.bsball.model.entity.Player;
 import com.bsball.model.entity.Team;
 import com.bsball.repository.EventAwardRepository;
 import com.bsball.repository.EventBestLineupSlotRepository;
+import com.bsball.repository.EventHonorsShareRepository;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GamePlayerStatRepository;
 import com.bsball.repository.PlayerRepository;
@@ -115,10 +122,73 @@ public class EventHonorsService {
     private final PlayerRepository playerRepository;
     private final ResourceGuard resourceGuard;
     private final TenantQueryPolicyService tenantQueryPolicyService;
+    private final EventHonorsShareRepository shareRepository;
 
     /** 读取赛事荣誉：系统推荐的最佳阵容与个人奖项叠加人工调整。 */
     public EventHonorsDto get(Long eventId) {
         return this.render(this.buildContext(this.requireEndedEvent(eventId, false)));
+    }
+
+    /** 读取赛事荣誉公开分享开关（管理权门禁与荣誉读取一致：仅已结束赛事的办赛方可读）。 */
+    public EventHonorsShareDto getShare(Long eventId) {
+        this.requireEndedEvent(eventId, false);
+        return new EventHonorsShareDto(this.isShareEnabled(eventId));
+    }
+
+    /** 开启/关闭赛事荣誉公开分享（仅已结束赛事且具备管理权；返回最新开关状态）。 */
+    @Transactional
+    public EventHonorsShareDto saveShare(Long eventId, Boolean enabled) {
+        Event event = this.requireEndedEvent(eventId, true);
+        if (enabled == null) {
+            throw new BusinessException(400, "分享开关不能为空");
+        }
+        EventHonorsShare row = this.shareRepository.findFirstByEventIdAndDeletedAtIsNull(eventId).orElse(null);
+        if (row == null) {
+            row = new EventHonorsShare();
+            row.setTenantId(event.getTenantId());
+            row.setEventId(eventId);
+        }
+        row.setEnabled(enabled);
+        this.shareRepository.save(row);
+        return new EventHonorsShareDto(enabled);
+    }
+
+    /**
+     * 公开读取赛事荣誉（门户公开只读荣誉页，免登录）：赛事存在且同当前租户、已结束且非私人赛事，
+     * 且主办方已开启公开分享；未公开/不满足公开条件返回 403，赛事不存在或跨租户返回 404。
+     * <p>仅下发生效的最佳阵容与个人奖项（不含候选池与出场球员池）。
+     */
+    public EventHonorsPublicDto getPublicHonors(Long eventId) {
+        Event event = eventId == null ? null : this.eventRepository.findById(eventId).orElse(null);
+        Long requestTenantId = CurrentUserHolder.getTenantId();
+        if (event == null || event.getDeletedAt() != null
+                || requestTenantId == null || !Objects.equals(requestTenantId, event.getTenantId())) {
+            throw new BusinessException(404, "赛事荣誉不存在");
+        }
+        if (!isHonorEvent(event, requestTenantId) || !this.isShareEnabled(eventId)) {
+            throw new BusinessException(403, "该赛事荣誉尚未公开");
+        }
+        return toPublicDto(this.render(this.buildContext(event)));
+    }
+
+    /** 是否已开启公开分享（无行或关闭一律视为未公开）。 */
+    private boolean isShareEnabled(Long eventId) {
+        return this.shareRepository.findFirstByEventIdAndDeletedAtIsNull(eventId)
+                .map(row -> Boolean.TRUE.equals(row.getEnabled()))
+                .orElse(false);
+    }
+
+    /** 公开视图裁剪：仅保留最佳阵容与个人奖项的生效球员（不下发候选池/出场球员池）。 */
+    private static EventHonorsPublicDto toPublicDto(EventHonorsDto dto) {
+        List<EventHonorsPublicSlotDto> slots = new ArrayList<>(dto.slots().size());
+        for (EventHonorsSlotDto slot : dto.slots()) {
+            slots.add(new EventHonorsPublicSlotDto(slot.position(), slot.selected()));
+        }
+        List<EventHonorsPublicAwardDto> awards = new ArrayList<>(dto.awards().size());
+        for (EventHonorsAwardDto award : dto.awards()) {
+            awards.add(new EventHonorsPublicAwardDto(award.awardType(), award.position(), award.selected()));
+        }
+        return new EventHonorsPublicDto(dto.eventId(), dto.eventName(), dto.gameMode(), slots, awards);
     }
 
     /**
