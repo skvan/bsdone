@@ -323,7 +323,12 @@ export const eventHonorsApi = {
   // 用原始 get（抛错）而非 getData：需在页面区分「赛事未结束 400」与通用加载失败，
   // 且避免 getData 的全局「加载失败」toast 抢占页面的专用提示。
   get: async (eventId) => (await get(`/api/event/${eventId}/honors`)).data ?? null,
-  save: (eventId, data) => put(`/api/event/${eventId}/honors`, data)
+  save: (eventId, data) => put(`/api/event/${eventId}/honors`, data),
+  // 公开分享开关（Issue #832）：管理端读取/保存；公开页免登录读取（未公开 403）
+  getShare: async (eventId) => (await get(`/api/event/${eventId}/honors/share`)).data ?? null,
+  saveShare: async (eventId, enabled) =>
+    (await put(`/api/event/${eventId}/honors/share`, { enabled })).data ?? null,
+  getPublic: async (eventId) => (await get(`/api/event/${eventId}/honors/public`)).data ?? null
 };
 
 // 赛前阵容提交（电子打序单）：球队侧列表/上下文/保存 + 办赛方读取

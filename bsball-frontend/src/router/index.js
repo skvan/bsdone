@@ -41,6 +41,7 @@ import NoticeDetail from '../views/portal/NoticeDetail.js';
 import AnnouncementDoc from '../views/portal/AnnouncementDoc.js';
 import PortalEvents from '../views/portal/PortalEvents.js';
 import PortalEventDetail from '../views/portal/PortalEventDetail.vue';
+import PortalEventHonors from '../views/portal/PortalEventHonors.vue';
 import PortalLeagues from '../views/portal/PortalLeagues.js';
 import PortalLeagueDetail from '../views/portal/PortalLeagueDetail.js';
 import PortalTeams from '../views/portal/PortalTeams.js';
@@ -143,6 +144,8 @@ const routes = [
         { path: 'article/:id', name: 'PortalArticleDetail', component: NoticeDetail },
         { path: 'events', name: 'PortalEvents', component: PortalEvents },
         { path: 'events/:eventId', name: 'PortalEventDetail', component: PortalEventDetail },
+        // 公开荣誉页（Issue #832）：游客只读，管理端开启「公开分享」后可见
+        { path: 'events/:eventId/honors', name: 'PortalEventHonors', component: PortalEventHonors, meta: { title: '赛事荣誉' } },
         { path: 'leagues', name: 'PortalLeagues', component: PortalLeagues },
         { path: 'leagues/:id', name: 'PortalLeagueDetail', component: PortalLeagueDetail },
         { path: 'events/:eventId/games', name: 'PortalEventGamesRedirect', redirect: { name: 'PortalEvents' } },

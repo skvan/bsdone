@@ -554,6 +554,18 @@ EventService --> EventRepository
 | GET | /event/{eventId}/honors | 读取赛事荣誉 | 系统推荐叠加人工调整；赛事未结束 400；响应含 `version`（人工行状态指纹） |
 | PUT | /event/{eventId}/honors | 保存人工调整 | body `{selections:[...], awards:[...], expectedVersion}`，按类别全量替换；`playerId=null` 表示恢复推荐；版本不一致 409 |
 
+### 公开分享与公开读取（Issue #832）
+
+赛事已结束且主办方开启「公开分享」后，门户公开只读荣誉页（`/:tenantCode/events/:eventId/honors`）可免登录查看；管理端「赛事荣誉」页头部提供公开分享开关与复制链接入口。
+
+| 方法 | 路径 | 用途 | 说明 |
+|---|---|---|---|
+| GET | /event/{eventId}/honors/share | 读取公开分享开关 | 管理权门禁同荣誉读取（已结束赛事）；返回 `{enabled}`，无设置行视为 false |
+| PUT | /event/{eventId}/honors/share | 保存公开分享开关 | body `{enabled}`（必填布尔，null 400）；已结束赛事 + 管理权；返回最新 `{enabled}` |
+| GET | /event/{eventId}/honors/public | 公开读取赛事荣誉（免登录） | 仅当赛事存在且同请求租户、已结束、非私人赛事且公开开关开启时返回；未公开/不满足条件 403「该赛事荣誉尚未公开」，赛事不存在或跨租户 404「赛事荣誉不存在」；响应带 `Cache-Control: no-store`；已登记 `sys_api` 并授权全部角色（含 guest） |
+
+`GET /event/{eventId}/honors/public` 响应 `Result<EventHonorsPublicDto>`：`eventId/eventName/gameMode` + `slots[{position, player}]` + `awards[{awardType, position, player}]`；`player` 为当前生效球员（同 `EventHonorsPlayerDto`，可为 null），**不下发** `candidates` 与 `participants`。
+
 ### 请求体（PUT，`EventHonorsSaveRequest`）
 
 ```json

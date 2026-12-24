@@ -2319,6 +2319,10 @@ implements CommandLineRunner {
         if (path.startsWith("/player/") && path.contains("/clubhouse")) {
             return true;
         }
+        // 公开赛事荣誉是门户公开能力（需主办方开启公开开关，服务层校验）；只匹配 /event/*/honors/public
+        if (path.startsWith("/event/") && path.endsWith("/honors/public")) {
+            return true;
+        }
         if (path.contains("/stadium")) {
             return true;
         }
