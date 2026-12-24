@@ -521,7 +521,8 @@ var Ta={
         isCurrent:current,
         liveBases:{1:H[1],2:H[2],3:H[3]},
         summary:$e(t,a,e),
-        activeBases
+        activeBases,
+        retroScoredBases:e?.retroScoredBases
       })
     }
     function Ct(){
