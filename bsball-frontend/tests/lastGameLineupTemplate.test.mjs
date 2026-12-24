@@ -74,7 +74,7 @@ test('DH 制：StarterFpId 缺失时 pitcherId 回退 bench 行 startingPosition
       { id: 6, position: 'LF', startingPosition: 'LF' },
       { id: 7, position: 'CF', startingPosition: 'CF' },
       { id: 8, position: 'RF', startingPosition: 'RF' },
-      { id: 9, position: 'DH', startingPosition: 'DH' },
+      { id: 9, position: 'DH', startingPosition: '' },
     ],
     homeBench: [
       { id: 50, position: 'P', startingPosition: 'P' },
@@ -148,13 +148,15 @@ test('quickRecord 式快照：无 startingPosition 时优先 quickRecord 先发 
   assert.equal(t.pitcherId, 62);
 });
 
-test('LiveGame 快照：先发为 DH（startingPosition 为空串）且赛中改守 LF，仍还原为空守位', () => {
+test('LiveGame 快照：先发为 DH（startingPosition 为空串）且赛中改守 LF，仍还原为 DH', () => {
   const snap = {
     setupForm: { homeTeamId: 10, awayTeamId: 20 },
     awayLineupStarterIds: [81, 82, 83, null, null],
     awayStarterFpId: 83,
     awayLineup: [
       { id: 81, position: 'C', startingPosition: 'C' },
+      // 真实快照口径：DH 先发 startingPosition 恒为空串（normalizeFieldingPosition 剔除 DH/EP），
+      // 赛中改守 LF 只改 position，不回退为 LF
       { id: 82, position: 'LF', startingPosition: '' },
       { id: 83, position: 'P', startingPosition: 'P' },
     ],
@@ -164,17 +166,17 @@ test('LiveGame 快照：先发为 DH（startingPosition 为空串）且赛中改
   assert.ok(t);
   assert.deepEqual(t.slots, [
     { playerId: 81, position: 'C' },
-    { playerId: 82, position: '' },
+    { playerId: 82, position: 'DH' },
     { playerId: 83, position: 'P' },
   ]);
   assert.equal(t.pitcherId, 83);
   assert.deepEqual(t.benchPlayerIds, [84]);
 
-  // 草稿回退分支同样：行上有 startingPosition 键（空串）即冻结为空守位
+  // 草稿回退分支同样：行上有 startingPosition 键（空串）即冻结为非守备先发 → 按 DH/EP 还原
   const draft = {
     setupForm: { awayTeamId: 20 },
     awayLineup: [
-      { id: 91, position: 'LF', startingPosition: '' },
+      { id: 91, position: 'DH', startingPosition: '' },
       { id: 92, position: '1B' },
     ],
     awayBench: [],
@@ -182,8 +184,24 @@ test('LiveGame 快照：先发为 DH（startingPosition 为空串）且赛中改
   };
   const dt = templateFromLastGameSnapshot(draft, { teamId: 20 });
   assert.deepEqual(dt.slots, [
-    { playerId: 91, position: '' },
+    { playerId: 91, position: 'DH' },
     { playerId: 92, position: '1B' },
+  ]);
+
+  // EP 先发（行上当前守位仍为 EP）保留 EP 而不是回落 DH
+  const epSnap = {
+    setupForm: { awayTeamId: 20 },
+    awayLineupStarterIds: [101, 102],
+    awayLineup: [
+      { id: 101, position: 'EP', startingPosition: '' },
+      { id: 102, position: 'LF', startingPosition: '' },
+    ],
+    awayBench: [],
+  };
+  const et = templateFromLastGameSnapshot(epSnap, { teamId: 20 });
+  assert.deepEqual(et.slots, [
+    { playerId: 101, position: 'EP' },
+    { playerId: 102, position: 'DH' },
   ]);
 });
 
@@ -316,7 +334,7 @@ test('联动：上一场模板经 filterTemplateByPool 过滤后应用到阵容�
       { id: 6, position: 'LF', startingPosition: 'LF' },
       { id: 7, position: 'CF', startingPosition: 'CF' },
       { id: 8, position: 'RF', startingPosition: 'RF' },
-      { id: 9, position: 'DH', startingPosition: 'DH' },
+      { id: 9, position: 'DH', startingPosition: '' },
     ],
     homeBench: [
       { id: 10, position: 'P', startingPosition: 'P' },

@@ -36,6 +36,15 @@ function normPosition(value) {
   return nonEmptyText(value).toUpperCase();
 }
 
+// 快照写入侧（LiveGame.js ensureStartingPositions → normalizeFieldingPosition）把 DH/PH/EP 等
+// 非守备先发归一为空串；模板还原时需要映射回合法守位，否则「一键套用」后守位为空、阵容校验报
+// 「未指定守备位置」无法开始录入。行上当前守位仍为非守备（DH/EP）就沿用，否则按 DH 还原
+// （DH 在棒球与垒球规则集中均合法）；被换下/改守其他位置的先发不再回退赛中 position。
+function nonFieldingStarterPosition(row) {
+  const current = normPosition(row?.position);
+  return current === 'DH' || current === 'EP' ? current : 'DH';
+}
+
 function normalizedGameTime(value) {
   const text = nonEmptyText(value);
   return text ? text.replace(' ', 'T') : '';
@@ -110,15 +119,18 @@ export function templateFromLastGameSnapshot(snapshot, { teamId } = {}) {
 
   const findByPlayerId = (rows, playerId) => rows.find((row) => rowIdOf(row) === playerId) ?? null;
 
-  // 先发守位口径：行上存在 startingPosition 键即视为已冻结（含空串，如 DH/PH/EP 先发，
+  // 先发守位口径：行上存在 startingPosition 键即视为已冻结（含空串，如 DH/EP 先发，
   // 不再回退到赛中改动的当前 position）；仅无该键的旧快照/quickRecord/草稿才依次回退
   // quickRecord 先发 position → 当前行 position。
+  // 空串还原为合法非守备守位（见 nonFieldingStarterPosition），避免套用后守位为空校验不过。
   function resolveStarterPosition(playerId) {
     const lineupRow = findByPlayerId(lineupRows, playerId);
     const benchRow = findByPlayerId(benchRows, playerId);
     const qrRow = findByPlayerId(quickRecordStarters, playerId);
     for (const row of [lineupRow, benchRow]) {
-      if (hasOwnKey(row, 'startingPosition')) return normPosition(row.startingPosition);
+      if (hasOwnKey(row, 'startingPosition')) {
+        return normPosition(row.startingPosition) || nonFieldingStarterPosition(row);
+      }
     }
     const qrPosition = normPosition(qrRow?.position);
     if (qrPosition) return qrPosition;
@@ -147,7 +159,7 @@ export function templateFromLastGameSnapshot(snapshot, { teamId } = {}) {
       slots.push({
         playerId: id,
         position: hasOwnKey(row, 'startingPosition')
-          ? normPosition(row.startingPosition)
+          ? (normPosition(row.startingPosition) || nonFieldingStarterPosition(row))
           : normPosition(row.position),
       });
     }
