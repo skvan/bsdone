@@ -343,3 +343,51 @@ test('⑦ 引用解析放宽：名字含全角括号/冒号不再截断，捕获
     '引用名含括号时仍精确归责到同名打席块'
   );
 });
+
+test('⑧ 同轨括号名：行尾注记引用名字含全角/半角括号仍解析全名；行在己方块内引用自身时不误搬不误扣', () => {
+  // 中文轨全角括号名：FC 得分行写在己方打席块（PA 行紧随其后），注记引用块打者自身 → 原地不动
+  const zhSame = [
+    { text: '第1棒 T2P1 (#1): 三垒安打（平飞球到三垒）' },
+    { text: '野选推进得分：三垒跑者 T2P1 (#1) 回本垒得分（陈（Oscar）：1打点）' },
+    { text: '第2棒 陈（Oscar） (#2): 野手选择上垒 (FC)' }
+  ];
+  const zhSameBlocks = buildPitchBlocks(zhSame);
+  const zhSameB2 = zhSameBlocks.find((b) => String(b.batterName ?? '').startsWith('陈（Oscar）'));
+  assert.ok(zhSameB2, '第2棒块存在');
+  assert.equal(
+    zhSameB2.lines.filter((l) => l.text.includes('回本垒得分')).length, 1,
+    '得分行留在己方块（不得误搬到第1棒块）'
+  );
+  assert.equal(zhSameB2.retroScoredBases, undefined, '己方块不误登记 retroScoredBases');
+  const zhSameB1 = findBlockByBatter(zhSameBlocks, 'T2P1');
+  assert.ok(!zhSameB1.lines.some((l) => l.text.includes('回本垒得分')), '第1棒块不受影响');
+
+  // 英文轨半角括号名：同上
+  const enSame = [
+    { text: '第1棒 T2P1 (#1): 三垒安打（平飞球到三垒）' },
+    { text: "Scored on fielder's choice: 3B runner T2P1 (#1) scores (Chen (Oscar): 1 RBI)" },
+    { text: '第2棒 Chen (Oscar) (#2): 野手选择上垒 (FC)' }
+  ];
+  const enSameBlocks = buildPitchBlocks(enSame);
+  const enSameB2 = enSameBlocks.find((b) => String(b.batterName ?? '').startsWith('Chen (Oscar)'));
+  assert.ok(enSameB2, '英文轨第2棒块存在');
+  assert.equal(enSameB2.lines.filter((l) => l.text.includes('scores')).length, 1, '英文轨得分行留在己方块');
+  assert.equal(enSameB2.retroScoredBases, undefined, '英文轨己方块不误登记 retroScoredBases');
+
+  // 跨块引用全角括号名：仍按引用精确归责到同名块，源孤儿块登记扣除
+  const zhCross = [
+    { text: '第1棒 陈（Oscar） (#1): 三垒安打（平飞球到三垒）' },
+    { text: '第2棒 T2P2 (#2): 挥空三振' },
+    { text: '第3棒 T2P3 (#3): 一垒安打（滚地球到一垒）' },
+    { text: '主P: 坏球 (B1-S0)' },
+    { text: '上一棒内推进（有打点）：三垒跑者 T2P1 (#1) 回本垒得分（陈（Oscar）：1打点）' }
+  ];
+  const zhCrossBlocks = buildPitchBlocks(zhCross);
+  const zhCrossB1 = zhCrossBlocks.find((b) => String(b.batterName ?? '').startsWith('陈（Oscar）'));
+  assert.ok(zhCrossB1, '全角括号名打席块存在');
+  assert.equal(
+    zhCrossB1.lines.filter((l) => l.text.includes('回本垒得分')).length, 1,
+    '跨块引用全角括号名时精确归责到同名块'
+  );
+  assert.deepEqual(zhCrossBlocks[0].retroScoredBases, { 3: true }, '源孤儿块登记 retroScoredBases');
+});

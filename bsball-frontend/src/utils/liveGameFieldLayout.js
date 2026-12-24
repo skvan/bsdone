@@ -392,13 +392,29 @@ function isPlateScoreRow(e){
   return/(?:一垒|二垒|三垒)跑者\s+.+\s+回本垒得分/.test(t)||/(?:1B|2B|3B)\s+runner\s+.+\s+scores\b/i.test(t)
 }
 // 行尾打点引用的归责打者名：「…（T2P3：1打点）」/「… (T2P3: 1 RBI)」；无引用返回 null。
-// 右端锚定＋捕获组只排除所在轨括号种类（中文轨排全角、英文轨排半角）：打者名含另一类
-// 括号或冒号不再截断/失败。名字与本轨括号同种时解析失败 → 降级为回退最近已关块；
-// 当前写入侧 rbiNote 恒指向刚完成/上一棒打者，降级后仍归对。
+// 只按行尾注记轨（中文全角/英文半角）右端锚定，再回扫到与末位右括号配对的首个左括号取括号内文本：
+// 打者名含同轨括号（如 陈（Oscar）/ Chen (Oscar)）也能取全名；注记前的前缀含括号（如「（有打点）」）不受影响。
 function parseScoreCreditRef(e){
   const t=String(e||"").trim();
-  const n=t.match(/[（]([^（）]*?)[：:]\s*\d+\s*打点[）]\s*$/)||t.match(/[(]([^()]*?):\s*\d+\s*RBI[)]\s*$/i);
-  return n?n[1].trim()||null:null
+  const zh=t.match(/[：:]\s*\d+\s*打点\s*[）]\s*$/),n=zh||t.match(/:\s*\d+\s*RBI\s*[)]\s*$/i);
+  if(!n)return null;
+  const L=zh?"（":"(",R=zh?"）":")";
+  let b=0,o=-1;
+  for(let k=t.length-1;k>=0;k--){
+    const c=t[k];
+    if(c===R)b++;
+    else if(c===L&&--b===0){o=k;break}
+  }
+  if(o<0||o>n.index)return null;
+  const name=t.slice(o+1,n.index).trim();
+  return name||null
+}
+// 行尾注记原文是否指向当前块打者（引用解析失败时的兜底防误搬）：[（(]打者名[：:] N (打点|RBI)[）)]$
+function isSelfCreditNote(e,c0){
+  const t=String(e||"").trim();
+  if(!c0||!/[）)]$/.test(t))return!1;
+  const esc=c0.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  return new RegExp(`[（(]${esc}[：:]\\s*\\d+\\s*(?:打点|RBI)[）)]$`,"i").test(t)
 }
 // 得分跑者的原垒位（供源块快照扣除）；解析不到返回 null
 function parseScoredBase(e){
@@ -433,7 +449,7 @@ function attributePlateScoreRows(t){
       const i=n[s];
       if(!i||!isPlateScoreRow(i.text))continue;
       const o=parseScoreCreditRef(i.text);
-      if(o&&c0&&o===c0)continue;
+      if(c0&&(o===c0||(!o&&isSelfCreditNote(i.text,c0))))continue;
       let a=-1;
       if(o)for(let l=1;j-l>=0&&a<0;l++){
         const c=t[j-l];
