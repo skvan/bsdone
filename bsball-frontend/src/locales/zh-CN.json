@@ -4004,6 +4004,34 @@
       "saveInvalid": "保存内容不符合评选规则，请检查后重试",
       "awardConflict": "同一球员不能在同一奖项中占据多个位置，请先恢复推荐或替换重复球员",
       "staleSave": "赛事荣誉已被他人修改，刷新后将展示最新内容"
+    },
+    "share": {
+      "switchLabel": "公开分享",
+      "switchHint": "开启后，门户公开荣誉页对所有人可见，可分享到微信等平台",
+      "enabled": "已开启公开分享",
+      "disabled": "已关闭公开分享",
+      "saveFailed": "分享开关保存失败",
+      "copyLink": "复制链接",
+      "copySuccess": "链接已复制",
+      "copyFail": "复制失败，请手动复制链接"
+    },
+    "public": {
+      "kicker": "EVENT HONORS · 已认证发布",
+      "subtitle": "最佳阵容与个人奖项 · 数据由 BSD 记分系统生成",
+      "shareKicker": "分享 · SHARE HONORS",
+      "shareEntry": "分享",
+      "shareFootnote": "小红书 / Instagram 暂无网页分享：点击图标会自动复制链接。",
+      "shareDescFallback": "最佳阵容与个人奖项",
+      "notPublicTitle": "荣誉尚未公开",
+      "notPublicDesc": "主办方尚未公开本赛事的荣誉，请稍后再来。",
+      "notFoundTitle": "赛事荣誉不存在",
+      "notFoundDesc": "该赛事可能不存在，或荣誉尚未公开。",
+      "loadFailedTitle": "赛事荣誉加载失败",
+      "loadFailedDesc": "请稍后重试，或返回赛事页查看。",
+      "retry": "重试",
+      "backEvent": "返回赛事页",
+      "backEvents": "返回赛事列表",
+      "footer": "由主办方认证发布 · BSD棒垒球数据平台"
     }
   },
   "awards": {

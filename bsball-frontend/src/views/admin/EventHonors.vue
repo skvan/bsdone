@@ -9,6 +9,27 @@
         <el-tag v-if="data" size="small" :type="canEdit ? 'success' : 'info'" effect="light">{{ statusLabel }}</el-tag>
         <span v-if="dirty" class="dirty-hint">{{ t('honors.dirtyHint') }}</span>
         <div class="head-actions">
+          <div v-if="data" class="share-switch" :title="t('honors.share.switchHint')">
+            <span class="share-switch-label">{{ t('honors.share.switchLabel') }}</span>
+            <el-switch
+              :model-value="shareEnabled"
+              :loading="shareSaving"
+              :disabled="shareSaving || !canEdit"
+              :aria-label="t('honors.share.switchLabel')"
+              data-testid="honors-share-switch"
+              @change="onToggleShare"
+            />
+            <el-button
+              v-if="shareEnabled"
+              link
+              type="primary"
+              class="share-copy-btn"
+              data-testid="honors-share-copy"
+              @click="copyShareLink"
+            >
+              {{ t('honors.share.copyLink') }}
+            </el-button>
+          </div>
           <el-button :disabled="loading || !data" @click="refreshRecommend">{{ t('honors.refresh') }}</el-button>
           <el-button type="primary" :loading="submitting" :disabled="!dirty || !canEdit" @click="save">
             {{ t('honors.save') }}
@@ -473,6 +494,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { eventHonorsApi } from '../../api/business';
+import { buildEventHonorsShareUrl } from '../../composables/useEventHonorsShare';
 import { useSubmitLock } from '../../composables/useSubmitLock';
 import { confirmAction } from '../../utils/confirmAction';
 import {
@@ -518,6 +540,8 @@ const loading = ref(false);
 const loadError = ref(false);
 const notEnded = ref(false);
 const data = ref(null);
+const shareEnabled = ref(false);
+const shareSaving = ref(false);
 const activeTab = ref('lineup');
 const lineupDraft = ref({});
 const awardDraft = ref({});
@@ -670,6 +694,7 @@ async function load() {
     }
     data.value = result;
     resetDrafts();
+    await loadShare();
     return true;
   } catch (e) {
     data.value = null;
@@ -682,6 +707,58 @@ async function load() {
     return false;
   } finally {
     loading.value = false;
+  }
+}
+
+const honorsPublicUrl = computed(() =>
+  buildEventHonorsShareUrl(router, eventId.value, 'share', route.params.tenantCode)
+);
+
+async function loadShare() {
+  shareEnabled.value = false;
+  if (data.value?.status !== 'ended') return;
+  try {
+    const result = await eventHonorsApi.getShare(eventId.value);
+    shareEnabled.value = Boolean(result?.enabled);
+  } catch {
+    shareEnabled.value = false;
+  }
+}
+
+async function onToggleShare(value) {
+  if (shareSaving.value) return;
+  shareSaving.value = true;
+  try {
+    const result = await eventHonorsApi.saveShare(eventId.value, Boolean(value));
+    shareEnabled.value = Boolean(result?.enabled ?? value);
+    ElMessage.success(shareEnabled.value ? t('honors.share.enabled') : t('honors.share.disabled'));
+  } catch (e) {
+    ElMessage.error(e?.message || t('honors.share.saveFailed'));
+  } finally {
+    shareSaving.value = false;
+  }
+}
+
+async function copyShareLink() {
+  const link = honorsPublicUrl.value;
+  if (!link) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+    } else {
+      const textarea = document.createElement('textarea');
+      textarea.value = link;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      textarea.remove();
+      if (!copied) throw new Error('copy failed');
+    }
+    ElMessage.success(t('honors.share.copySuccess'));
+  } catch {
+    ElMessage.error(t('honors.share.copyFail'));
   }
 }
 
@@ -1033,7 +1110,25 @@ function normalizeSelection(value) {
 .head-actions {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.share-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+
+.share-switch-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.share-copy-btn {
+  padding: 0 2px;
 }
 
 .load-error {

@@ -4003,6 +4003,34 @@
       "saveInvalid": "The submitted selections violate the selection rules. Please review and try again.",
       "awardConflict": "A player cannot occupy multiple positions in the same award. Restore or replace the duplicate first.",
       "staleSave": "Event honors were modified by someone else. The latest version will be shown after refresh."
+    },
+    "share": {
+      "switchLabel": "Public share",
+      "switchHint": "When enabled, the public honors page is visible to everyone and can be shared to WeChat and other platforms",
+      "enabled": "Public sharing enabled",
+      "disabled": "Public sharing disabled",
+      "saveFailed": "Failed to save sharing setting",
+      "copyLink": "Copy link",
+      "copySuccess": "Link copied",
+      "copyFail": "Copy failed, please copy the link manually"
+    },
+    "public": {
+      "kicker": "EVENT HONORS · CERTIFIED",
+      "subtitle": "Best lineup and individual awards · data from BSD scoring",
+      "shareKicker": "Share · SHARE HONORS",
+      "shareEntry": "Share",
+      "shareFootnote": "RedNote / Instagram have no web share: tapping the icon copies the link.",
+      "shareDescFallback": "Best lineup and individual awards",
+      "notPublicTitle": "Honors not published yet",
+      "notPublicDesc": "The organizer has not published this event’s honors yet. Please check back later.",
+      "notFoundTitle": "Event honors not found",
+      "notFoundDesc": "The event may not exist, or its honors are not public.",
+      "loadFailedTitle": "Failed to load event honors",
+      "loadFailedDesc": "Please try again later, or go back to the event page.",
+      "retry": "Retry",
+      "backEvent": "Back to event",
+      "backEvents": "Back to events",
+      "footer": "Certified by the organizer · BSD Baseball & Softball Data Platform"
     }
   },
   "awards": {
