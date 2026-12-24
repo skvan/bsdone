@@ -89,12 +89,13 @@ test('门户比赛详情：悬浮分享入口位于齿轮上方，分享面板�
   expect(Math.abs(fabBox.x - gearBox.x)).toBeLessThanOrEqual(1);
 
   await fab.click();
-  await expect(page.locator('.gs-sheet')).toBeVisible();
-  await expect(page.getByRole('button', { name: '复制链接' })).toBeVisible();
+  await expect(page.locator('.share-dialog')).toBeVisible();
+  await expect(page.locator('.sd-context')).toContainText('暴力羊 10 : 8 广州不死鸟');
+  await expect(page.getByRole('button', { name: '复制', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '生成海报' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '微信好友' })).toHaveCount(0);
-  await expect(page.locator('.gs-qr')).toBeVisible();
-  await expect(page.locator('.gs-match')).toContainText('暴力羊 10 : 8 广州不死鸟');
+  await expect(page.getByRole('button', { name: '微信好友' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'WhatsApp' })).toBeVisible();
+  await expect(page.locator('.sd-qr')).toBeVisible();
 
   await page.getByRole('button', { name: '生成海报' }).click();
   const poster = page.locator('.gs-poster-img');
@@ -113,7 +114,7 @@ test('微信内分享显示右上角引导层', async ({ browser }) => {
   await page.goto(`/bs-ball/bs-ball/events/1/games/${GAME_ID}`);
   await page.locator('.game-share-fab').click();
   await page.getByRole('button', { name: '微信好友' }).click();
-  await expect(page.locator('.gs-guide')).toBeVisible();
-  await expect(page.locator('.gs-guide')).toContainText('点右上角');
+  await expect(page.locator('.sd-guide')).toBeVisible();
+  await expect(page.locator('.sd-guide')).toContainText('右上角');
   await context.close();
 });

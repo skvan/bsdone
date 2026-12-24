@@ -384,9 +384,9 @@ test('/me：保存长图生成预览弹窗', async ({ page }) => {
 
   await page.goto(`/bs-ball/${TENANT}/me`);
   await page.locator('.clubhouse-share-entry').click();
-  await expect(page.locator('.csp-image-action')).toBeVisible();
+  await expect(page.locator('.sd-poster-btn')).toBeVisible();
 
-  await page.locator('.csp-image-action').click();
+  await page.locator('.sd-poster-btn').click();
   await expect(page.locator('.cip-dialog')).toBeVisible({ timeout: 30_000 });
   const image = page.locator('.cip-frame img');
   await expect(image).toHaveAttribute('src', /^(blob:|data:image\/)/);
@@ -407,9 +407,8 @@ test('/me：分享面板展示公开状态（无开关），不调用分享保�
   await expect(page.locator('.page-actions')).toContainText('设置');
 
   await page.locator('.clubhouse-share-entry').click();
-  await expect(page.locator('.clubhouse-share-drawer')).toBeVisible();
-  await expect(page.locator('.clubhouse-share-drawer')).toContainText('所有人可见');
-  await expect(page.locator('.csp-switch-row .el-switch')).toHaveCount(0);
-  await expect(page.locator('.clubhouse-share-drawer .el-switch')).toHaveCount(0);
+  await expect(page.locator('.share-dialog')).toBeVisible();
+  await expect(page.locator('.share-dialog')).toContainText('个人主页对所有访客公开');
+  await expect(page.locator('.share-dialog .el-switch')).toHaveCount(0);
   expect(state.publicRequests.some((request) => request.includes('PUT /account/clubhouse/share'))).toBe(false);
 });
