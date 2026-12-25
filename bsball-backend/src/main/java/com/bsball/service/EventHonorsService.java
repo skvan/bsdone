@@ -178,6 +178,40 @@ public class EventHonorsService {
                 .orElse(false);
     }
 
+    /**
+     * 批量装配门户赛事列表的「赛事荣誉」公开入口标记（Issue #832 补充）：仅已结束、非私人赛事
+     * 且主办方已开启公开分享的赛事置 {@code honorsPublic=true}；其余保持 null（序列化省略）。
+     * 单次 IN 查询，避免逐赛事查询。
+     */
+    public void fillHonorsPublic(List<Event> events) {
+        if (events == null || events.isEmpty()) {
+            return;
+        }
+        List<Long> candidateIds = new ArrayList<>();
+        for (Event event : events) {
+            if (event != null && event.getId() != null
+                    && STATUS_ENDED.equals(event.getStatus())
+                    && !Event.SCOPE_TEAM_PRIVATE.equals(event.getEventScope())) {
+                candidateIds.add(event.getId());
+            }
+        }
+        if (candidateIds.isEmpty()) {
+            return;
+        }
+        Set<Long> enabledEventIds = new HashSet<>();
+        for (EventHonorsShare share : this.shareRepository
+                .findByEventIdInAndEnabledTrueAndDeletedAtIsNull(candidateIds)) {
+            if (share != null && share.getEventId() != null) {
+                enabledEventIds.add(share.getEventId());
+            }
+        }
+        for (Event event : events) {
+            if (event != null && enabledEventIds.contains(event.getId())) {
+                event.setHonorsPublic(Boolean.TRUE);
+            }
+        }
+    }
+
     /** 公开视图裁剪：仅保留最佳阵容与个人奖项的生效球员（不下发候选池/出场球员池）。 */
     private static EventHonorsPublicDto toPublicDto(EventHonorsDto dto) {
         List<EventHonorsPublicSlotDto> slots = new ArrayList<>(dto.slots().size());

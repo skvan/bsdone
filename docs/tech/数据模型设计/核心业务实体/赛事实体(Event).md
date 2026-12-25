@@ -103,6 +103,7 @@ class Event {
 +String description
 +Integer sort
 +Map~String,Boolean~ specialRules %瞬态：赛事级特殊规则与能力标识（Issue #275）%
++Boolean honorsPublic %瞬态：门户公开荣誉入口标记（Issue #832 补充，仅 true 时下发）%
 }
 Event --|> BaseEntity : "继承"
 ```
@@ -219,6 +220,7 @@ Event 作为赛事主数据，具备清晰的字段定义与完善的权限控�
 - 归属球队：ownerTeamId（team_private 私人赛事的系统维护锚点，正式赛事恒 null，任务 #70 二期；部分唯一索引 uq_event_owner_team_active 保证每队至多一个在世私人赛事）
 - 关联信息：leagueId（所属联赛；team_private 私人赛事 leagueId=null）
 - 特殊规则（瞬态）：specialRules（`Map<String,Boolean>`，Issue #275/#525）——GET /event/{id} 详情装配 `{specialRulesEnabled, hasEventRules, extraBatter, forceHalf, ohtaniRule}`；update/create 可携带 `{extraBatter, forceHalf, ohtaniRule}` 写入赛事规则；不落 Event 表
+- 公开荣誉入口（瞬态）：honorsPublic（`Boolean`，Issue #832 补充）——`GET /event/list` 由 `EventHonorsService.fillHonorsPublic` 批量装配：仅赛事已结束、非 `team_private` 且主办方已开启赛事荣誉公开分享时置 `true`，其余保持 `null`（`@JsonInclude(NON_NULL)` 省略）；不落 Event 表
 
 ### 业务流程：赛事创建
 ```mermaid

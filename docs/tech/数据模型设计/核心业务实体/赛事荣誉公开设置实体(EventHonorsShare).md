@@ -9,8 +9,8 @@
 ## 结构
 
 - 实体：`EventHonorsShare`（继承 BaseEntity，表 `bs_event_honors_share`）
-- 数据访问：`EventHonorsShareRepository`（`findFirstByEventIdAndDeletedAtIsNull`）
-- 服务：`EventHonorsService`（`getShare` / `saveShare` 管理权门禁；`getPublicHonors` 公开读取与裁剪）
+- 数据访问：`EventHonorsShareRepository`（`findFirstByEventIdAndDeletedAtIsNull`；批量入口标记 `findByEventIdInAndEnabledTrueAndDeletedAtIsNull`）
+- 服务：`EventHonorsService`（`getShare` / `saveShare` 管理权门禁；`getPublicHonors` 公开读取与裁剪；`fillHonorsPublic` 为门户赛事列表批量装配公开入口标记）
 - 接口：`EventHonorsApi`（`GET/PUT /event/{eventId}/honors/share`、`GET /event/{eventId}/honors/public`）
 - 迁移：`V20261224100000__event_honors_share.sql`（建表 + 公开接口 `sys_api` 登记与全角色授权）
 
@@ -30,6 +30,7 @@
 - Event 1—0/1 EventHonorsShare（按 `event_id` 唯一）：存在行即记录开关状态，无行视为未公开。
 - 管理端读写门禁与赛事荣誉一致：赛事存在且未软删；非全局查询模式下赛事租户须等于当前租户；`ResourceGuard.assertCanManageEvent` 校验管理权；赛事状态非 `ended` 时拒绝（400）。保存对赛事行加悲观锁（`EventRepository.findByIdForUpdate`）。
 - 公开读取（免登录）：按赛事 ID 查询，赛事不存在/软删或与请求租户不一致返回 404「赛事荣誉不存在」；未结束、私人赛事或未开启公开分享返回 403「该赛事荣誉尚未公开」。公开响应仅由 `EventHonorsService.render` 结果裁剪出 `slots[{position, player}]` 与 `awards[{awardType, position, player}]`，不下发候选池与出场球员池。
+- 门户入口（Issue #832 补充）：`GET /event/list` 调 `EventHonorsService.fillHonorsPublic`，对当前页已结束且非 `team_private` 的赛事单次批量查询本表 `enabled=true` 且未软删的行，命中者赛事响应带 `honorsPublic=true`（其余省略）；门户赛事一览据此在「小奖杯」图标旁展示「赛事荣誉」图标入口（`EventHonorsLinkButton`）跳转公开荣誉页。
 
 ## 公开接口授权
 

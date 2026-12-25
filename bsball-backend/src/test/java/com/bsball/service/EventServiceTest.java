@@ -423,6 +423,18 @@ class EventServiceTest {
         assertFalse(json.contains("specialRules"));
     }
 
+    @Test
+    @DisplayName("序列化：honorsPublic 为 true 时输出，null 时省略（门户荣誉入口标记）")
+    void json_honorsPublic_serializedOnlyWhenTrue() throws Exception {
+        Event event = new Event();
+        event.setHonorsPublic(Boolean.TRUE);
+        String jsonWithFlag = new ObjectMapper().writeValueAsString(event);
+        assertTrue(jsonWithFlag.contains("\"honorsPublic\":true"));
+
+        String jsonWithoutFlag = new ObjectMapper().writeValueAsString(new Event());
+        assertFalse(jsonWithoutFlag.contains("honorsPublic"));
+    }
+
     private Event event(Long leagueId) {
         Event event = new Event();
         event.setId(EVENT_ID);

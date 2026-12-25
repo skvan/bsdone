@@ -100,6 +100,15 @@ extends BaseEntity {
     @Transient
     private Map<String, Boolean> specialRules;
 
+    /**
+     * 非持久化：门户公开荣誉入口标记（Issue #832 补充）：仅 {@code GET /event/list}
+     * （EventApi.list 调 EventHonorsService.fillHonorsPublic）在赛事已结束、非私人赛事
+     * 且主办方已开启公开分享时置 true；其余路径保持 null，序列化时省略。
+     */
+    @JsonInclude(value=JsonInclude.Include.NON_NULL)
+    @Transient
+    private Boolean honorsPublic;
+
     @Generated
     public Event() {
     }
@@ -311,6 +320,16 @@ extends BaseEntity {
     /** 赛事级特殊规则（瞬态；详情响应装配，create/update 可作入参）。 */
     public void setSpecialRules(Map<String, Boolean> specialRules) {
         this.specialRules = specialRules;
+    }
+
+    /** 门户公开荣誉入口标记（瞬态；仅已公开的已结束正式赛事为 true，其余为 null 不下发）。 */
+    public Boolean getHonorsPublic() {
+        return this.honorsPublic;
+    }
+
+    /** 门户公开荣誉入口标记（瞬态；由 EventHonorsService.fillHonorsPublic 批量装配）。 */
+    public void setHonorsPublic(Boolean honorsPublic) {
+        this.honorsPublic = honorsPublic;
     }
 
     @Generated
