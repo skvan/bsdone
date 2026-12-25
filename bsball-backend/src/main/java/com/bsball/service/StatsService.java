@@ -427,6 +427,31 @@ public class StatsService {
         }
     }
 
+    /**
+     * Issue #770：MY TEAM 私人纪录专属日志——只取 team_private 赛事中该球员代表该队的比赛，
+     * 不过滤 include_stats_in_ranking（私人快录比赛默认不计排行仍须展示）。
+     * <p>{@code limit} 非 null 时上限 100（缺省值由调用方归一）；异常照 {@link #loadGameLog} 风格返回空列表。</p>
+     */
+    public List<PlayerGameLogEntryDTO> getTeamPrivatePlayerGameLog(Long tenantId, Long teamId,
+            Long playerId, Integer limit, String gameMode) {
+        if (tenantId == null || teamId == null || playerId == null) {
+            return List.of();
+        }
+        try {
+            String gm = StatsService.normalizeGameMode(gameMode);
+            Integer queryLimit = limit == null ? null : Integer.valueOf(Math.min(limit, 100));
+            List<Map<String, Object>> rows = this.playerStatsMapper.selectPrivatePlayerGameLog(
+                    tenantId, teamId, playerId, queryLimit, gm);
+            return this.toGameLogEntries(rows);
+        }
+        catch (Exception e) {
+            LoggerFactory.getLogger(StatsService.class).error(
+                    "getTeamPrivatePlayerGameLog failed for tenantId={}, teamId={}, playerId={}",
+                    tenantId, teamId, playerId, e);
+            return List.of();
+        }
+    }
+
     private List<PlayerGameLogEntryDTO> toGameLogEntries(List<Map<String, Object>> rows) {
         if (rows == null || rows.isEmpty()) {
             return List.of();

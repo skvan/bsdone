@@ -502,6 +502,8 @@
               AND e.tenant_id = #{tenantId}
               AND g.deleted_at IS NULL
               AND e.deleted_at IS NULL
+              <!-- Issue #770 GAP-4 防御：公开赛事聚合的球队名映射同样排除 team_private 赛事 -->
+              AND COALESCE(e.event_scope, 'official') = 'official'
             <include refid="gameModeFilter"/>
             <if test="teamId != null">AND s.team_id = #{teamId}</if>
               AND g.event_id IN
@@ -565,8 +567,10 @@
         ORDER BY g.gameday ASC NULLS FIRST, s.created_at ASC
     </select>
 
-    <!-- 比赛日志公共列与基础过滤：每场一行，含 game 与 stat 列 -->
-    <sql id="gameLogSelectBody">
+    <!-- 比赛日志公共列与 FROM/JOIN：每场一行，含 game 与 stat 列。
+         供 selectGameLog / selectGameLogForScope / selectPrivatePlayerGameLog 共用；
+         WHERE 各调用方自行拼装（避免 MyBatis ParamMap 缺 key 问题） -->
+    <sql id="gameLogColumnsFrom">
         SELECT
             g.id AS gameId,
             g.event_id AS eventId,
@@ -599,15 +603,20 @@
         INNER JOIN bs_game g ON s.game_id = g.id
         INNER JOIN bs_event e ON g.event_id = e.id
         LEFT JOIN bs_team tm ON tm.id = s.team_id
+    </sql>
+
+    <!-- 比赛日志公共 WHERE：公开口径恒排除 team_private（Issue #770 official 口径收口，
+         私人快录比赛不再泄漏到公开 game-log / clubhouse player-stats）；
+         同时保留 PR #812 评审 Major 1 的排行口径与 D2「不计入排行仍展示」豁免：
+         rankingOnly=true 只取计入排行的比赛，rankingOnly=false 仅豁免 include_stats_in_ranking。 -->
+    <sql id="gameLogSelectBody">
+        <include refid="gameLogColumnsFrom"/>
         WHERE s.player_id = #{playerId}
           AND e.tenant_id = #{tenantId}
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
-          <!-- PR #812 评审 Major 1：rankingOnly=true（排行/里程碑复用）与生涯合计同口径——
-               除 include_stats_in_ranking 外还须排除非 official 赛事（e.event_scope），
-               私人比赛（team_private）不得计入公开生涯里程碑；rankingOnly=false 为展示口径（D2 豁免），不过滤。 -->
-          AND (#{rankingOnly} = false OR (COALESCE(g.include_stats_in_ranking, true) = true
-               AND COALESCE(e.event_scope, 'official') = 'official'))
+          AND COALESCE(e.event_scope, 'official') = 'official'
+          AND (#{rankingOnly} = false OR COALESCE(g.include_stats_in_ranking, true) = true)
         <include refid="gameModeFilter"/>
     </sql>
 
@@ -628,6 +637,21 @@
         <if test="teamId != null">AND s.team_id = #{teamId}</if>
         <include refid="eventIdsFilter"/>
         <include refid="gameLogOrderAndLimit"/>
+    </select>
+
+    <!-- Issue #770：MY TEAM 私人纪录专属日志——只取 team_private 赛事中该球员代表该队的比赛，
+         不过滤 include_stats_in_ranking（私人快录比赛默认不计排行仍须展示） -->
+    <select id="selectPrivatePlayerGameLog" resultType="map">
+        <include refid="gameLogColumnsFrom"/>
+        WHERE s.player_id = #{playerId}
+          AND e.tenant_id = #{tenantId}
+          AND g.deleted_at IS NULL
+          AND e.deleted_at IS NULL
+          AND e.event_scope = 'team_private'
+          AND s.team_id = #{teamId}
+        <include refid="gameModeFilter"/>
+        ORDER BY g.gameday DESC NULLS LAST, g.id DESC
+        <if test="limit != null">LIMIT #{limit}</if>
     </select>
 
     <!-- 生涯打击钻取：valueSql 仅来自 PlayerStatDrillBattingMetric，禁止用户输入 -->
