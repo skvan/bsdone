@@ -179,7 +179,8 @@ test('useWechatShare：同链接仅 desc 变化也更新分享数据且不重复
   assert.equal(calls.configCount, 1);
   assert.equal(calls.app.length, 2);
   assert.equal(calls.app[1].desc, '雄鹰队 · 春季联赛 · BSD棒垒球数据平台');
-  assert.equal(calls.timeline[1].desc, '雄鹰队 · 春季联赛 · BSD棒垒球数据平台');
+  assert.equal(calls.timeline[0].title, '张三 · 雄鹰队');
+  assert.equal(calls.timeline[1].title, '张三 · 雄鹰队 · 春季联赛 · BSD棒垒球数据平台');
   stop();
 });
 
@@ -211,7 +212,7 @@ test('useWechatShare：链接变化（页面跳转）重新初始化并应用新
   assert.equal(calls.configCount, 2);
   assert.equal(calls.app.length, 2);
   assert.deepEqual(calls.app[1], { title: '乙', desc: 'D2', link: href2, imgUrl: 'I2' });
-  assert.deepEqual(calls.timeline[1], { title: '乙', desc: 'D2', link: href2, imgUrl: 'I2' });
+  assert.deepEqual(calls.timeline[1], { title: '乙 · D2', link: href2, imgUrl: 'I2' });
   stop();
 });
 
