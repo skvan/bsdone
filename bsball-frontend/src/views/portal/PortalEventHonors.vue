@@ -303,6 +303,8 @@ function playerSub(player) {
 
 function markerMetric(slot) {
   if (!slot?.player) return '';
+  const overall = slot.player?.stats?.overallScore;
+  if (overall != null) return `${t('honors.stats.overallShort')} ${formatValue(overall)}`;
   if (slot.position === 'P') {
     return `${t('honors.stats.era')} ${formatValue(statsOf(slot.player, 'pitching')?.era)}`;
   }

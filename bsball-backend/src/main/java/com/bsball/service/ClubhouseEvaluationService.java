@@ -3,6 +3,7 @@ package com.bsball.service;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.mapper.ClubhouseAbilityMapper;
 import com.bsball.model.dto.ClubhouseAbilityStatRow;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,10 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class ClubhouseEvaluationService {
     private static final String COMPARISON = "全租户生涯";
+
+    /** 赛事荣誉（最佳阵容）批量评分结果：个人主场综合评分与等级（仅本次赛事范围）。 */
+    public record EventOverallScore(Integer score, String grade) {
+    }
 
     private final ClubhouseAbilityMapper abilityMapper;
     private final ClubhouseAbilitySnapshotService snapshotService;
@@ -60,6 +65,57 @@ public class ClubhouseEvaluationService {
             return ClubhouseAbilityCalculator.emptyEvaluation(comparison);
         }
         return ClubhouseAbilityCalculator.evaluatePlayer(playerId, mode, rows, primaryPosition, snapshot, comparison);
+    }
+
+    /**
+     * 赛事荣誉（最佳阵容）：按「仅本次赛事」范围批量评估全部球员的个人主场综合评分。
+     * 与个人主页筛选该赛事同口径：本人统计行仅取本赛事，对比基准按赛事所属联盟桶季度快照；
+     * 一次 IN 查询加载全部球员行后按球员分组复用评分公式，避免逐人查询。
+     *
+     * @return playerId → 综合评分与等级；无统计行、快照缺失或无法评分（score 为空）的球员不返回
+     */
+    public Map<Long, EventOverallScore> evaluateEventOverallScores(Long tenantId, Long eventId, Long leagueId,
+            String gameMode) {
+        if (tenantId == null || eventId == null) {
+            return Map.of();
+        }
+        String mode = ClubhouseAbilitySnapshotService.normalizeMode(gameMode);
+        List<ClubhouseAbilityStatRow> rows = this.abilityMapper.selectStatRows(
+                tenantId, mode, null, null, List.of(eventId), null);
+        if (rows == null || rows.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Object> snapshot = this.snapshotService.getOrCreateSnapshot(tenantId, mode, leagueId);
+        if (snapshot == null) {
+            return Map.of();
+        }
+        Map<Long, List<ClubhouseAbilityStatRow>> byPlayer = new LinkedHashMap<>();
+        for (ClubhouseAbilityStatRow row : rows) {
+            if (row != null && row.getPlayerId() != null) {
+                byPlayer.computeIfAbsent(row.getPlayerId(), id -> new ArrayList<>()).add(row);
+            }
+        }
+        Map<Long, EventOverallScore> scores = new LinkedHashMap<>();
+        for (Map.Entry<Long, List<ClubhouseAbilityStatRow>> entry : byPlayer.entrySet()) {
+            List<ClubhouseAbilityStatRow> playerRows = entry.getValue();
+            String primaryPosition = ClubhouseAbilityCalculator.primaryPositionOf(playerRows);
+            Map<String, Object> evaluation = ClubhouseAbilityCalculator.evaluatePlayer(entry.getKey(), mode,
+                    playerRows, primaryPosition, snapshot, COMPARISON);
+            EventOverallScore score = overallScoreOf(evaluation);
+            if (score != null) {
+                scores.put(entry.getKey(), score);
+            }
+        }
+        return scores;
+    }
+
+    private static EventOverallScore overallScoreOf(Map<String, Object> evaluation) {
+        if (evaluation == null || !(evaluation.get("overall") instanceof Map<?, ?> overall)
+                || !(overall.get("score") instanceof Number value)) {
+            return null;
+        }
+        String grade = overall.get("grade") == null ? null : String.valueOf(overall.get("grade"));
+        return new EventOverallScore(Integer.valueOf(value.intValue()), grade);
     }
 
     /**

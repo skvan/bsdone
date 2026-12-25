@@ -115,6 +115,72 @@ class ClubhouseEvaluationServiceTest {
         assertTrue(noSnapshot.containsKey("overall"));
     }
 
+    @Test
+    @DisplayName("赛事批量评分：一次加载本赛事全部球员行，按球员分组使用赛事联盟桶快照计算综合分")
+    void evaluateEventOverallScoresGroupsPlayersWithEventScopeSnapshot() {
+        List<ClubhouseAbilityStatRow> rows = new ArrayList<>();
+        rows.add(battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0));
+        rows.add(battingRow(8L, 2L, "2026-04-02", 2L, 30.0, 25.0, 10.0));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null)).thenReturn(rows);
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(snapshot());
+
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> scores =
+                service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL");
+
+        assertEquals(2, scores.size());
+        assertNotNull(scores.get(7L));
+        assertNotNull(scores.get(7L).score());
+        assertNotNull(scores.get(7L).grade());
+        assertNotNull(scores.get(8L));
+        assertNotNull(scores.get(8L).score());
+        verify(abilityMapper).selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null);
+        verify(snapshotService).getOrCreateSnapshot(1L, "BASEBALL", 2L);
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：无比赛行直接返回空，不读取/生成快照")
+    void evaluateEventOverallScoresWithoutRowsReturnsEmpty() {
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null))
+                .thenReturn(List.of());
+
+        assertTrue(service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL").isEmpty());
+        verify(snapshotService, never()).getOrCreateSnapshot(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：快照缺失返回空")
+    void evaluateEventOverallScoresWithoutSnapshotReturnsEmpty() {
+        List<ClubhouseAbilityStatRow> rows = List.of(
+                battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null)).thenReturn(rows);
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(null);
+
+        assertTrue(service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL").isEmpty());
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：与个人主页筛选该赛事 buildScoped 的总体评分/等级口径一致")
+    void evaluateEventOverallScoresMatchesBuildScoped() {
+        List<ClubhouseAbilityStatRow> rows = new ArrayList<>();
+        rows.add(battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0));
+        rows.add(battingRow(8L, 2L, "2026-04-02", 2L, 30.0, 25.0, 10.0));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null)).thenReturn(rows);
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", 7L, null, List.of(11L), null))
+                .thenReturn(List.of(rows.get(0)));
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(snapshot());
+
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> batch =
+                service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL");
+        Map<String, Object> scoped = service.buildScoped(7L, "BASEBALL", Map.of(), null,
+                List.of(11L), List.of(), "本次赛事");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> overall = (Map<String, Object>) scoped.get("overall");
+        assertNotNull(overall.get("score"));
+        assertEquals(overall.get("score"), batch.get(7L).score());
+        assertEquals(overall.get("grade"), batch.get(7L).grade());
+    }
+
     private static ClubhouseAbilityStatRow battingRow(Long pid, long gameId, String day, Long leagueId,
             double pa, double ab, double h) {
         ClubhouseAbilityStatRow r = new ClubhouseAbilityStatRow();

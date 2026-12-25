@@ -1364,7 +1364,8 @@ public final class ClubhouseAbilityCalculator {
         return s.isEmpty() ? null : s;
     }
 
-    private static String primaryPositionOf(List<ClubhouseAbilityStatRow> rows) {
+    /** 球员资料展示守位首项（优先 profilePositions，其次 positions）；供单球员评估与赛事批量评估复用。 */
+    static String primaryPositionOf(List<ClubhouseAbilityStatRow> rows) {
         for (ClubhouseAbilityStatRow r : rows) {
             String p = firstPosition(r.getProfilePositions());
             if (p != null) {

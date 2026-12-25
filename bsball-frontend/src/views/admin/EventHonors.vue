@@ -57,7 +57,7 @@
               <span v-if="data.maxTeamScheduledGames" class="rule-item">
                 {{ t('honors.ruleGames', { n: data.maxTeamScheduledGames }) }}
               </span>
-              <span class="rule-item">{{ t('honors.ruleBatting', { minPa: data.minPa ?? 0 }) }}</span>
+              <span class="rule-item">{{ t('honors.ruleLineupScore') }}</span>
               <span class="rule-item">{{ t('honors.rulePitching', { minIp: data.minIp ?? 0 }) }}</span>
               <span class="rule-item">{{ t('honors.ruleLineupScope') }}</span>
             </div>
@@ -186,7 +186,7 @@
                       <span class="stat-value">{{ item.value }}</span>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine(slotStatsKind(slot), slotStats(slot)) }}</div>
+                  <div class="extra-line">{{ slotExtraLine(slot) }}</div>
                 </template>
 
                 <footer class="card-actions">
@@ -610,6 +610,13 @@ const dialogTitle = computed(() => {
 });
 const dialogGroupLabel = computed(() => {
   const target = dialogTarget.value;
+  if (target?.kind === 'slot') {
+    const position = target.source?.position;
+    if (['LF', 'CF', 'RF', 'XF'].includes(position)) return t('honors.dialog.groupLineupOutfield');
+    if (position === 'P') return t('honors.dialog.groupLineupPitcher');
+    if (position === 'DH') return t('honors.dialog.groupLineupDh');
+    return t('honors.dialog.groupLineupPosition');
+  }
   if (target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE) {
     return t('honors.dialog.groupAwardGoldGlove');
   }
@@ -639,9 +646,11 @@ const dialogIsSystem = computed(() => {
 const dialogBlocks = computed(() =>
   statBlocks(statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind), dialogStats.value)
 );
-const dialogExtra = computed(() =>
-  extraLine(statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind), dialogStats.value)
-);
+const dialogExtra = computed(() => {
+  const base = extraLine(statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind), dialogStats.value);
+  if (dialogTarget.value?.kind !== 'slot') return base;
+  return withOverallSummary(overallSummaryOf(dialogPreview.value), base);
+});
 const dialogRate = computed(() =>
   statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind) === 'fielding'
     ? formatValue(dialogStats.value?.tcPct)
@@ -906,6 +915,27 @@ function statsOf(player, kind) {
   return stats;
 }
 
+function overallScoreOf(player) {
+  return player?.stats?.overallScore ?? null;
+}
+
+function overallSummaryOf(player) {
+  const score = overallScoreOf(player);
+  if (score == null) return '';
+  const grade = player?.stats?.overallGrade ?? '';
+  return `${t('honors.stats.overallScore')} ${formatValue(score)}${grade ? `（${grade}）` : ''}`;
+}
+
+function withOverallSummary(overall, base) {
+  if (!overall) return base;
+  return base ? `${overall} · ${base}` : overall;
+}
+
+function slotExtraLine(slot) {
+  const base = extraLine(slotStatsKind(slot), slotStats(slot));
+  return withOverallSummary(overallSummaryOf(slotPlayer(slot)), base);
+}
+
 function slotStats(slot) {
   return statsOf(slotPlayer(slot), slotStatsKind(slot));
 }
@@ -959,6 +989,8 @@ function fieldMarkerStyle(position) {
 function markerMetric(slot) {
   const player = slotPlayer(slot);
   if (!player) return '';
+  const overall = overallScoreOf(player);
+  if (overall != null) return `${t('honors.stats.overallShort')} ${formatValue(overall)}`;
   if (slot.position === 'P') return `${t('honors.stats.era')} ${formatValue(statsOf(player, 'pitching')?.era)}`;
   return `${t('honors.stats.ops')} ${formatValue(statsOf(player, 'batting')?.ops)}`;
 }
@@ -982,13 +1014,20 @@ function metricKeyOf(source, kind) {
 }
 
 function optionLabel(player) {
-  const metric = dialogMetricKey.value;
   const target = dialogTarget.value;
-  const stats = statsOf(player, statsKindOf(target?.source, target?.kind));
-  const value = formatValue(stats?.[metric] ?? player?.score);
   const base = [player?.playerName || '-', player?.number ? `#${player.number}` : '', player?.teamName || '']
     .filter(Boolean)
     .join(' · ');
+  if (target?.kind === 'slot') {
+    const overall = overallScoreOf(player);
+    const value = overall != null
+      ? `${t('honors.stats.overallScore')} ${formatValue(overall)}`
+      : `${t(`honors.stats.${metricKeyOf(target.source, target.kind)}`)} ${formatValue(player?.score)}`;
+    return `${base} · ${value}${conflictSuffix(player)}`;
+  }
+  const metric = dialogMetricKey.value;
+  const stats = statsOf(player, statsKindOf(target?.source, target?.kind));
+  const value = formatValue(stats?.[metric] ?? player?.score);
   const composite =
     target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE && stats?.ggScore != null
       ? ` · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`

@@ -10,7 +10,8 @@ const PUBLIC_HONORS = {
       position: 'C',
       player: {
         playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
-        score: 0.95, qualified: true, stats: { avg: '.320', ops: '.950', hr: 3, rbi: 12 }
+        score: 0.95, qualified: true,
+        stats: { avg: '.320', ops: '.950', hr: 3, rbi: 12, overallScore: 88, overallGrade: 'B+' }
       }
     },
     {
@@ -96,6 +97,7 @@ test('公开荣誉页：展示赛事荣誉与最佳阵容/奖项，可打开分�
   await expect(page.locator('.honors-hero')).toContainText('2026 城市棒球联赛');
   await expect(page.locator('.honors-hero')).toContainText('赛事荣誉');
   await expect(page.locator('.honors-marker').filter({ hasText: '陈昊' })).toBeVisible();
+  await expect(page.locator('.honors-marker').filter({ hasText: '陈昊' })).toContainText('综合 88');
   await expect(page.locator('.honors-marker').filter({ hasText: '林峰' })).toBeVisible();
   await expect(page.locator('.honors-extra')).toContainText('黄鑫');
   await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('陈伟');
@@ -179,4 +181,73 @@ test('管理端荣誉页：公开分享开关保存并显示复制链接', async
   const copyBtn = page.locator('[data-testid="honors-share-copy"]');
   await expect(copyBtn).toBeVisible();
   await expect(copyBtn).toContainText('复制链接');
+});
+
+test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标记与卡片综合评分', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem('bs-ball-locale', 'zh-CN');
+    localStorage.setItem('admin_token::bs-ball', 'local-e2e-token');
+    localStorage.setItem('admin_user::bs-ball', JSON.stringify({
+      id: 1, tenantCode: 'bs-ball', superAdmin: true, username: 'local-e2e'
+    }));
+  });
+  const catcher = {
+    playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
+    score: 1.15, qualified: true,
+    stats: {
+      gp: 8, pa: 24, ab: 20, h: 8, hr: 2, rbi: 9, sb: 1,
+      avg: '.400', obp: '.450', slg: '.700', ops: '1.150',
+      overallScore: 91, overallGrade: 'A+'
+    }
+  };
+  const pitcher = {
+    playerId: 2, playerName: '林峰', number: '18', teamId: 1, teamName: '猎豹',
+    score: 2.1, qualified: true,
+    stats: {
+      gp: 5, gs: 4, w: 3, l: 1, sv: 0, hld: 0, ip: 12.2, era: '2.10', whip: '1.05', so: 18,
+      overallScore: 85, overallGrade: 'B'
+    }
+  };
+  await page.route('**/bsball-server/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace('/bsball-server', '');
+    let data = [];
+    if (path === '/event/18/honors') {
+      data = {
+        eventId: 18, eventName: '2026 城市棒球联赛', gameMode: 'BASEBALL', status: 'ended',
+        maxTeamScheduledGames: 4, minPa: 6, minIp: 4, goldGloveMinOuts: 36, goldGloveMinGames: 2,
+        slots: [
+          { position: 'C', recommended: catcher, selected: catcher, manual: false, qualified: true, candidates: [catcher] },
+          { position: 'P', recommended: pitcher, selected: pitcher, manual: false, qualified: true, candidates: [pitcher] }
+        ],
+        awards: [], participants: [], version: 'v1'
+      };
+    } else if (path === '/event/18/honors/share') {
+      data = { enabled: false };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ code: 200, data })
+    });
+  });
+
+  await page.goto('/bs-ball/bs-ball/admin/events/18/honors');
+  const lineupRuleBar = page.locator('.rule-bar').first();
+  await expect(lineupRuleBar).toContainText('按本次赛事个人主场综合评分选人（无打席门槛）');
+  await expect(lineupRuleBar).toContainText('外野合并评选并按出场最多位置落位');
+  await expect(page.locator('.field-marker').filter({ hasText: '陈昊' })).toContainText('综合 91');
+  await expect(page.locator('.field-marker').filter({ hasText: '林峰' })).toContainText('综合 85');
+  const catcherCard = page.locator('.slot-card').filter({ hasText: '陈昊' });
+  await expect(catcherCard).toContainText('综合评分 91（A+）');
+  await expect(page.locator('.slot-card').filter({ hasText: '林峰' })).toContainText('综合评分 85（B）');
+
+  await catcherCard.getByRole('button', { name: '替换' }).click();
+  await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeVisible();
+  await page.locator('.dialog-select').click();
+  await expect(page.locator('.el-select-group__title')
+    .filter({ hasText: '该位置出赛球员（按综合评分排序）' })).toBeVisible();
+  await expect(page.locator('.el-select-dropdown__item').filter({ hasText: '陈昊' }).first())
+    .toContainText('综合评分 91');
 });
