@@ -229,7 +229,7 @@
                   </div>
                   <div class="stat-grid on-dark">
                     <div
-                      v-for="item in statBlocks('batting', awardStats(mvpAward))"
+                      v-for="item in statBlocks(mvpStatsKind, mvpStats)"
                       :key="item.key"
                       class="stat-cell"
                       :class="{ emphasis: item.emphasis }"
@@ -238,7 +238,7 @@
                       <span class="stat-value">{{ item.value }}</span>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('batting', awardStats(mvpAward)) }}</div>
+                  <div class="extra-line">{{ withOverallSummary(overallSummaryOf(mvpPlayer), extraLine(mvpStatsKind, mvpStats)) }}</div>
                 </template>
                 <div v-else class="empty-player on-dark">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -595,6 +595,8 @@ const dhSlot = computed(() => slots.value.find((slot) => slot.position === 'DH')
 const mvpAward = computed(() => findAward(AWARD_MVP, ''));
 const pitcherAward = computed(() => findAward(AWARD_BEST_PITCHER, ''));
 const mvpPlayer = computed(() => awardPlayer(mvpAward.value));
+const mvpStatsKind = computed(() => playerStatsKind(mvpPlayer.value));
+const mvpStats = computed(() => statsOf(mvpPlayer.value, mvpStatsKind.value));
 const pitcherPlayer = computed(() => awardPlayer(pitcherAward.value));
 const goldGloveAwards = computed(() => orderedAwards(AWARD_GOLD_GLOVE, goldGlovePositions(gameMode.value)));
 const silverAwards = computed(() => orderedAwards(AWARD_SILVER_SLUGGER, silverSluggerPositions(gameMode.value)));
@@ -608,6 +610,10 @@ const dialogTitle = computed(() => {
   }
   return t('honors.dialog.titleAward', { name: awardTitle(target.source) });
 });
+const dialogIsMvp = computed(() => {
+  const target = dialogTarget.value;
+  return target?.kind === 'award' && target.source?.awardType === AWARD_MVP;
+});
 const dialogGroupLabel = computed(() => {
   const target = dialogTarget.value;
   if (target?.kind === 'slot') {
@@ -620,8 +626,11 @@ const dialogGroupLabel = computed(() => {
   if (target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE) {
     return t('honors.dialog.groupAwardGoldGlove');
   }
+  if (dialogIsMvp.value) {
+    return t('honors.dialog.groupAwardMvp');
+  }
   const metric = t(`honors.stats.${dialogMetricKey.value}`);
-  return t(target?.kind === 'slot' ? 'honors.dialog.groupPosition' : 'honors.dialog.groupAward', { metric });
+  return t('honors.dialog.groupAward', { metric });
 });
 const dialogMetricKey = computed(() => metricKeyOf(dialogTarget.value?.source, dialogTarget.value?.kind));
 const dialogPreview = computed(() => {
@@ -644,15 +653,18 @@ const dialogIsSystem = computed(() => {
   return id != null && recommendedId != null && String(id) === String(recommendedId) && !isTargetManual(target);
 });
 const dialogBlocks = computed(() =>
-  statBlocks(statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind), dialogStats.value)
+  statBlocks(dialogStatsKind.value, dialogStats.value)
+);
+const dialogShowsOverall = computed(() =>
+  dialogTarget.value?.kind === 'slot' || dialogIsMvp.value
 );
 const dialogExtra = computed(() => {
-  const base = extraLine(statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind), dialogStats.value);
-  if (dialogTarget.value?.kind !== 'slot') return base;
+  const base = extraLine(dialogStatsKind.value, dialogStats.value);
+  if (!dialogShowsOverall.value) return base;
   return withOverallSummary(overallSummaryOf(dialogPreview.value), base);
 });
 const dialogRate = computed(() =>
-  statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind) === 'fielding'
+  dialogStatsKind.value === 'fielding'
     ? formatValue(dialogStats.value?.tcPct)
     : ''
 );
@@ -669,8 +681,15 @@ const dialogAppearance = computed(() => {
   }
   return games == null ? player.teamName || '' : `${t('honors.stats.gp')} ${formatValue(games)}`;
 });
+const dialogStatsKind = computed(() => {
+  if (dialogIsMvp.value) {
+    return playerStatsKind(dialogPreview.value);
+  }
+  const target = dialogTarget.value;
+  return statsKindOf(target?.source, target?.kind);
+});
 const dialogStats = computed(() =>
-  statsOf(dialogPreview.value, statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind))
+  statsOf(dialogPreview.value, dialogStatsKind.value)
 );
 
 onMounted(() => {
@@ -915,6 +934,20 @@ function statsOf(player, kind) {
   return stats;
 }
 
+/** MVP 等跨角色球员的展示统计类型：按实际携带的统计键判断（打击 → 投球 → 守备）。 */
+function playerStatsKind(player) {
+  const stats = player?.stats;
+  if (!stats) return 'batting';
+  if ('batting' in stats || 'pitching' in stats || 'fielding' in stats) {
+    if (stats.batting) return 'batting';
+    if (stats.pitching) return 'pitching';
+    return stats.fielding ? 'fielding' : 'batting';
+  }
+  if ('era' in stats || 'ip' in stats || 'whip' in stats) return 'pitching';
+  if (('tcPct' in stats || 'inn' in stats || 'po' in stats) && !('ops' in stats) && !('avg' in stats)) return 'fielding';
+  return 'batting';
+}
+
 function overallScoreOf(player) {
   return player?.stats?.overallScore ?? null;
 }
@@ -1018,11 +1051,15 @@ function optionLabel(player) {
   const base = [player?.playerName || '-', player?.number ? `#${player.number}` : '', player?.teamName || '']
     .filter(Boolean)
     .join(' · ');
-  if (target?.kind === 'slot') {
+  const isMvp = dialogIsMvp.value;
+  if (target?.kind === 'slot' || isMvp) {
     const overall = overallScoreOf(player);
+    const fallbackKind = isMvp ? playerStatsKind(player) : slotStatsKind(target.source);
+    const fallbackMetric = fallbackKind === 'pitching' ? 'era' : fallbackKind === 'fielding' ? 'tcPct' : 'ops';
+    const fallbackStats = statsOf(player, fallbackKind);
     const value = overall != null
       ? `${t('honors.stats.overallScore')} ${formatValue(overall)}`
-      : `${t(`honors.stats.${metricKeyOf(target.source, target.kind)}`)} ${formatValue(player?.score)}`;
+      : `${t(`honors.stats.${fallbackMetric}`)} ${formatValue(fallbackStats?.[fallbackMetric] ?? player?.score)}`;
     return `${base} · ${value}${conflictSuffix(player)}`;
   }
   const metric = dialogMetricKey.value;

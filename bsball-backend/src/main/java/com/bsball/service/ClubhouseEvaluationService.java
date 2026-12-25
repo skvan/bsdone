@@ -21,8 +21,15 @@ import org.springframework.stereotype.Service;
 public class ClubhouseEvaluationService {
     private static final String COMPARISON = "全租户生涯";
 
-    /** 赛事荣誉（最佳阵容）批量评分结果：个人主场综合评分与等级（仅本次赛事范围）。 */
-    public record EventOverallScore(Integer score, String grade) {
+    /** 赛事荣誉（最佳阵容/MVP）批量评分结果：个人主场综合评分、等级、可靠性与角色（仅本次赛事范围）。 */
+    public record EventOverallScore(Integer score, String grade, Double reliability, String role) {
+        public EventOverallScore(Integer score, String grade) {
+            this(score, grade, null, null);
+        }
+
+        public EventOverallScore(Integer score, String grade, Double reliability) {
+            this(score, grade, reliability, null);
+        }
     }
 
     private final ClubhouseAbilityMapper abilityMapper;
@@ -68,11 +75,11 @@ public class ClubhouseEvaluationService {
     }
 
     /**
-     * 赛事荣誉（最佳阵容）：按「仅本次赛事」范围批量评估全部球员的个人主场综合评分。
+     * 赛事荣誉（最佳阵容/MVP）：按「仅本次赛事」范围批量评估全部球员的个人主场综合评分。
      * 与个人主页筛选该赛事同口径：本人统计行仅取本赛事，对比基准按赛事所属联盟桶季度快照；
      * 一次 IN 查询加载全部球员行后按球员分组复用评分公式，避免逐人查询。
      *
-     * @return playerId → 综合评分与等级；无统计行、快照缺失或无法评分（score 为空）的球员不返回
+     * @return playerId → 综合评分、等级、可靠性与角色；无统计行、快照缺失或无法评分（score 为空）的球员不返回
      */
     public Map<Long, EventOverallScore> evaluateEventOverallScores(Long tenantId, Long eventId, Long leagueId,
             String gameMode) {
@@ -115,7 +122,10 @@ public class ClubhouseEvaluationService {
             return null;
         }
         String grade = overall.get("grade") == null ? null : String.valueOf(overall.get("grade"));
-        return new EventOverallScore(Integer.valueOf(value.intValue()), grade);
+        Double reliability = overall.get("reliability") instanceof Number rel
+                ? Double.valueOf(rel.doubleValue()) : null;
+        String role = overall.get("role") == null ? null : String.valueOf(overall.get("role"));
+        return new EventOverallScore(Integer.valueOf(value.intValue()), grade, reliability, role);
     }
 
     /**

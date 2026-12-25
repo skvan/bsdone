@@ -519,19 +519,94 @@ class EventHonorsServiceTest {
     }
 
     @Test
-    @DisplayName("MVP：取整体 OPS 降序中第一个打席达标者，无位置资格限制")
-    void get_mvpPicksQualifiedOpsLeader() {
+    @DisplayName("MVP：全部球员同池按综合评分最高入选（取消打席门槛）")
+    void get_mvpPicksHighestOverallScore() {
         Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
-        BattingLeaderDTO flash = this.batting(1L, "小样本", 4, 0.800, 1.000);
-        BattingLeaderDTO steady = this.batting(2L, "稳定输出", 20, 0.420, 0.600);
+        BattingLeaderDTO flash = this.batting(1L, "少打席高分", 4, 0.800, 1.000);
+        BattingLeaderDTO steady = this.batting(2L, "多打席低分", 20, 0.420, 0.600);
         this.stubBattingPool(event, List.of(flash, steady));
+        this.stubOverallScores(Map.of(1L, 92, 2L, 80));
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto mvp = this.award(dto, "MVP", "");
+        assertEquals(1L, mvp.recommended().playerId());
+        assertTrue(mvp.qualified());
+        assertEquals(92, mvp.recommended().stats().get("overallScore"));
+        assertEquals(2, mvp.candidates().size());
+    }
+
+    @Test
+    @DisplayName("MVP：投手与野手同池竞争，投手综合评分最高时当选并按投球数据展示")
+    void get_mvpAllowsPitcherWhenHighestOverall() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO batter = this.batting(1L, "强打", 20, 0.6, 0.9);
+        BattingLeaderDTO pitcherBat = this.batting(2L, "王牌投手", 20, 0.3, 0.4);
+        PitchingLeaderDTO pitcher = this.pitching(2L, "王牌投手", 20.0, 2.0);
+        this.stubBattingPool(event, List.of(batter, pitcherBat));
+        this.stubPitchingPool(event, List.of(pitcher));
+        this.stubOverallScoreEntries(Map.of(
+                1L, new ClubhouseEvaluationService.EventOverallScore(88, "B", 0.8, "POSITION_PLAYER"),
+                2L, new ClubhouseEvaluationService.EventOverallScore(94, "A", 0.7, "PITCHER")));
 
         EventHonorsDto dto = this.service.get(EVENT_ID);
 
         EventHonorsAwardDto mvp = this.award(dto, "MVP", "");
         assertEquals(2L, mvp.recommended().playerId());
         assertTrue(mvp.qualified());
-        assertEquals(2, mvp.candidates().size());
+        assertEquals(94, mvp.recommended().stats().get("overallScore"));
+        assertNotNull(mvp.recommended().stats().get("era"));
+        assertNull(mvp.recommended().stats().get("ops"));
+        assertEquals(2L, mvp.candidates().get(0).playerId());
+    }
+
+    @Test
+    @DisplayName("MVP：综合评分同分先比可靠性降序，再比球员 ID 升序")
+    void get_mvpTieBreaksByReliabilityThenPlayerId() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        this.stubBattingPool(event, List.of(
+                this.batting(1L, "同分A", 20, 0.4, 0.5),
+                this.batting(2L, "同分B", 20, 0.4, 0.5),
+                this.batting(3L, "同分C", 20, 0.4, 0.5)));
+        this.stubOverallScoreEntries(Map.of(
+                1L, new ClubhouseEvaluationService.EventOverallScore(90, "A", 0.50),
+                2L, new ClubhouseEvaluationService.EventOverallScore(90, "A", 0.90),
+                3L, new ClubhouseEvaluationService.EventOverallScore(90, "A", 0.50)));
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto mvp = this.award(dto, "MVP", "");
+        assertEquals(2L, mvp.recommended().playerId());
+        assertEquals(List.of(2L, 1L, 3L),
+                mvp.candidates().stream().map(EventHonorsPlayerDto::playerId).toList());
+    }
+
+    @Test
+    @DisplayName("MVP 人工选中：候选前 30 之外的非候选球员仍附带综合评分与等级")
+    void get_manualMvpNonCandidateStillCarriesOverallScore() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        List<BattingLeaderDTO> pool = new ArrayList<>();
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> scores = new LinkedHashMap<>();
+        for (long id = 1; id <= 31; id++) {
+            pool.add(this.batting(id, "候选" + id, 20, 0.4, 0.5));
+            scores.put(id, new ClubhouseEvaluationService.EventOverallScore(90, "A", 0.8, "POSITION_PLAYER"));
+        }
+        pool.add(this.batting(99L, "人工选中", 20, 0.3, 0.4));
+        scores.put(99L, new ClubhouseEvaluationService.EventOverallScore(60, "D", 0.5, "POSITION_PLAYER"));
+        this.stubBattingPool(event, pool);
+        this.stubOverallScoreEntries(scores);
+        when(this.awardRepository.findByEventId(EVENT_ID))
+                .thenReturn(List.of(this.awardRow("MVP", "", 99L, TEAM_A)));
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto mvp = this.award(dto, "MVP", "");
+        assertTrue(mvp.manual());
+        assertEquals(99L, mvp.selected().playerId());
+        assertEquals(60, mvp.selected().stats().get("overallScore"));
+        assertEquals("D", mvp.selected().stats().get("overallGrade"));
+        assertEquals(30, mvp.candidates().size());
+        assertTrue(mvp.candidates().stream().noneMatch(player -> Long.valueOf(99L).equals(player.playerId())));
     }
 
     // ---------- 金手套 ----------
@@ -1274,6 +1349,7 @@ class EventHonorsServiceTest {
         event.setEndDate("2026-12-01");
         this.stubBattingPool(event, List.of(this.batting(7L, "张三", 20, 0.500, 0.800)));
         this.stubEligibility(event, new Object[]{7L, "C"});
+        this.stubOverallScores(Map.of(7L, 88));
         when(this.gamePlayerStatRepository.selectEndedEventIdsByPlayerAndTenant(7L, TENANT_ID))
                 .thenReturn(List.of(EVENT_ID));
         when(this.slotRepository.findByPlayerIdAndDeletedAtIsNull(7L)).thenReturn(List.of());
@@ -1536,8 +1612,12 @@ class EventHonorsServiceTest {
             result.put(entry.getKey(),
                     new ClubhouseEvaluationService.EventOverallScore(entry.getValue(), "B"));
         }
+        this.stubOverallScoreEntries(result);
+    }
+
+    private void stubOverallScoreEntries(Map<Long, ClubhouseEvaluationService.EventOverallScore> scores) {
         lenient().when(this.clubhouseEvaluationService.evaluateEventOverallScores(any(), any(), any(), any()))
-                .thenReturn(result);
+                .thenReturn(scores);
     }
 
     private void stubShareEnabled(boolean enabled) {

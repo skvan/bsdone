@@ -318,7 +318,11 @@ function awardTitle(award) {
 function awardMeta(award) {
   const player = award.player;
   if (!player) return '';
-  const kind = statsKindOf(award);
+  if (award.awardType === 'MVP') {
+    const overall = player.stats?.overallScore;
+    if (overall != null) return `${t('honors.stats.overallShort')} ${formatValue(overall)}`;
+  }
+  const kind = award.awardType === 'MVP' ? mvpFallbackKind(player.stats) : statsKindOf(award);
   const stats = statsOf(player, kind);
   if (kind === 'pitching') {
     return `${t('honors.stats.era')} ${formatValue(stats?.era)} · ${t('honors.stats.so')} ${formatValue(stats?.so)}`;
@@ -328,6 +332,14 @@ function awardMeta(award) {
     return stats?.ggScore == null ? base : `${base} · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`;
   }
   return `${t('honors.stats.ops')} ${formatValue(stats?.ops)} · ${t('honors.stats.hr')} ${formatValue(stats?.hr)}`;
+}
+
+/** MVP 缺少综合评分时的展示回退：按实际统计键判断投球/守备/打击。 */
+function mvpFallbackKind(stats) {
+  if (!stats) return 'batting';
+  if ('era' in stats || 'ip' in stats || 'whip' in stats) return 'pitching';
+  if (('tcPct' in stats || 'inn' in stats || 'po' in stats) && !('ops' in stats) && !('avg' in stats)) return 'fielding';
+  return 'batting';
 }
 
 onMounted(load);

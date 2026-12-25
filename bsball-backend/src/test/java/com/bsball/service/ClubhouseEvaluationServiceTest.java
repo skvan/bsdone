@@ -131,6 +131,8 @@ class ClubhouseEvaluationServiceTest {
         assertNotNull(scores.get(7L));
         assertNotNull(scores.get(7L).score());
         assertNotNull(scores.get(7L).grade());
+        assertNotNull(scores.get(7L).reliability());
+        assertEquals("POSITION_PLAYER", scores.get(7L).role());
         assertNotNull(scores.get(8L));
         assertNotNull(scores.get(8L).score());
         verify(abilityMapper).selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null);
@@ -179,6 +181,8 @@ class ClubhouseEvaluationServiceTest {
         assertNotNull(overall.get("score"));
         assertEquals(overall.get("score"), batch.get(7L).score());
         assertEquals(overall.get("grade"), batch.get(7L).grade());
+        assertEquals(overall.get("reliability"), batch.get(7L).reliability());
+        assertEquals(overall.get("role"), batch.get(7L).role());
     }
 
     private static ClubhouseAbilityStatRow battingRow(Long pid, long gameId, String day, Long leagueId,

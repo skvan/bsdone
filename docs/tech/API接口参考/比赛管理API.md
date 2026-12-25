@@ -544,7 +544,7 @@ EventService --> EventRepository
 
 ## 赛事荣誉：最佳阵容 + 个人奖项（Issue #307）
 
-赛事状态为 `ended` 后，管理台「赛事管理」列表显示「荣誉评选」入口（权限点 `business:event:games`）。页面（标题「赛事荣誉」）含「最佳阵容」与「个人奖项」两个 Tab：系统实时推荐，主办方可人工替换后保存；**仅保存人工调整行，无行=系统推荐**。最佳阵容按「本次赛事范围内个人主场综合评分」评选（2026-12-25 新口径，复用个人主页评分公式与联盟桶季度快照）；个人奖项维持赛事整体统计口径。
+赛事状态为 `ended` 后，管理台「赛事管理」列表显示「荣誉评选」入口（权限点 `business:event:games`）。页面（标题「赛事荣誉」）含「最佳阵容」与「个人奖项」两个 Tab：系统实时推荐，主办方可人工替换后保存；**仅保存人工调整行，无行=系统推荐**。最佳阵容与 MVP 均按「本次赛事范围内个人主场综合评分」评选（2026-12-25 新口径，复用个人主页评分公式与联盟桶季度快照）；其余个人奖项维持赛事整体统计口径。
 
 个人奖项四类：`MVP`（赛事最有价值球员）、`BEST_PITCHER`（最佳投手）、`GOLD_GLOVE`（金手套，按守位各一项）、`SILVER_SLUGGER`（银棒奖，除投手外按守位各一项）。最佳阵容（系统推荐与人工保存）不允许同一球员占据多个守位；个人奖项按类型内去重：金手套各守位、银棒奖各守位各自不允许同一球员占两个守位（人工行先占位，其余守位按候选稀缺度依次选人，推荐排除已选球员），不同奖项类型之间仍可兼得（如 MVP + 金手套 + 银棒奖可同人）。
 
@@ -594,15 +594,15 @@ EventService --> EventRepository
 ### 响应（`Result<EventHonorsDto>`）
 
 - `eventId/eventName/gameMode/status`：赛事信息。
-- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts/goldGloveMinGames`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`（**仅个人奖项 MVP / 银棒奖使用**，最佳阵容已取消打席门槛），`minIp = 最多应赛场次 × 1`（最佳阵容 P 位与最佳投手共用），`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局），`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`（金手套出场场次门槛）。
+- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts/goldGloveMinGames`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`（**仅银棒奖使用**，最佳阵容与 MVP 均已取消打席门槛），`minIp = 最多应赛场次 × 1`（最佳阵容 P 位与最佳投手共用），`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局），`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`（金手套出场场次门槛）。
 - `slots[]`：最佳阵容，按运动类型固定位置顺序返回；每项 `position/recommended/selected/manual/qualified/candidates[]`：
-  - `recommended`：系统推荐球员（无球员为 null）；`selected`：当前生效球员（有人工行时为人工球员，否则等于 `recommended`）；`manual`：是否存在人工调整；`qualified`：系统推荐是否达标（最佳阵容击球员/捕手/外野/DH 有综合评分即 true，投手为有综合评分且 IP ≥ `minIp`；回落推荐为 false）；`candidates[]`：该位置资格球员，按本次赛事范围个人主场综合评分降序（投手为 IP 达标优先再按综合评分降序；外野为合并外野池；最多 30 人）。
-- `awards[]`：四项个人奖项展开后的逐项视图，字段与 `slots` 相同（`awardType` + `position`，非位置类奖项 `position` 为空串）；奖项候补与排序维持原口径（MVP/银棒奖按 OPS，最佳投手/金手套按 ERA/守备综合分）。
-- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct,ggScore`（`ggScore` 为金手套综合分）。最佳阵容球员与 `participants[]` 额外附带 `overallScore`（本次赛事范围个人主场综合评分 60–100）与 `overallGrade`（等级；无评分时不下发）。
+  - `recommended`：系统推荐球员（无球员为 null）；`selected`：当前生效球员（有人工行时为人工球员，否则等于 `recommended`）；`manual`：是否存在人工调整；`qualified`：系统推荐是否达标（最佳阵容击球员/捕手/外野/DH 与 MVP 有综合评分即 true，最佳阵容投手为有综合评分且 IP ≥ `minIp`；回落推荐为 false）；`candidates[]`：该位置资格球员，按本次赛事范围个人主场综合评分降序（投手为 IP 达标优先再按综合评分降序；外野为合并外野池；最多 30 人）。
+- `awards[]`：四项个人奖项展开后的逐项视图，字段与 `slots` 相同（`awardType` + `position`，非位置类奖项 `position` 为空串）；MVP 候选按本次赛事个人主场综合评分降序（同分按可靠性降序、球员 ID 升序）取前 30，全部有综合评分的球员同池；其余奖项候补与排序维持原口径（银棒奖按 OPS，最佳投手/金手套按 ERA/守备综合分）。
+- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct,ggScore`（`ggScore` 为金手套综合分）。最佳阵容与 MVP 球员、`participants[]` 额外附带 `overallScore`（本次赛事范围个人主场综合评分 60–100）与 `overallGrade`（等级；无评分时不下发）；MVP 球员展示统计按综合评分角色取数：`PITCHER` 优先投球数据，其余优先打击数据，其次投球/守备数据。
 - `participants[]`：本赛事全部出场球员（整体打击榜 ∪ 投球榜 ∪ 守备榜按球员去重），`stats` 为 `{batting,pitching,fielding}` 分组（无数据的组为 null），并顶层附带 `overallScore/overallGrade`（位于 `stats` 对象顶层，与 `batting/pitching/fielding` 同级），供替换对话框使用。
 - `version`：当前人工行（最佳阵容 + 个人奖项）状态指纹；无人工行时为空状态指纹。保存时回传可避免并发覆盖。
 
-### 评选口径（最佳阵容 2026-12-25 新口径；个人奖项维持原口径）
+### 评选口径（最佳阵容与 MVP 2026-12-25 新口径；其余个人奖项维持原口径）
 
 - **综合评分来源**：`ClubhouseEvaluationService.evaluateEventOverallScores(tenantId, eventId, leagueId, gameMode)` 一次加载本赛事全部球员统计行（`ClubhouseAbilityMapper.selectStatRows`，仅正式赛事、计入排行比赛），按球员分组后使用赛事所属联盟桶季度快照调用个人主场评分公式；与个人主页筛选该赛事范围同口径（含场次降权、ESS 收缩、角色权重与橄榄型等级校准）。候选同分时依次按原榜单顺序（打者 OPS 降序 / 投手 ERA 升序）、球员 ID 排序。
 - **位置资格**：`GamePlayerStatRepository.selectEventPlayerPositions` 返回本赛事「球员×守位」出场场次 `[player_id, position, games]`（逐位置守备统计主 + `bs_game_player_stat.position/first_position` 兜底；SQL 内 `XF1/XF2` 归一 `XF`，非守位码 `PH/PR/EP/OF/IF` 忽略）；过滤软删赛事/比赛/统计行、`include_stats_in_ranking=false` 的比赛与 `event_scope` 非 `official` 的赛事（任务 #67：私人赛事不参与评选）。
@@ -611,7 +611,7 @@ EventService --> EventRepository
 - **指定打击 DH**：从尚未入选的击球员（本赛事有打击记录的 `battingPool`）中取综合评分最高者；不要求打过 DH。无候选时为空。
 - **投手 P**：仅在本次赛事有投球记录的投手（`pitchingPool`）中评选；入围门槛沿用 `IP ≥ minIp`（`minIp = 最多已排场次 × 1`）。IP 达标且可评分者按综合评分最高入选；无人达标回落综合评分最高者并 `qualified=false`；候选按「达标优先 → 综合评分降序 → 原 ERA 顺序」排列。
 - **人工调整与去重**：同一球员只进入一个位置；人工行先占位并排除其他自动位置；自动位置按候选稀缺度（可评分候选数，投手按 IP 达标数）升序依次选人；人工位置推荐排除其余已选球员但允许推荐其自身（恢复推荐语义）。外野合并池作为一个自动单元参与稀缺度排序，DH 在自动守位/外野之后取剩余最高分球员。
-- **个人奖项（维持原口径）**：MVP（整体打击榜第一个打席数 ≥ `minPa`）、最佳投手（整体投球榜第一个投球出局数 ≥ `minIp × 3`）、金手套（按位置守备榜，硬门槛守备出局数 ≥ `goldGloveMinOuts`、出场场次 ≥ `goldGloveMinGames`、守备机会（PO+A+E）≥ 出场场次；达标者按综合分 `守备率 + 2 × 场均守备局数` 排序，无人达标回落守备率榜首并 `qualified=false`；老赛事回落球员级守备榜）、银棒奖（除投手外各守位整体打击榜第一个打席达标者）。位置类奖项同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人）。
+- **个人奖项**：**MVP**（本次赛事全部有综合评分的球员同池，含投手、二刀流与野手；按综合评分最高入选，无位置/打席门槛；同分依次按可靠性降序、球员 ID 升序；候选按同序取前 30）、最佳投手（整体投球榜第一个投球出局数 ≥ `minIp × 3`）、金手套（按位置守备榜，硬门槛守备出局数 ≥ `goldGloveMinOuts`、出场场次 ≥ `goldGloveMinGames`、守备机会（PO+A+E）≥ 出场场次；达标者按综合分 `守备率 + 2 × 场均守备局数` 排序，无人达标回落守备率榜首并 `qualified=false`；老赛事回落球员级守备榜）、银棒奖（除投手外各守位整体打击榜第一个打席达标者）。位置类奖项同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人）。
 - **球队归属**：榜单输出球员当前所属队；服务按本赛事「球员×出场球队」场次覆盖为赛事归属队（并列取球队 ID 小者），保存人工行的 `team_id` 快照同口径；快照缺失时依次回退出场队、球员当前所属队。
 
 ### 校验与错误

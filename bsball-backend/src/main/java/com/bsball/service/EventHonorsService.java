@@ -64,7 +64,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 本次赛事出场最多外野守位落位、占位后按综合分补空位；DH 从未入选击球员中取综合分最高者；
  * 投手只在有投球记录的投手中评选，入围门槛沿用 IP ≥ 全赛事最多已排场次，达标者按综合分最高入选，
  * 无人达标回落综合分最高者并标 {@code qualified=false}。
- * <p>个人奖项：MVP（整体 OPS 达标的榜首）、最佳投手（ERA 升序 + IP 门槛）、金手套（按位置守备榜，
+ * <p>个人奖项：MVP（本次赛事全部有综合评分的球员同池，取综合评分最高者，无打席门槛；同分依次按
+ * 可靠性降序、球员 ID 升序）、最佳投手（ERA 升序 + IP 门槛）、金手套（按位置守备榜，
  * 硬门槛：守备局数 ≥ 场次 × 3 局、出场场次 ≥ ceil(场次 ÷ 2)、守备机会 ≥ 出场场次；达标者按
  * 综合分 = 守备率 + 2 × 场均守备局数排序，无人达标回落守备率榜首并标未达标；老赛事无逐位置
  * 数据时回落球员级守备榜）、银棒奖（各守位整体 OPS 达标榜首，不含投手、含 DH）。
@@ -104,6 +105,11 @@ public class EventHonorsService {
         int qualified = Boolean.compare(right.qualified(), left.qualified());
         return qualified != 0 ? qualified : LINEUP_RANK_ORDER.compare(left, right);
     };
+    /** MVP 候选排序：综合评分降序 → 可靠性降序 → 球员 ID 升序。 */
+    private static final Comparator<MvpCandidate> MVP_RANK_ORDER = Comparator
+            .comparing(MvpCandidate::overallScore, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(MvpCandidate::reliability, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(MvpCandidate::playerId, Comparator.nullsLast(Long::compareTo));
     /** 人工行键排序统一空值优先。 */
     private static final Comparator<String> NULLS_FIRST_TEXT = Comparator.nullsFirst(String::compareTo);
     static final String AWARD_MVP = "MVP";
@@ -1062,22 +1068,61 @@ public class EventHonorsService {
                             view.candidates())
                     : this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
                             view.candidates(), preferPitching);
+            if (AWARD_MVP.equals(awardType)) {
+                selected = this.withOverall(context.lineupData(), manualRow.getPlayerId(), selected);
+            }
         }
         return new EventHonorsAwardDto(awardType, position, view.recommended(), selected,
                 Boolean.valueOf(manual), qualifiedFlag(view.recommended()), view.candidates());
     }
 
-    /** MVP 候选=整体打击榜前 30；推荐=整体 OPS 降序第一个打席达标者，无人达标回落榜首。 */
+    /** MVP 候选：本次赛事全部有综合评分的球员同池（含投手/二刀流/野手），无打席门槛。 */
     private SlotView mvpView(HonorsContext context) {
+        List<MvpCandidate> ranked = this.mvpCandidates(context);
         List<EventHonorsPlayerDto> candidates = new ArrayList<>();
-        List<BattingLeaderDTO> pool = context.battingPool();
-        for (int i = 0; i < pool.size() && i < CANDIDATE_LIMIT; i++) {
-            candidates.add(this.toBattingPlayer(pool.get(i), context));
+        for (MvpCandidate candidate : ranked) {
+            if (candidates.size() >= CANDIDATE_LIMIT) {
+                break;
+            }
+            candidates.add(this.toMvpPlayer(context, candidate));
         }
-        Pick<BattingLeaderDTO> pick = chooseBatting(pool, context.minPa());
-        EventHonorsPlayerDto recommended = pick == null ? null
-                : this.toBattingPlayer(pick.row(), context, pick.qualified());
+        EventHonorsPlayerDto recommended = ranked.isEmpty() ? null : this.toMvpPlayer(context, ranked.get(0));
         return new SlotView(recommended, candidates);
+    }
+
+    private List<MvpCandidate> mvpCandidates(HonorsContext context) {
+        List<MvpCandidate> candidates = new ArrayList<>();
+        for (Map.Entry<Long, EventOverallScore> entry : context.lineupData().overallScores().entrySet()) {
+            EventOverallScore overall = entry.getValue();
+            if (entry.getKey() == null || overall == null || overall.score() == null) {
+                continue;
+            }
+            candidates.add(new MvpCandidate(entry.getKey(), overall.score(), overall.reliability(),
+                    overall.role()));
+        }
+        candidates.sort(MVP_RANK_ORDER);
+        return candidates;
+    }
+
+    /** MVP 球员 DTO：投手角色优先投球数据，其余优先打击数据，均无时回落出场池/球员档案，并附带综合评分。 */
+    private EventHonorsPlayerDto toMvpPlayer(HonorsContext context, MvpCandidate candidate) {
+        LineupData data = context.lineupData();
+        Long playerId = candidate.playerId();
+        if ("PITCHER".equalsIgnoreCase(candidate.role())) {
+            PitchingLeaderDTO pitching = data.pitchingByPlayer().get(playerId);
+            if (pitching != null) {
+                return this.withOverall(data, playerId, this.toPitchingPlayer(pitching, context, true));
+            }
+        }
+        BattingLeaderDTO batting = data.battingByPlayer().get(playerId);
+        if (batting != null) {
+            return this.withOverall(data, playerId, this.toBattingPlayer(batting, context, true));
+        }
+        PitchingLeaderDTO pitching = data.pitchingByPlayer().get(playerId);
+        if (pitching != null) {
+            return this.withOverall(data, playerId, this.toPitchingPlayer(pitching, context, true));
+        }
+        return this.fallbackLineupPlayer(context, playerId, true);
     }
 
     /** 金手套视图：达标者按综合分排序推荐；无人达标（或达标者均被占位）按守备率榜首回落。 */
@@ -2144,6 +2189,10 @@ public class EventHonorsService {
     /** 单个最佳阵容候选：综合评分 + 原榜顺序（同分兜底）+ 是否投手位 + 是否达标。 */
     private record LineupCandidate(Long playerId, Integer overallScore, int order, boolean pitcherSlot,
             boolean qualified) {
+    }
+
+    /** MVP 候选：全部球员同池，按综合评分、可靠性降序与球员 ID 升序排序。 */
+    private record MvpCandidate(Long playerId, Integer overallScore, Double reliability, String role) {
     }
 
     /** 最佳阵容数据：球员×守位出场场次、本次赛事范围个人主场综合评分、球员资料与各榜索引。 */

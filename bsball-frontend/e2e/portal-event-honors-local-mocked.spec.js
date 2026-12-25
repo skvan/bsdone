@@ -35,7 +35,8 @@ const PUBLIC_HONORS = {
       awardType: 'MVP', position: '',
       player: {
         playerId: 1, playerName: '陈伟', number: '7', teamId: 1, teamName: '猎豹',
-        score: 1.06, qualified: true, stats: { avg: '.342', ops: '1.060', hr: 8, rbi: 22 }
+        score: 1.06, qualified: true,
+        stats: { avg: '.342', ops: '1.060', hr: 8, rbi: 22, overallScore: 92, overallGrade: 'A' }
       }
     },
     {
@@ -101,6 +102,7 @@ test('公开荣誉页：展示赛事荣誉与最佳阵容/奖项，可打开分�
   await expect(page.locator('.honors-marker').filter({ hasText: '林峰' })).toBeVisible();
   await expect(page.locator('.honors-extra')).toContainText('黄鑫');
   await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('陈伟');
+  await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('综合 92');
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('陈昊');
   await expect(page.locator('.honors-award-group').filter({ hasText: '银棒奖' })).toContainText('黄鑫');
 
@@ -209,6 +211,14 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
       overallScore: 85, overallGrade: 'B'
     }
   };
+  const mvpPitcher = {
+    playerId: 2, playerName: '林峰', number: '18', teamId: 1, teamName: '猎豹',
+    score: 2.1, qualified: true,
+    stats: {
+      gp: 5, gs: 4, w: 3, l: 1, sv: 0, hld: 0, ip: 12.2, era: '2.10', whip: '1.05', so: 18,
+      overallScore: 96, overallGrade: 'S'
+    }
+  };
   await page.route('**/bsball-server/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace('/bsball-server', '');
@@ -221,7 +231,13 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
           { position: 'C', recommended: catcher, selected: catcher, manual: false, qualified: true, candidates: [catcher] },
           { position: 'P', recommended: pitcher, selected: pitcher, manual: false, qualified: true, candidates: [pitcher] }
         ],
-        awards: [], participants: [], version: 'v1'
+        awards: [
+          {
+            awardType: 'MVP', position: '', recommended: mvpPitcher, selected: mvpPitcher,
+            manual: false, qualified: true, candidates: [mvpPitcher]
+          }
+        ],
+        participants: [], version: 'v1'
       };
     } else if (path === '/event/18/honors/share') {
       data = { enabled: false };
@@ -250,4 +266,22 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
     .filter({ hasText: '该位置出赛球员（按综合评分排序）' })).toBeVisible();
   await expect(page.locator('.el-select-dropdown__item').filter({ hasText: '陈昊' }).first())
     .toContainText('综合评分 91');
+
+  await page.locator('.el-dialog').filter({ hasText: '替换球员' }).locator('.el-dialog__headerbtn').click();
+  await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeHidden();
+  await page.getByRole('tab', { name: '个人奖项' }).click();
+  await expect(page.locator('.rule-bar').last()).toContainText('MVP 按本次赛事个人主场综合评分最高选');
+  const mvpCard = page.locator('.mvp-card');
+  await expect(mvpCard).toContainText('林峰');
+  await expect(mvpCard).toContainText('综合评分 96（S）');
+  await expect(mvpCard).toContainText('ERA');
+  await expect(mvpCard).toContainText('2.10');
+
+  await mvpCard.getByRole('button', { name: '替换' }).click();
+  await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeVisible();
+  await page.locator('.dialog-select').click();
+  await expect(page.locator('.el-select-group__title')
+    .filter({ hasText: 'MVP 候选球员（按综合评分排序）' })).toBeVisible();
+  await expect(page.locator('.el-select-dropdown__item').filter({ hasText: '林峰' }).first())
+    .toContainText('综合评分 96');
 });
