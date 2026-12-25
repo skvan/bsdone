@@ -162,6 +162,7 @@ export async function installQuickMocks(page, {
   playerStats = null,
   userFeatures = null,
   rosters = null,
+  eventScope = null,
 } = {}) {
   const state = { snapshotJson, online: online?.value ?? true, authUser: authUser ?? AUTH_FIXTURES.superAdmin };
   const savedLive = [];
@@ -249,7 +250,8 @@ export async function installQuickMocks(page, {
       playerCreates.push(req.postDataJSON());
       return json({ id: nextPlayerId++ });
     }
-    if (path === '/event/1') return json({ id: 1, name: 'Local E2E Event' });
+    // #770 C：eventScope 覆写（'team_private' → 换人浮层临时加人入口；不传 = 无键 = 受限语义入口隐藏）
+    if (path === '/event/1') return json({ id: 1, name: 'Local E2E Event', ...(eventScope ? { eventScope } : {}) });
     // ── #40 新端点（MY TEAM / 功能授权 / 会话权威）──────────────────────
     if (path === '/auth/me' && method === 'GET') {
       return json(state.authUser);
@@ -362,12 +364,13 @@ export function buildPlayerStatsRow({
  *                        （T4 记分表：完赛后记分表数据/失败计划，null = 维持既有行为）。
  * @returns mock 句柄集合
  */
-export async function openRecordedPage(page, { online = null, conflictPlan = {}, viewport, boxScore = null } = {}) {
+export async function openRecordedPage(page, { online = null, conflictPlan = {}, viewport, boxScore = null, eventScope = null } = {}) {
   const m = await installQuickMocks(page, {
     snapshotJson: JSON.stringify(buildRecordSnapshot()),
     online,
     conflictPlan,
     boxScore,
+    eventScope,
   });
   await setAdminAuth(page);
   await page.clock.setFixedTime(new Date('2026-01-01T12:00:00'));

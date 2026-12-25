@@ -4,7 +4,13 @@
 // 运行：cd bsball-frontend && node --test tests/quickRecordRunnerAndSub.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { createQuickRecordEngine } from '../src/utils/quickRecord/engine.js';
+
+// persistence.js 依赖链 stub（api/business、api/request）＋无扩展名补全；随后的动态 import 走钩子。
+// engine.js 零 API 依赖走静态 import；仅快照出口 buildSnapshotPayload 需要 persistence。
+register('./quickRecordResolveHooks.mjs', import.meta.url);
+const { buildSnapshotPayload } = await import('../src/utils/quickRecord/persistence.js');
 
 const lineup = (base) => Array.from({ length: 9 }, (_, i) => ({
   playerId: base + i, name: `P${base + i}`, number: i + 1, position: '', battingOrder: i + 1
@@ -377,4 +383,103 @@ test('打席中换投后以 K 落定：投手归属替补（评审 Minor 7 案�
   assert.equal(ev.pitcherName, 'RP1');
   assert.equal(st.stats['2_300_1'].pitchSo, 1, '替补投手记三振');
   assert.equal(st.stats['1_100_0'].so, 1, '打者记三振');
+});
+
+// ── #770 C 录制中临时加人（注入板凳池 → 既有换人流 → 快照持久化）──────────
+
+/** 临时加人未换人的最小快照：无 starter/subHist 换人元数据键（subAware=false），
+ *  仅板凳含临时球员——此前 benchRows 重建挂在 subAware 门槛下会把板凳清空（丢临时球员）。 */
+function minimalSnapWithTempBench() {
+  return {
+    gameMode: 'BASEBALL',
+    awayLineup: lineup(100),
+    homeLineup: lineup(200),
+    quickRecordBench: { away: [{ playerId: 900, name: '临时', number: 88, position: '' }], home: [] },
+    gameState: { inning: 1, isTop: true, outs: 0, balls: 0, strikes: 0, batterIndex: { away: 0, home: 0 }, runners: {} },
+    playEvents: []
+  };
+}
+
+test('#770 C 临时加人注入板凳池：不依赖名册、换人视图可见、重复注入去重', () => {
+  const engine = makeEngine();
+  const res = engine.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.deepEqual(res, { ok: true, added: 1, poolSize: 1 });
+  // 模拟重复建档（双击/网络重试）：已存在不覆盖
+  const res2 = engine.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.equal(res2.added, 0);
+  const pool = engine.getSubstitutionView().teams.find((t) => t.side === 'away').pool;
+  assert.ok(pool.some((p) => p.playerId === 900 && p.name === '临时'), '换人视图板凳池可见临时球员');
+});
+
+test('#770 C 临时球员走既有换人流：substitute → undo 回池不丢（unavailable 未标）', () => {
+  const engine = makeEngine();
+  engine.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.equal(engine.substitute({ team: 'away', slot: 1, outPlayerId: 100, inPlayerId: 900 }).ok, true);
+  let st = engine.getState();
+  assert.equal(st.lineup.away[0].playerId, 900);
+  assert.equal(st.substitutions.length, 1, '换人台账与名册替补同通道');
+  assert.equal(engine.undo().ok, true);
+  st = engine.getState();
+  assert.equal(st.lineup.away[0].playerId, 100);
+  assert.ok(st.bench.away.some((r) => r.playerId === 900 && r.unavailable !== true), 'undo 后临时球员回池且未标 unavailable');
+});
+
+test('#770 C 快照还原（benchAware）：临时加人未换人（subAware=false）→ 板凳恒还原不丢人', () => {
+  const engine2 = makeEngine();
+  const snap = minimalSnapWithTempBench();
+  // 前提自证：快照无换人元数据键（starter/subHist 缺席 → subAware=false 路径）
+  assert.ok(!snap.awayLineupStarterIds && !snap.quickRecordLineupStarters && !snap.quickRecordSlotSubHistory);
+  assert.equal(engine2.restoreFromSnapshot(snap).ok, true);
+  const st2 = engine2.getState();
+  assert.equal(st2.lineup.away.length, 9, '阵容还原不受影响');
+  assert.ok(st2.bench.away.some((r) => r.playerId === 900 && r.name === '临时'), 'benchAware 恒还原：修复前 subAware=false 会清空板凳');
+  const pool = engine2.getSubstitutionView().teams.find((t) => t.side === 'away').pool;
+  assert.ok(pool.some((p) => p.playerId === 900), '续录后换人池含临时球员');
+});
+
+test('#770 C 续录后名册灌池：临时球员不被覆盖/不挤掉（syncBenchPool 环境动作）', () => {
+  const engine2 = makeEngine();
+  assert.equal(engine2.restoreFromSnapshot(minimalSnapWithTempBench()).ok, true);
+  // 页面 syncBenchFromRoster：名册灌池（阵容内球员被互斥滤掉；名册行可能含已注入的临时 playerId）
+  const res = engine2.syncBenchPool('away', [benchRow(110, 'SUB1'), { playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.equal(res.ok, true);
+  assert.equal(res.added, 1, '仅新名册球员入库（900 已存在不覆盖）');
+  const st2 = engine2.getState();
+  assert.ok(st2.bench.away.some((r) => r.playerId === 900 && r.name === '临时'), '临时球员保留不被覆盖');
+  assert.ok(st2.bench.away.some((r) => r.playerId === 110), '名册替补补灌');
+});
+
+test('#770 C 建档未换人 bench 恒写：quickRecordBench 与 Vl 兼容键双形状恒含临时行、unavailable 恒空', () => {
+  const engine = makeEngine();
+  // 建档合法完成（注入板凳池），不做任何换人：无 starter/subHist 换人元数据 → subAware=false
+  engine.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  const payload = buildSnapshotPayload(engine);
+  // 引擎私有全量形状：quickRecordBench 对应侧恒含临时行（空数组仅表示无板凳行）
+  assert.ok(payload.quickRecordBench.away.some((r) => r.playerId === 900 && r.name === '临时'),
+    'quickRecordBench.away 恒写临时行（建档未换人也落库）');
+  assert.deepEqual(payload.quickRecordBench.home, []);
+  // Vl 兼容形状：awayBench 恒含临时行；homeBench 空数组恒在
+  assert.ok(payload.awayBench.some((r) => r.playerId === 900 && r.name === '临时'),
+    'awayBench（Vl 形状）恒写临时行');
+  assert.deepEqual(payload.homeBench, []);
+  // 换下不可再上场名单恒在且为空（未做换人）
+  assert.deepEqual(payload.awayUnavailablePlayerIds, []);
+  assert.deepEqual(payload.homeUnavailablePlayerIds, []);
+});
+
+test('#770 C 换人后快照 restore：临时球员在打序不在板凳、被换下者 unavailable 回池、已上场不被灌池', () => {
+  const engine1 = makeEngine();
+  engine1.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.equal(engine1.substitute({ team: 'away', slot: 1, outPlayerId: 100, inPlayerId: 900 }).ok, true);
+  const payload = buildSnapshotPayload(engine1);
+  const engine2 = makeEngine();
+  assert.equal(engine2.restoreFromSnapshot(payload).ok, true);
+  const st2 = engine2.getState();
+  assert.equal(st2.lineup.away[0].playerId, 900, '临时球员随快照在打序');
+  assert.ok(!st2.bench.away.some((r) => r.playerId === 900), '与阵容互斥：不在板凳');
+  assert.ok(st2.bench.away.some((r) => r.playerId === 100 && r.unavailable === true), '被换下者 unavailable 回池');
+  assert.equal(st2.substitutions.length, 1, '换人台账随快照还原');
+  // 换上后名册灌池：临时球员已在阵容 → 互斥不回板凳
+  const res = engine2.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.equal(res.added, 0, '已上场的临时球员不被名册灌池回板凳');
 });

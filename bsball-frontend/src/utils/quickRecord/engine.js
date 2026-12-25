@@ -1322,8 +1322,13 @@ export function createQuickRecordEngine(config = {}) {
         if (subHistRows[side]) subHistRows[side] = alignSubHist(subHistRows[side], len);
       }
     }
+    // 板凳池还原与 subAware 解耦（#770 C 临时加人）：只要 bench 数据存在就重建——
+    // 临时加人（syncBenchPool 注入）后未换人的快照无换人元数据（subAware=false），
+    // 若沿用 subAware 门槛会在续录时把板凳（含临时球员）清空；旧快照无任何 bench
+    // 键 → benchRaw 恒空 → 行为不变（benchAware=false 不动 benchRows）。
+    const benchAware = ['away', 'home'].some((side) => benchRaw[side].length > 0);
     const benchRows = { away: [], home: [] };
-    if (subAware) {
+    if (benchAware) {
       for (const side of ['away', 'home']) {
         const lineupIds = new Set((side === 'away' ? awayLineup : homeLineup).map((r) => r.playerId));
         benchRows[side] = benchRaw[side]
