@@ -20,6 +20,7 @@ const teams = [
 ];
 
 const moduleCatalog = [
+  { key: 'evaluation', label: '总体评价', defaultWidth: 1216, defaultHeight: 700, minWidth: 720, minHeight: 360, maxWidth: 1216, maxHeight: 1600 },
   { key: 'performance', label: '数据表现', defaultWidth: 800, defaultHeight: 500, minWidth: 360, minHeight: 320, maxWidth: 1216, maxHeight: 1600 },
   { key: 'honors', label: '个人荣誉', defaultWidth: 1216, defaultHeight: 420, minWidth: 600, minHeight: 260, maxWidth: 1216, maxHeight: 1600 },
   { key: 'teams', label: '代表球队', defaultWidth: 400, defaultHeight: 300, minWidth: 280, minHeight: 220, maxWidth: 1216, maxHeight: 1600 },
@@ -112,6 +113,35 @@ function playerStatsPayload() {
   };
 }
 
+function evaluationPayload() {
+  return {
+    available: true,
+    comparison: '广州猎豹 · 生涯',
+    overall: { score: 80, grade: 'B+', role: 'POSITION_PLAYER' },
+    cards: [
+      {
+        domain: 'batting',
+        title: '打击评价',
+        subtitle: 'AVG · OBP · SLG · OPS · RBI · SB',
+        available: true,
+        score: 64,
+        grade: 'D',
+        sampleSize: 19,
+        ownSample: 19,
+        sampleUnit: 'PA',
+        axes: [
+          { key: 'avg', label: '打击率', abbr: 'AVG', value: '0.214', percentile: 22 },
+          { key: 'obp', label: '上垒率', abbr: 'OBP', value: '0.313', percentile: 28 },
+          { key: 'slg', label: '长打率', abbr: 'SLG', value: '0.286', percentile: 22 },
+          { key: 'ops', label: '整体攻击', abbr: 'OPS', value: '0.599', percentile: 22 },
+          { key: 'rbi', label: '打点', abbr: 'RBI', value: '3', percentile: 28 },
+          { key: 'sb', label: '盗垒', abbr: 'SB', value: '3', percentile: 42 }
+        ]
+      }
+    ]
+  };
+}
+
 function ownerDashboard(options = {}) {
   const data = {
     player: { ...playerProfile, claimed: true },
@@ -126,8 +156,9 @@ function ownerDashboard(options = {}) {
       version: 4,
       layout: 'v4-board',
       modules: [
-        { key: 'performance', enabled: true, x: 0, y: 0, width: 800, height: 500 },
-        { key: 'teams', enabled: true, x: 816, y: 0, width: 400, height: 300 },
+        { key: 'evaluation', enabled: true, x: 0, y: 0, width: 1216, height: 700 },
+        { key: 'performance', enabled: true, x: 0, y: 716, width: 800, height: 500 },
+        { key: 'teams', enabled: true, x: 816, y: 716, width: 400, height: 300 },
         { key: 'quickLinks', enabled: false, x: 816, y: 316, width: 400, height: 220 }
       ],
       milestones: { metricKeys: [] },
@@ -140,7 +171,7 @@ function ownerDashboard(options = {}) {
     milestoneCatalog: [],
     performance: { available: true, viz: 'kpi', summaryValue: '0.314', label: 'AVG', items: [] },
     ranks: [],
-    evaluation: { available: true, cards: [], overall: { score: 80, grade: 'B+' } },
+    evaluation: evaluationPayload(),
     nextGame: null,
     schedule: [],
     recentGames: []
@@ -383,6 +414,8 @@ test('/me：保存长图生成预览弹窗', async ({ page }) => {
   await mockShareApi(page, { lineChart: true });
 
   await page.goto(`/bs-ball/${TENANT}/me`);
+  // 回归（Issue #835）：总评等级徽章用 color-mix 着色，html2canvas 需先归一 color(srgb ...) 才能截图
+  await expect(page.locator('.clubhouse-page .eo-score em')).toHaveText('B+');
   await page.locator('.clubhouse-share-entry').click();
   await expect(page.locator('.sd-poster-btn')).toBeVisible();
 
