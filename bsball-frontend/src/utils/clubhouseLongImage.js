@@ -2,6 +2,7 @@
 // 纯函数（computeCaptureScale/formatImageSize）可在 node --test 中直接使用；
 // html2canvas / waitForImages 在 capture 内动态加载，避免单测引入浏览器依赖。
 import { inlineSvgPresentationStyles } from './captureStyleInline.js';
+import { normalizeCaptureColors, normalizeCssColorFunctions } from './captureColorNormalize.js';
 
 const MOBILE_QUERY = '(max-width: 980px)';
 const MAX_SIDE = 32000;
@@ -121,6 +122,7 @@ export async function captureClubhouseLongImage(root, { wechat = false, waitUnti
   const scale = computeCaptureScale({ width, height, mobile, targetScale: mobile ? 2 : 1.75 });
   const backgroundColor = getComputedStyle(root).backgroundColor;
   const restoreStyles = inlineSvgPresentationStyles(root);
+  const restoreColors = normalizeCaptureColors(root);
 
   try {
     const canvas = await withTimeout(html2canvas(root, {
@@ -129,7 +131,7 @@ export async function captureClubhouseLongImage(root, { wechat = false, waitUnti
       allowTaint: false,
       logging: false,
       backgroundColor: backgroundColor && backgroundColor !== 'rgba(0, 0, 0, 0)'
-        ? backgroundColor
+        ? normalizeCssColorFunctions(backgroundColor)
         : '#f2efe9',
       windowWidth: document.documentElement.clientWidth,
       windowHeight: document.documentElement.clientHeight,
@@ -171,6 +173,7 @@ export async function captureClubhouseLongImage(root, { wechat = false, waitUnti
       limited
     };
   } finally {
+    restoreColors();
     restoreStyles();
   }
 }
