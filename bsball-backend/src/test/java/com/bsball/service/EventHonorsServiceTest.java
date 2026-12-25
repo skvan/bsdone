@@ -1236,7 +1236,69 @@ class EventHonorsServiceTest {
         assertEquals(1L, mvp.player().playerId());
     }
 
+    // ---------- 门户赛事列表：公开荣誉入口标记 ----------
+
+    @Test
+    @DisplayName("门户入口标记：已结束正式赛事且开启公开分享才置 honorsPublic=true")
+    void fillHonorsPublic_marksOnlyEnabledEndedOfficialEvents() {
+        Event shared = this.portalEvent(101L, "ended", Event.SCOPE_OFFICIAL);
+        Event unshared = this.portalEvent(102L, "ended", Event.SCOPE_OFFICIAL);
+        Event ongoing = this.portalEvent(103L, "ongoing", Event.SCOPE_OFFICIAL);
+        Event privateEvent = this.portalEvent(104L, "ended", Event.SCOPE_TEAM_PRIVATE);
+        EventHonorsShare row = new EventHonorsShare();
+        row.setEventId(101L);
+        row.setTenantId(TENANT_ID);
+        row.setEnabled(Boolean.TRUE);
+        when(this.shareRepository.findByEventIdInAndEnabledTrueAndDeletedAtIsNull(List.of(101L, 102L)))
+                .thenReturn(List.of(row));
+
+        this.service.fillHonorsPublic(List.of(shared, unshared, ongoing, privateEvent));
+
+        assertEquals(Boolean.TRUE, shared.getHonorsPublic());
+        assertNull(unshared.getHonorsPublic());
+        assertNull(ongoing.getHonorsPublic());
+        assertNull(privateEvent.getHonorsPublic());
+        verify(this.shareRepository).findByEventIdInAndEnabledTrueAndDeletedAtIsNull(List.of(101L, 102L));
+    }
+
+    @Test
+    @DisplayName("门户入口标记：已结束正式赛事无公开分享行时保持 null（序列化省略）")
+    void fillHonorsPublic_leavesUnsharedEventsNull() {
+        Event first = this.portalEvent(201L, "ended", Event.SCOPE_OFFICIAL);
+        Event second = this.portalEvent(202L, "ended", Event.SCOPE_OFFICIAL);
+        when(this.shareRepository.findByEventIdInAndEnabledTrueAndDeletedAtIsNull(List.of(201L, 202L)))
+                .thenReturn(List.of());
+
+        this.service.fillHonorsPublic(List.of(first, second));
+
+        assertNull(first.getHonorsPublic());
+        assertNull(second.getHonorsPublic());
+    }
+
+    @Test
+    @DisplayName("门户入口标记：空列表或无可候选赛事时不查询分享表")
+    void fillHonorsPublic_skipsQueryWhenNoCandidates() {
+        this.service.fillHonorsPublic(List.of());
+        this.service.fillHonorsPublic(null);
+        this.service.fillHonorsPublic(List.of(
+                this.portalEvent(301L, "ongoing", Event.SCOPE_OFFICIAL),
+                this.portalEvent(302L, "ended", Event.SCOPE_TEAM_PRIVATE)));
+
+        verify(this.shareRepository, never())
+                .findByEventIdInAndEnabledTrueAndDeletedAtIsNull(any());
+    }
+
     // ---------- 测试辅助 ----------
+
+    private Event portalEvent(long id, String status, String scope) {
+        Event event = new Event();
+        event.setId(id);
+        event.setTenantId(TENANT_ID);
+        event.setName("赛事" + id);
+        event.setStatus(status);
+        event.setEventScope(scope);
+        return event;
+    }
 
     private void stubShareEnabled(boolean enabled) {
         EventHonorsShare row = new EventHonorsShare();

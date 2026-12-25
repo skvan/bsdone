@@ -235,28 +235,29 @@ EventService --> EventRepository
 - GET /event/list?page=&pageSize=&sortProp=&sortOrder=&eventScope=
   - 作用：分页查询赛事列表
   - 赛事类型（任务 #67 数据边界一期）：可选 `eventScope` 参数过滤（值域 `official` 正式赛事 / `team_private` 球队私人；非法值按不过滤处理）。上下文行为：门户上下文（无 `X-Scope-Context: manage` 头）强制仅返回 `official`，私人赛事不公开展示；管理上下文（manage 头，含不受限 admin 与窄读球队负责人）全量可见、可按参数筛选，admin 保留编辑纠偏控制权。门户赛事列表（PortalEvents）与管理端共用本端点，靠上下文头分流。
-  - 参考：`EventApi.java:51-55`
+  - 响应字段 `honorsPublic`（瞬态，仅 true 时下发，其余省略；Issue #832 补充）：本页赛事中「已结束、非 `team_private` 且主办方已开启赛事荣誉公开分享」的赛事置 `true`；由 `EventApi.list` 调 `EventHonorsService.fillHonorsPublic` 单次 IN 查询批量装配（无 N+1）。门户赛事一览据此在赛事卡片头部「小奖杯」图标旁展示「赛事荣誉」入口图标（`EventHonorsLinkButton`，跳 `PortalEventHonors`）。
+  - 参考：`EventApi.java:53-58`
 - GET /event/{id}
   - 作用：获取单个赛事详情
   - 响应：附带 `specialRules` 字段（`{extraBatter, forceHalf, ohtaniRule}` 联赛特殊规则生效值；未挂联赛 / 无记录按默认兜底；Issue #275/#525，见文末专题）
   - 门户 404（任务 #70 数据边界二期 D1）：非管理上下文请求 `event_scope=team_private` 的私人赛事返回 404（文案「赛事不存在或已删除」），与不存在口径一致不泄露存在性；管理上下文（manage 头）不受限可见，admin 保留控制权。契约细节见文末专题「球队私人赛事与私人比赛通道」。
-  - 参考：`EventApi.java:57-64`
+  - 参考：`EventApi.java:60-67`
 - POST /event/create
   - 作用：创建赛事
   - 赛事类型（任务 #67）：请求体新增 `eventScope`（值域 `official`/`team_private`），缺省 `official`；白名单校验，非法值返回 400（文案「不支持的赛事类型：xxx」）。私人赛事由系统自动维护（二期）但 admin 保留控制权。
-  - 参考：`EventApi.java:66-70`
+  - 参考：`EventApi.java:69-73`
 - PUT /event/update/{id}
   - 作用：更新赛事
   - 赛事类型（任务 #67）：请求体 `eventScope` 缺省时沿用存量值（防旧客户端把 `team_private` 翻回 `official`）；显式传值走白名单校验，非法值 400。
-  - 参考：`EventApi.java:78-82`
+  - 参考：`EventApi.java:81-85`
 - DELETE /event/delete/{id}
   - 作用：删除赛事（软删除）
-  - 参考：`EventApi.java:84-88`
+  - 参考：`EventApi.java:87-91`
 - POST /event/{eventId}/import-game-result
   - 作用：导入比赛结果（含比赛与统计）
   - 把关：投手行若同时送来 R/ER/UER/PENDING 四栏，必须满足 `R = ER + UER + PENDING` 且 `ER ≤ R`，否则整份导入返回 400；缺任一栏即跳过判定（旧导入端兼容）。口径见《数据模型设计/统计实体》「单一写方」段。
   - 范围：本次只阻断导入链路；`save-result` 仍沿用 §11 结算警告（非阻断），既有保存行为不变。
-  - 参考：`EventApi.java:72-76`
+  - 参考：`EventApi.java:75-79`
 
 ### 比赛（Game）
 - GET /game/list?page=&pageSize=&sortProp=&sortOrder=&eventId=&eventIds=&years=&teamId=&region=&provinceAdcode=
@@ -556,7 +557,7 @@ EventService --> EventRepository
 
 ### 公开分享与公开读取（Issue #832）
 
-赛事已结束且主办方开启「公开分享」后，门户公开只读荣誉页（`/:tenantCode/events/:eventId/honors`）可免登录查看；管理端「赛事荣誉」页头部提供公开分享开关与复制链接入口。
+赛事已结束且主办方开启「公开分享」后，门户公开只读荣誉页（`/:tenantCode/events/:eventId/honors`）可免登录查看；管理端「赛事荣誉」页头部提供公开分享开关与复制链接入口。门户赛事一览（`PortalEvents`）在已公开赛事卡片头部「小奖杯」图标旁展示「赛事荣誉」入口图标（`EventHonorsLinkButton`，Medal 图标，跳转公开荣誉页），未公开不展示；数据来自 `GET /event/list` 的 `honorsPublic` 字段。
 
 | 方法 | 路径 | 用途 | 说明 |
 |---|---|---|---|

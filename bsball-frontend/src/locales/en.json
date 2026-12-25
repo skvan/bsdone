@@ -1201,6 +1201,7 @@
     "viewList": "Table view",
     "viewCalendar": "Calendar view",
     "scheduleTable": "Schedule",
+    "honors": "Event honors",
     "filterGameStatus": "Game status",
     "filterGameMode": "Game mode",
     "downloadSchedulePdf": "Download schedule (PDF)",
