@@ -131,7 +131,21 @@ test('happy path：config 参数正确、分享数据注册、url 去掉 # 片�
   assert.equal(calls.config.appId, 'wx-app');
   assert.deepEqual(calls.config.jsApiList, ['updateAppMessageShareData', 'updateTimelineShareData']);
   assert.deepEqual(calls.app[0], { title: META.title, desc: META.desc, link: META.link, imgUrl: META.imgUrl });
-  assert.deepEqual(calls.timeline[0], { title: META.title, desc: META.desc, link: META.link, imgUrl: META.imgUrl });
+  // 朋友圈卡片不支持 desc：描述并入标题（Issue #343 补充）
+  assert.deepEqual(calls.timeline[0], {
+    title: `${META.title} · ${META.desc}`, link: META.link, imgUrl: META.imgUrl
+  });
+});
+
+test('朋友圈分享：desc 为空时标题保持原值，会话仍携带空 desc', async () => {
+  setPage('https://www.bsdone.com/bs-ball/team1/players/906?from=share');
+  const { wx, calls } = fakeWx();
+  await initWechatShare({ ...META, desc: '' }, deps({
+    fetchConfig: async () => ({ appId: 'a', timestamp: 1, nonceStr: 'n', signature: 's' }),
+    getWx: () => wx
+  }));
+  assert.deepEqual(calls.app[0], { title: META.title, desc: '', link: META.link, imgUrl: META.imgUrl });
+  assert.deepEqual(calls.timeline[0], { title: META.title, link: META.link, imgUrl: META.imgUrl });
 });
 
 test('updateShareData：已配置页面更新成功（不再请求签名）', async () => {
@@ -172,6 +186,6 @@ test('同 URL 二次 init：不重复签名、不重复 wx.config', async () => 
   assert.equal(calls.configCount, 1);
   assert.equal(calls.app.length, 2);
   assert.deepEqual(calls.timeline[1], {
-    title: '张三 | 打击率 .350 · 2H', desc: META.desc, link: META.link, imgUrl: META.imgUrl
+    title: `张三 | 打击率 .350 · 2H · ${META.desc}`, link: META.link, imgUrl: META.imgUrl
   });
 });

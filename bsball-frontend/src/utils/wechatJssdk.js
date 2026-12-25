@@ -44,11 +44,18 @@ const defaultWarn = (e) => {
   if (typeof console !== 'undefined' && console.warn) console.warn('[wechatJssdk]', e);
 };
 
-/** 注册自定义分享数据（朋友圈/会话；缺失的 desc/imgUrl 以空串兜底） */
+/** 注册自定义分享数据（会话带 desc；朋友圈只带 title/link/imgUrl；imgUrl 缺失以空串兜底） */
 function applyShareData(wx, meta) {
-  const data = { title: meta.title, desc: meta.desc || '', link: meta.link, imgUrl: meta.imgUrl || '' };
-  if (typeof wx.updateAppMessageShareData === 'function') wx.updateAppMessageShareData(data);
-  if (typeof wx.updateTimelineShareData === 'function') wx.updateTimelineShareData(data);
+  const desc = meta.desc || '';
+  const imgUrl = meta.imgUrl || '';
+  if (typeof wx.updateAppMessageShareData === 'function') {
+    wx.updateAppMessageShareData({ title: meta.title, desc, link: meta.link, imgUrl });
+  }
+  if (typeof wx.updateTimelineShareData === 'function') {
+    // 朋友圈卡片只渲染 title（不支持 desc）：desc 非空时并入标题，避免丢失文字信息
+    const timelineTitle = desc ? `${meta.title} · ${desc}` : meta.title;
+    wx.updateTimelineShareData({ title: timelineTitle, link: meta.link, imgUrl });
+  }
 }
 
 // wx.config 是全局单例，同一时刻只有一个页面 URL 生效；记录最近一次配置成功的 URL
