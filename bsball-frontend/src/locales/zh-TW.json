@@ -494,6 +494,41 @@
         "fullName": "四壞+觸身",
         "definition": "四壞球與觸身球上壘合計（BB 含 IBB）",
         "shortLabel": "BB+HBP"
+      },
+      "woba": {
+        "fullName": "加權上壘率",
+        "definition": "綜合保送、觸身球、各類安打與盜壘，並依事件價值加權計算的上壘貢獻指標",
+        "shortLabel": "wOBA"
+      },
+      "rbiPa": {
+        "fullName": "每打席打點",
+        "definition": "打點除以打席數，衡量打者在每個打席中的打點產出效率",
+        "shortLabel": "RBI/PA"
+      },
+      "sbPa": {
+        "fullName": "每打席盜壘",
+        "definition": "盜壘數除以打席數，衡量打者的跑壘與盜壘貢獻效率",
+        "shortLabel": "SB/PA"
+      },
+      "tcPerGame": {
+        "fullName": "場均守備機會",
+        "definition": "守備機會（刺殺+助殺+失誤）除以出場場次，衡量每場參與的守備機會",
+        "shortLabel": "TC/G"
+      },
+      "poPerGame": {
+        "fullName": "場均刺殺",
+        "definition": "刺殺數除以出場場次，衡量每場直接製造出局的能力",
+        "shortLabel": "PO/G"
+      },
+      "aPerGame": {
+        "fullName": "場均助殺",
+        "definition": "助殺數除以出場場次，衡量每場協助製造出局的能力",
+        "shortLabel": "A/G"
+      },
+      "rangeFactor": {
+        "fullName": "守備範圍",
+        "definition": "每九局守備局數完成的刺殺與助殺總和，即 (PO+A)×9÷守備局數",
+        "shortLabel": "RF/9"
       }
     }
   },
@@ -3925,12 +3960,12 @@
     },
     "ruleTitle": "評選規則",
     "ruleGames": "已排場次 {n}",
-    "ruleBatting": "打者門檻：PA ≥ {minPa}",
+    "ruleLineupScore": "按本次賽事個人主場綜合評分選人（無打席門檻）",
     "rulePitching": "投手門檻：IP ≥ {minIp}",
-    "ruleLineupScope": "賽事整體資料；每名球員只進入一個位置，僅統計符合出場資格的球員",
-    "ruleAwards": "按賽事整體統計；同一球員在金手套／銀棒獎內只能佔一個守位，不同獎項類型可兼得",
-    "ruleGoldGlove": "金手套門檻：守備局數 ≥ {minInnings} 局、出場 ≥ {minGames} 場、守備機會 ≥ 出場場次；達標者按綜合分（守備率 + 2 × 場均守備局數）排序",
-    "ruleSilver": "銀棒獎不含投手（P），含指定打擊（DH）",
+    "ruleLineupScope": "捕手／內野須本賽事出場該位置；外野合併評選並按出場最多位置落位；DH 取未入選擊球員最高分；每人只進一個位置",
+    "ruleAwards": "MVP 按本次賽事個人主場綜合評分最高選（全部球員同池，無打席門檻）；金手套按本次賽事守備綜合評分、銀棒獎按本次賽事進攻綜合評分排序（均保留原門檻）；同一球員在金手套／銀棒獎內只能佔一個守位，不同獎項類型可兼得",
+    "ruleGoldGlove": "金手套門檻：守備局數 ≥ {minInnings} 局、出場 ≥ {minGames} 場、守備機會 ≥ 出場場次；達標者按本次賽事守備綜合評分排序",
+    "ruleSilver": "銀棒獎不含投手（P），含指定打擊（DH）；打席達標（PA ≥ {minPa}）者按本次賽事進攻綜合評分排序",
     "noPlayer": "暫無",
     "sampleSmall": "樣本較少",
     "manual": "人工調整",
@@ -3972,8 +4007,20 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "守備率",
-      "ggScore": "綜合分",
-      "record": "勝-負"
+      "overallScore": "綜合評分",
+      "overallShort": "綜合",
+      "record": "勝-負",
+      "woba": "wOBA",
+      "rbiPa": "RBI/PA",
+      "sbPa": "SB/PA",
+      "fip": "FIP",
+      "k9": "K/9",
+      "bb9": "BB/9",
+      "fpct": "FPCT",
+      "tcPerGame": "TC/G",
+      "poPerGame": "PO/G",
+      "aPerGame": "A/G",
+      "rangeFactor": "RF/9"
     },
     "pos": {
       "C": "捕手",
@@ -3994,8 +4041,14 @@
       "selectLabel": "選擇球員",
       "searchPlaceholder": "輸入姓名或球隊搜尋",
       "groupPosition": "該位置出賽球員（按 {metric} 排序）",
+      "groupLineupPosition": "該位置出賽球員（按綜合評分排序）",
+      "groupLineupOutfield": "外野手合併候選（按綜合評分排序）",
+      "groupLineupPitcher": "投手候選（達標優先，按綜合評分排序）",
+      "groupLineupDh": "DH 擊球員候選（按綜合評分排序）",
       "groupAward": "該獎項候選球員（按 {metric} 排序）",
-      "groupAwardGoldGlove": "該獎項候選球員（達標者按綜合分排序）",
+      "groupAwardMvp": "MVP 候選球員（按綜合評分排序）",
+      "groupAwardGoldGlove": "該獎項候選球員（達標者按守備綜合評分排序）",
+      "groupAwardSilver": "該獎項候選球員（打席達標者按進攻綜合評分排序）",
       "groupOthers": "其他出場球員（可搜尋）",
       "noCandidates": "暫無可選球員",
       "empty": "請選擇一名球員",
@@ -4039,6 +4092,11 @@
       "backEvent": "返回賽事頁",
       "backEvents": "返回賽事列表",
       "footer": "由主辦方認證發布 · BSD棒壘球資料平台"
+    },
+    "weighted": {
+      "batting": "打擊",
+      "pitching": "投球",
+      "fielding": "防守"
     }
   },
   "awards": {

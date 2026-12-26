@@ -494,6 +494,41 @@
         "fullName": "Walks + Hit by Pitch",
         "definition": "Walks plus hit by pitch (BB includes IBB).",
         "shortLabel": "BB+HBP"
+      },
+      "woba": {
+        "fullName": "Weighted On-Base Average",
+        "definition": "A weighted on-base metric that values walks, hit-by-pitch, each type of hit, and stolen bases by run value",
+        "shortLabel": "wOBA"
+      },
+      "rbiPa": {
+        "fullName": "RBIs per Plate Appearance",
+        "definition": "Runs batted in divided by plate appearances, measuring run production efficiency per plate appearance",
+        "shortLabel": "RBI/PA"
+      },
+      "sbPa": {
+        "fullName": "Stolen Bases per Plate Appearance",
+        "definition": "Stolen bases divided by plate appearances, measuring baserunning contribution per plate appearance",
+        "shortLabel": "SB/PA"
+      },
+      "tcPerGame": {
+        "fullName": "Total Chances per Game",
+        "definition": "Total chances (PO+A+E) divided by games played, measuring defensive opportunities per game",
+        "shortLabel": "TC/G"
+      },
+      "poPerGame": {
+        "fullName": "Putouts per Game",
+        "definition": "Putouts divided by games played, measuring outs recorded directly per game",
+        "shortLabel": "PO/G"
+      },
+      "aPerGame": {
+        "fullName": "Assists per Game",
+        "definition": "Assists divided by games played, measuring outs helped per game",
+        "shortLabel": "A/G"
+      },
+      "rangeFactor": {
+        "fullName": "Range Factor per 9 Innings",
+        "definition": "Putouts plus assists per nine defensive innings: (PO+A)×9÷innings",
+        "shortLabel": "RF/9"
       }
     }
   },
@@ -3924,12 +3959,12 @@
     },
     "ruleTitle": "Selection rules",
     "ruleGames": "Scheduled games: {n}",
-    "ruleBatting": "Batting threshold: PA ≥ {minPa}",
+    "ruleLineupScore": "Selected by event-scope clubhouse overall score (no PA threshold)",
     "rulePitching": "Pitching threshold: IP ≥ {minIp}",
-    "ruleLineupScope": "Whole-event stats; each player fills only one position, only eligible players are counted",
-    "ruleAwards": "Whole-event stats; within Gold Glove or Silver Slugger a player fills only one position, different award types can be combined",
-    "ruleGoldGlove": "Gold Glove threshold: fielding innings ≥ {minInnings}, games ≥ {minGames}, chances ≥ games played; qualified players ranked by composite score (fielding % + 2 × innings per game)",
-    "ruleSilver": "Silver Slugger excludes pitchers (P) and includes the DH",
+    "ruleLineupScope": "Catchers/infielders must have played that position in this event; outfielders are pooled and placed by most-played outfield position; DH takes the highest remaining hitter; each player fills only one position",
+    "ruleAwards": "MVP goes to the highest event-scope clubhouse overall score among all players (no PA threshold); Gold Glove ranks by event-scope fielding composite score and Silver Slugger by event-scope batting composite score (both keep their thresholds); within Gold Glove or Silver Slugger a player fills only one position, different award types can be combined",
+    "ruleGoldGlove": "Gold Glove threshold: fielding innings ≥ {minInnings}, games ≥ {minGames}, chances ≥ games played; qualified players ranked by event-scope fielding composite score",
+    "ruleSilver": "Silver Slugger excludes pitchers (P) and includes the DH; PA-qualified players (PA ≥ {minPa}) ranked by event-scope batting composite score",
     "noPlayer": "No selection",
     "sampleSmall": "Small sample",
     "manual": "Manual",
@@ -3971,8 +4006,20 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "FLD%",
-      "ggScore": "Composite",
-      "record": "W-L"
+      "overallScore": "Overall score",
+      "overallShort": "OVR",
+      "record": "W-L",
+      "woba": "wOBA",
+      "rbiPa": "RBI/PA",
+      "sbPa": "SB/PA",
+      "fip": "FIP",
+      "k9": "K/9",
+      "bb9": "BB/9",
+      "fpct": "FPCT",
+      "tcPerGame": "TC/G",
+      "poPerGame": "PO/G",
+      "aPerGame": "A/G",
+      "rangeFactor": "RF/9"
     },
     "pos": {
       "C": "Catcher",
@@ -3993,8 +4040,14 @@
       "selectLabel": "Select a player",
       "searchPlaceholder": "Search by name or team",
       "groupPosition": "Players at this position (sorted by {metric})",
+      "groupLineupPosition": "Players at this position (sorted by overall score)",
+      "groupLineupOutfield": "Combined outfield candidates (sorted by overall score)",
+      "groupLineupPitcher": "Pitcher candidates (qualified first, sorted by overall score)",
+      "groupLineupDh": "DH hitter candidates (sorted by overall score)",
       "groupAward": "Candidates for this award (sorted by {metric})",
-      "groupAwardGoldGlove": "Candidates for this award (qualified players sorted by composite score)",
+      "groupAwardMvp": "MVP candidates (sorted by overall score)",
+      "groupAwardGoldGlove": "Candidates for this award (qualified players sorted by fielding composite score)",
+      "groupAwardSilver": "Candidates for this award (PA-qualified players sorted by batting composite score)",
       "groupOthers": "Other participants (searchable)",
       "noCandidates": "No players available",
       "empty": "Please select a player",
@@ -4038,6 +4091,11 @@
       "backEvent": "Back to event",
       "backEvents": "Back to events",
       "footer": "Certified by the organizer · BSD Baseball & Softball Data Platform"
+    },
+    "weighted": {
+      "batting": "Batting",
+      "pitching": "Pitching",
+      "fielding": "Fielding"
     }
   },
   "awards": {

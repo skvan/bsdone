@@ -44,12 +44,12 @@
 - 保存对赛事行加悲观锁（`EventRepository.findByIdForUpdate`）串行化并发写入，按 `(event_id, award_type, position)` 全量替换：请求内 `playerId=null` 删除该奖项人工行（恢复推荐），请求未出现的奖项键清除既有行。
 - 已软删球员的既有手工行（同键同人）允许重复保存以保留原球队快照。
 
-## 推荐口径（赛事整体）
+## 推荐口径（个人奖项）
 
-- `MVP`：整体打击榜（OPS 降序）中第一个打席数 ≥ `minPa` 的球员；无位置资格限制；无人达标回落榜首并 `qualified=false`。
+- `MVP`：本次赛事全部有综合评分的球员同池（含投手、二刀流与野手），按本次赛事范围个人主场综合评分最高入选；无位置/打席门槛；同分依次按可靠性降序、球员 ID 升序；候选按同序取前 30；人工选中球员同样附带 `overallScore/overallGrade`。
 - `BEST_PITCHER`：整体投球榜（ERA 升序）中第一个投球出局数 ≥ `minIp × 3` 的球员；无人达标回落榜首并 `qualified=false`。
-- `GOLD_GLOVE`：按位置守备榜（守备率降序、最多 500 人）逐守位聚合，垒球 XF 合并 `XF/XF1/XF2` 后重算守备率。硬门槛同时满足：守备出局数 ≥ `goldGloveMinOuts`（最多应赛场次 × 9，即场次 × 3 局 × 3 出局）、出场场次 ≥ `goldGloveMinGames`（`ceil(最多应赛场次 ÷ 2)`）、守备机会（PO+A+E）≥ 出场场次；达标者按综合分 `守备率 + 2 × 场均守备局数`（场均守备局数 = 守备局数 ÷ 最多应赛场次）排序，推荐第一个未被同类型其他守位占用的球员；某守位无人达标（或达标者均被占位）时按守备率第 1 名回落并 `qualified=false`。老赛事无逐位置数据时回落球员级守备榜（按位置筛选、`inn` 换算出局），口径相同。候选列表 = 达标者（综合分降序）在前 + 未达标（守备率降序）在后，最多 30 人。
-- `SILVER_SLUGGER`：除投手外的各守位使用与最佳阵容相同的整体打击榜 + 位置资格，取第一个打席达标者；各守位同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人，已选球员排除；人工守位推荐允许自身）。
-- 门槛：`minPa = ceil(最多应赛场次 × 1.3)`；`minIp = 最多应赛场次 × 1`（`LeaderQualification`）；`goldGloveMinOuts = 最多应赛场次 × 9`；`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`。
+- `GOLD_GLOVE`：按位置守备榜（守备率降序、最多 500 人）逐守位聚合，垒球 XF 合并 `XF/XF1/XF2` 后重算守备率。硬门槛同时满足：守备出局数 ≥ `goldGloveMinOuts`（最多应赛场次 × 9，即场次 × 3 局 × 3 出局）、出场场次 ≥ `goldGloveMinGames`（`ceil(最多应赛场次 ÷ 2)`）、守备机会（PO+A+E）≥ 出场场次；达标者按本次赛事个人主场守备综合评分（`EventOverallScore.fieldingScore`）降序（无分最后，同分依次守备率→守备局数→出场场次→球员 ID），推荐第一个未被同类型其他守位占用的球员；某守位无人达标（或达标者均被占位）时按同一排序回落最高者并 `qualified=false`。老赛事无逐位置数据时回落球员级守备榜（按位置筛选、`inn` 换算出局），口径相同。候选列表 = 达标者（守备综合评分降序）在前 + 未达标（同排序）在后，最多 30 人。响应与页面只展示各项守备数据，不下发/不展示守备综合评分（无 `ggScore`）。
+- `SILVER_SLUGGER`：除投手外的各守位使用整体打击榜 + 位置资格，保留打席门槛 `PA ≥ minPa`；打席达标者按本次赛事个人主场进攻综合评分（`EventOverallScore.battingScore`）降序（无分最后，同分按原打击榜顺序 OPS 降序→球员 ID），推荐第一个未被同类型其他守位占用的达标者；无人达标回落同排序最高者并 `qualified=false`。候选列表 = 打席达标者（进攻综合评分降序）在前 + 未达标（同排序）在后，最多 30 人；各守位同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人，已选球员排除；人工守位推荐允许自身）。
+- 门槛：`minPa = ceil(最多应赛场次 × 1.3)`（仅银棒奖使用并保留，MVP 与最佳阵容已取消打席门槛）；`minIp = 最多应赛场次 × 1`（`LeaderQualification`）；`goldGloveMinOuts = 最多应赛场次 × 9`；`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`。
 
 > 本文以代码为准（EventAward.java / EventHonorsService.java / EventHonorsApi.java / V20261202110000__event_award.sql）。

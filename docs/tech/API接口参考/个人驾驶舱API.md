@@ -69,7 +69,7 @@
     - `sampleSize`：对比池人数；`ownSample` / `sampleUnit`：本人加权有效样本量（n_eff，打击 PA、投球/守备十进制局数，保留 1 位）与单位 `PA` / `IP` / `INN`。
     - `reliability` / `confidenceLabel`：0–1 收缩可靠性（n_eff/K）与文案；前端隐藏。
     - `axes[]`：`key`、`label`、`abbr`、`value`、`percentile`（0–100 联盟桶内百分位；前端不展示数字，雷达与强项/提升排序使用）。
-    - `note` / `meta`：打击 `参考 wOBA` + `{woba}`；投球 `参考 FIP` + `{fip, fipConstant}`；守备回退全体时 `未按守位分组`。
+    - `note` / `meta`：打击 `参考 wOBA` + `{woba, rbiPa, sbPa}`；投球 `参考 FIP` + `{fip, fipConstant}`；守备回退全体时 `未按守位分组`。
   - 打击轴：`AVG`、`OBP`、`SLG`、`OPS`、`RBI`、`SB`；质量权重 wOBA 0.50 / OBP 0.20 / SLG 0.15 / RBI/PA 0.10 / SB/PA 0.05。
   - 守备轴（统一 5 轴，内外野通用）：`FPCT`、`TC/G`、`PO/G`、`A/G`、`RF/9`；不含 DP/G，也不计分 DP/G（DP/TP 防守贡献已由 PO/A/TC/FPCT/RF/9 体现）；质量权重 FPCT 0.30 / TC/G 0.15 / PO/G 0.15 / A/G 0.15 / RF/9 0.15（合计 0.90 按可用轴归一化）。同守位组有效球员不足 5 人回退全体并标注 `未按守位分组`；对比池门槛 6 守备局。
   - 投球轴：`ERA`、`WHIP`、`K/9`、`BB/9`、`HR/9`、`IP`；质量权重 FIP 0.50 / K/9 0.20 / BB/9 0.15 / WHIP 0.15；对比池门槛 3 IP。
