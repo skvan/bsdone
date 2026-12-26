@@ -483,3 +483,39 @@ test('#770 C 换人后快照 restore：临时球员在打序不在板凳、被�
   const res = engine2.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
   assert.equal(res.added, 0, '已上场的临时球员不被名册灌池回板凳');
 });
+
+test('#770 C 评审 Minor 1：先做动作 A → 临时加人 → 撤销 A，环境注入的板凳行不随历史快照回退丢失', () => {
+  const engine = makeEngine();
+  hitSingle(engine); // 动作 A：发生在临时加人之前，历史快照里尚无临时球员
+  engine.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.ok(engine.getState().bench.away.some((r) => r.playerId === 900), '注入后当前板凳池含临时球员');
+  // 逐步撤销到底（跨过临时加人注入点）
+  let undone = 0;
+  while (engine.undo().ok) undone += 1;
+  assert.ok(undone >= 1, '至少撤销一步');
+  assert.ok(
+    engine.getState().bench.away.some((r) => r.playerId === 900 && r.name === '临时'),
+    '撤销注入前的动作后，历史快照板凳池仍保留环境注入的临时球员'
+  );
+  // 撤销到底后临时球员仍可走既有换人流（换下者回池标 unavailable）
+  const sub = engine.substitute({ team: 'away', slot: 1, outPlayerId: 100, inPlayerId: 900 });
+  assert.equal(sub.ok, true, '撤销后临时球员仍可被换上');
+  const st = engine.getState();
+  assert.equal(st.lineup.away[0].playerId, 900, '临时球员进入第 1 棒槽位');
+  assert.ok(st.bench.away.some((r) => r.playerId === 100 && r.unavailable === true), '被换下者回池标 unavailable');
+});
+
+test('#770 C 评审 Minor 1（续录）：restore 带回注入前的历史步，灌池后撤销该历史步仍保留临时球员', () => {
+  const e1 = makeEngine();
+  hitSingle(e1); // 历史里留下注入前的撤销步
+  const payload = buildSnapshotPayload(e1); // undoHistoryCapped 随快照落库
+  assert.ok(Array.isArray(payload.undoHistoryCapped) && payload.undoHistoryCapped.length >= 1, '快照带历史步');
+  const e2 = makeEngine();
+  assert.equal(e2.restoreFromSnapshot(payload).ok, true);
+  e2.syncBenchPool('away', [{ playerId: 900, name: '临时', number: 88, position: '' }]);
+  assert.equal(e2.undo().ok, true, '续录后可撤销历史步');
+  assert.ok(
+    e2.getState().bench.away.some((r) => r.playerId === 900 && r.name === '临时'),
+    '续录后撤销注入前的历史步，板凳池仍保留临时球员'
+  );
+});

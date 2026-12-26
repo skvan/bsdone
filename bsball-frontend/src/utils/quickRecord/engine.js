@@ -1073,16 +1073,31 @@ export function createQuickRecordEngine(config = {}) {
     });
   }
 
-  /** T3：灌板凳池（页面拉 roster-players 后调用）。环境动作：不推快照、不动 undo/日志。 */
+  /** T3：灌板凳池（页面拉 roster-players 后调用）。环境动作：不推快照、不动 undo/日志。
+   *  #770 C（评审 Minor 1）：注入行同步补进撤销/重做栈里的历史状态快照——先做动作 A → 临时加人 →
+   *  撤销 A 时，板凳池（含临时球员）不随历史快照回退丢失；行按各历史状态当时的阵容/板凳去重。 */
   function syncBenchPool(side, rows) {
     if (side !== 'away' && side !== 'home') return fail('球队必须是 away 或 home');
     const list = Array.isArray(rows) ? rows : [];
-    const pool = state.bench[side];
+    const added = applyBenchRowsTo(state, side, list);
+    for (const hist of [state.undoHistory, state.redoHistory]) {
+      for (const past of hist) applyBenchRowsTo(past, side, list);
+    }
+    return ok({ added, poolSize: state.bench[side].length });
+  }
+
+  /** 把板凳行并入指定状态（当前态或历史状态快照）：与阵容互斥、已存在（含 unavailable）不覆盖。 */
+  function applyBenchRowsTo(target, side, rows) {
+    if (!target || typeof target !== 'object') return 0;
+    if (!target.bench || typeof target.bench !== 'object') target.bench = { away: [], home: [] };
+    if (!Array.isArray(target.bench[side])) target.bench[side] = [];
+    const lineup = Array.isArray(target.lineup?.[side]) ? target.lineup[side] : [];
+    const pool = target.bench[side];
     let added = 0;
-    for (const r of list) {
+    for (const r of rows) {
       const id = Number(r?.playerId ?? r?.id);
       if (!Number.isFinite(id) || id <= 0) continue;
-      if (state.lineup[side].some((row) => Number(row.playerId) === id)) continue; // 与阵容互斥
+      if (lineup.some((row) => Number(row.playerId) === id)) continue; // 与阵容互斥
       if (pool.some((row) => Number(row.playerId) === id)) continue; // 已存在（含 unavailable）不覆盖
       pool.push({
         playerId: id,
@@ -1094,7 +1109,7 @@ export function createQuickRecordEngine(config = {}) {
       });
       added += 1;
     }
-    return ok({ added, poolSize: pool.length });
+    return added;
   }
 
   /** T3：换人视图（QrSubSheet 数据源；available=全局门禁，teams[].canSub=#804 按队门禁） */
