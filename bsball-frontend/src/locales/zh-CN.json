@@ -2915,7 +2915,13 @@
       "summary": "最佳阵容 {lineup} · 个人奖项 {awards}",
       "empty": "暂无个人荣誉",
       "loadFailed": "个人荣誉加载失败",
-      "bestLineup": "最佳阵容"
+      "bestLineup": "最佳阵容",
+      "trophyTitle": "荣誉奖杯",
+      "trophyKicker": "TROPHY CASE",
+      "trophySubtitle": "按奖项类型统计生涯累计 · 全部赛事",
+      "detailsTitle": "荣誉详情",
+      "detailsSubtitle": "按赛事分组",
+      "trophyNone": "未获得"
     },
     "publicProfile": {
       "title": "个人详情"

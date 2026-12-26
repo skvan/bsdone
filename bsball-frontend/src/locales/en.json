@@ -2908,7 +2908,13 @@
       "summary": "Best lineup {lineup} · Awards {awards}",
       "empty": "No honors yet",
       "loadFailed": "Failed to load honors",
-      "bestLineup": "Best Lineup"
+      "bestLineup": "Best Lineup",
+      "trophyTitle": "Trophy Case",
+      "trophyKicker": "CAREER AWARDS",
+      "trophySubtitle": "Career totals by award type · all events",
+      "detailsTitle": "Honor details",
+      "detailsSubtitle": "Grouped by event",
+      "trophyNone": "Not yet earned"
     },
     "publicProfile": {
       "title": "Player Details"
