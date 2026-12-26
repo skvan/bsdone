@@ -20,6 +20,13 @@ export const AUTH_FIXTURES = {
     roleCodes: ['team_manager'], teamIds: [12], features: ['quick_record'],
     perms: [], menuIds: [4, 20, 22, 24], menuPaths: ['/admin/teams', '/admin/players', '/admin/events'],
   },
+  // (a-) M-1：team_manager + quick_record + teamIds 非空，但无 admin events 菜单（menuIds 不含 4/24）
+  // → 门户快速记录主路径（继续记录 / 查看记录表 / 新建私人比赛）不得被菜单复核拦截
+  teamManagerQuickNoMenu: {
+    id: 5, tenantCode: 'bs-ball', username: 'tm-quick-nomenu', nickname: '球队管理员丙',
+    roleCodes: ['team_manager'], teamIds: [12], features: ['quick_record'],
+    perms: [], menuIds: [20, 22], menuPaths: ['/admin/teams', '/admin/players'],
+  },
   // (b) team_manager 但无 feature：看不到快速记录按钮
   teamManagerNoFeature: {
     id: 3, tenantCode: 'bs-ball', username: 'tm-nofeature', nickname: '球队管理员乙',
@@ -148,7 +155,16 @@ const HOME_ROSTER = Array.from({ length: 12 }, (_, i) => ({
  *   - userFeatures: GET /sys/user-feature/list 回传 string[]（null = []）
  *   - rosters: { [teamId]: rows } GET /player/list?teamId={id} 回传（MY TEAM 名册；null = 沿既有行为）
  *     行形状：{ id, name, status:'active', teamEntries:[{ teamId, number, positions:[], current:true }] }
- * @returns {{ state, savedLive, snapshots, reconstructs, playerCreates,
+ *   - privateGames: { [teamId]: { eventId, privateEventName, games[], opponentOptions[] } }
+ *     #770 GET /team/{id}/private-games 回传（缺省空清单）
+ *   - privatePlayerGameLog: 数组 / { [playerId]: rows } / { [teamId]: { [playerId]: rows } } / fn(teamId, playerId)
+ *     #770 GET /team/{id}/private-player-game-log 回传（行 DTO 同 buildPlayerGameLogEntry）
+ *   - playerGameLog: 同 privatePlayerGameLog 形状（缺省复用 privatePlayerGameLog）
+ *     GET /player/{id}/stats/game-log 回传
+ *   - privateCreateResult: POST /game/private 回传对象（默认 { id: 9001, eventId: 9001 }）
+ *   - officialGames: { [teamId]: { list, total } } GET /team/{id}/official-games 回传
+ *   - standings: 数组或 fn(url) GET /stats/standings 回传行（官方数据区战绩卡 e2e）
+ * @returns {{ state, savedLive, snapshots, reconstructs, playerCreates, privateCreates,
  *             lineupSnapshots, featureReplaces, requestLog }}
  */
 export async function installQuickMocks(page, {
@@ -162,6 +178,12 @@ export async function installQuickMocks(page, {
   playerStats = null,
   userFeatures = null,
   rosters = null,
+  privateGames = null,
+  privatePlayerGameLog = null,
+  playerGameLog = null,
+  privateCreateResult = null,
+  officialGames = null,
+  standings = null,
   eventScope = null,
 } = {}) {
   const state = { snapshotJson, online: online?.value ?? true, authUser: authUser ?? AUTH_FIXTURES.superAdmin };
@@ -169,6 +191,7 @@ export async function installQuickMocks(page, {
   const snapshots = [];
   const reconstructs = [];
   const playerCreates = [];
+  const privateCreates = [];
   const lineupSnapshots = [];
   const featureReplaces = [];
   const requestLog = [];
@@ -179,12 +202,29 @@ export async function installQuickMocks(page, {
   let statsFailsLeft = boxScore?.failStatsFirst ?? 0;
   let nextPlayerId = 300;
 
+  // #770：逐场日志 fixture 解析（支持数组 / 按 playerId map / 按 teamId 嵌套 map / 函数）
+  const resolveGameLog = (source, teamId, playerId) => {
+    if (typeof source === 'function') return source(teamId, playerId) ?? [];
+    if (Array.isArray(source)) return source;
+    if (source && typeof source === 'object') {
+      const nested = source[teamId] ?? source[String(teamId)];
+      if (Array.isArray(nested)) return nested;
+      if (nested && typeof nested === 'object') {
+        const rows = nested[playerId] ?? nested[String(playerId)];
+        if (Array.isArray(rows)) return rows;
+      }
+      const rows = source[playerId] ?? source[String(playerId)];
+      if (Array.isArray(rows)) return rows;
+    }
+    return [];
+  };
+
   await page.route('**/bsball-server/**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.replace('/bsball-server', '');
     const method = req.method();
-    requestLog.push({ path, method });
+    requestLog.push({ path, method, search: url.search });
 
     const json = (data) => route.fulfill({
       status: 200,
@@ -325,6 +365,40 @@ export async function installQuickMocks(page, {
       return json({ list: [], total: 0 });
     }
     if (path === '/stadium/list') return json({ list: [], total: 0 });
+    // ── #770 quick-record 页端点（我方球队私人口径，全部带 manage 头）────────────────
+    if (/^\/team\/\d+\/private-games$/.test(path) && method === 'GET') {
+      const teamId = Number(path.split('/')[2]);
+      const data = privateGames?.[teamId] ?? privateGames?.[String(teamId)] ?? null;
+      return json(data ?? { eventId: null, privateEventName: null, games: [], opponentOptions: [] });
+    }
+    if (path === '/game/private' && method === 'POST') {
+      privateCreates.push(req.postDataJSON());
+      return json(privateCreateResult ?? { id: 9001, eventId: 9001 });
+    }
+    if (/^\/team\/\d+\/private-player-game-log$/.test(path) && method === 'GET') {
+      const teamId = Number(path.split('/')[2]);
+      const playerId = Number(url.searchParams.get('playerId'));
+      const rows = resolveGameLog(privatePlayerGameLog, teamId, playerId);
+      const limit = Number(url.searchParams.get('limit')) || 30;
+      return json(rows.slice(0, Math.min(Math.max(limit, 1), 100)));
+    }
+    if (/^\/player\/\d+\/stats\/game-log$/.test(path) && method === 'GET') {
+      const playerId = Number(path.split('/')[2]);
+      const rows = resolveGameLog(playerGameLog ?? privatePlayerGameLog, 0, playerId);
+      return json(rows);
+    }
+    if (/^\/team\/\d+\/event-registrations$/.test(path) && method === 'GET') {
+      return json([]);
+    }
+    if (path === '/stats/standings' && method === 'GET') {
+      const rows = typeof standings === 'function' ? standings(url) : (standings ?? []);
+      return json({ list: rows, total: rows.length });
+    }
+    if (/^\/team\/\d+\/official-games$/.test(path) && method === 'GET') {
+      const teamId = Number(path.split('/')[2]);
+      const table = officialGames?.[teamId] ?? officialGames?.[String(teamId)] ?? { list: [], total: 0 };
+      return json(table);
+    }
     if (/^\/team\/\d+$/.test(path)) {
       const id = Number(path.split('/').at(-1));
       // T4 记分表：boxScore.teamNames 提供真实队名（line score / 表头渲染用）
@@ -333,7 +407,7 @@ export async function installQuickMocks(page, {
     return json({});
   });
 
-  return { state, savedLive, snapshots, reconstructs, playerCreates, lineupSnapshots, featureReplaces, requestLog };
+  return { state, savedLive, snapshots, reconstructs, playerCreates, privateCreates, lineupSnapshots, featureReplaces, requestLog };
 }
 
 // ── #40 MY TEAM fixture 构造器（后端 API 契约形状）────────────────────
@@ -355,6 +429,20 @@ export function buildPlayerStatsRow({
     pitchingGp: 0, gs: 0, w: 0, l: 0, sv: 0, ip: '0.0', whip: '0.00', era: '0.00',
     er: 0, go: 0, fo: 0, goFo: '0.00',
     ...pitching,
+  };
+}
+
+/** #770 GET /team/{teamId}/private-player-game-log 行（DTO 与 /player/{id}/stats/game-log 完全同形） */
+export function buildPlayerGameLogEntry({
+  gameId, eventId = 1, gameday = '2026-01-01', eventName = 'Local E2E Event',
+  homeTeamId = 12, awayTeamId = 15, homeScore = 0, awayScore = 0,
+  teamId = 12, teamName = '主队E2E', isHome = true,
+  batting = {}, pitching = {}, fielding = {},
+}) {
+  return {
+    gameId, eventId, gameday, eventName,
+    homeTeamId, awayTeamId, homeScore, awayScore,
+    teamId, teamName, isHome, batting, pitching, fielding,
   };
 }
 

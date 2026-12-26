@@ -51,6 +51,9 @@ public interface PlayerStatsMapper {
 
     public List<Map<String, Object>> selectGameLogForScope(@Param(value="playerId") Long playerId, @Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="eventIds") List<Long> eventIds, @Param(value="limit") Integer limit, @Param(value="gameMode") String gameMode, @Param(value="rankingOnly") boolean rankingOnly);
 
+    /** Issue #770：MY TEAM 私人纪录专属日志（仅 team_private 赛事，不过滤 include_stats_in_ranking）。 */
+    public List<Map<String, Object>> selectPrivatePlayerGameLog(@Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="playerId") Long playerId, @Param(value="limit") Integer limit, @Param(value="gameMode") String gameMode);
+
     public long countBattingDrillDown(@Param(value="playerId") Long var1, @Param(value="tenantId") long var2, @Param(value="eventId") Long var4, @Param(value="season") String var5, @Param(value="gameMode") String var6, @Param(value="teamId") Long teamId, @Param(value="eventIds") List<Long> eventIds);
 
     public List<Map<String, Object>> selectBattingDrillDownPage(@Param(value="playerId") Long var1, @Param(value="tenantId") long var2, @Param(value="eventId") Long var4, @Param(value="season") String var5, @Param(value="valueSql") String var6, @Param(value="limit") int var7, @Param(value="offset") long var8, @Param(value="gameMode") String var10, @Param(value="teamId") Long teamId, @Param(value="eventIds") List<Long> eventIds);

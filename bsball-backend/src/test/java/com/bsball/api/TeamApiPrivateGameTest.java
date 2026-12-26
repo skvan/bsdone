@@ -19,6 +19,7 @@ import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.ResourceGuard;
+import com.bsball.service.StatsService;
 import com.bsball.service.TeamService;
 import com.bsball.service.TenantQueryPolicyService;
 import java.util.List;
@@ -57,13 +58,15 @@ class TeamApiPrivateGameTest {
     private ResourceGuard resourceGuard;
     @Mock
     private TenantQueryPolicyService tenantQueryPolicyService;
+    @Mock
+    private StatsService statsService;
 
     private TeamApi api;
 
     @BeforeEach
     void setUp() {
         api = new TeamApi(teamService, eventRepository, gameRepository, teamRepository,
-                eventTeamRepository, resourceGuard, tenantQueryPolicyService);
+                eventTeamRepository, resourceGuard, tenantQueryPolicyService, statsService);
     }
 
     @Test

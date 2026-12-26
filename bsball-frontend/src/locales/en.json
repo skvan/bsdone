@@ -696,6 +696,55 @@
         "isHome": "Home",
         "isAway": "Away"
       },
+      "quickRecord": {
+        "title": "Quick Record",
+        "lead": "Record private games for your team, review player stats, recent form, and growth trends.",
+        "back": "Back to MY TEAM",
+        "teamTag": "Team",
+        "officialBadge": "Official",
+        "checking": "Checking MY TEAM access…",
+        "switchTeam": "Switch team",
+        "loadTeamsFailed": "Failed to load teams",
+        "emptyTeams": "No teams to manage",
+        "emptyTeamsDesc": "Ask your team manager to add you to a team, or return to your clubhouse first.",
+        "sections": {
+          "games": "Quick Record Games",
+          "gamesDesc": "Create a private game, continue an in-progress game, or view the record sheet of a completed game.",
+          "stats": "Our Player Stats",
+          "statsDesc": "Private games for our team only (batting / pitching / fielding). Click a row for player details.",
+          "growth": "Player Career / Recent / Growth",
+          "growthDesc": "Pick a player to view career totals, last 5 / 10 / 20 game summaries, and a game-by-game growth chart."
+        },
+        "growth": {
+          "selectPlayer": "Select player",
+          "playersEmpty": "No players with available data on this team",
+          "playersLoadFailed": "Failed to load players",
+          "loadFailed": "Failed to load game log",
+          "loadDenied": "No permission to view this team's player game log",
+          "noGames": "This player has no private game appearances yet",
+          "careerTitle": "Career Totals (Private Games)",
+          "careerFromLogNote": "The player stats row does not include full counts; totals above are aggregated from the game log.",
+          "recentTitle": "Last {n} Games",
+          "recentRangeLabel": "Select recent game range",
+          "recentOption": "Last {n}",
+          "chartTitle": "Growth Curve",
+          "chartWindowNote": "Last {points} games · Cumulative Hits & {window}-game rolling average hits per game",
+          "chartCumulativeHits": "Cumulative Hits",
+          "chartRollingAvg": "{n}-game rolling average hits per game",
+          "chartSummary": "Over the last {games} games: {hits} cumulative hits, {window}-game rolling average {rolling} hits per game, career batting average {avg}.",
+          "chartAria": "Growth curve line chart: {summary}",
+          "tooltipDate": "Date",
+          "metrics": {
+            "games": "Games",
+            "pa": "PA",
+            "ab": "AB",
+            "h": "H",
+            "hr": "HR",
+            "rbi": "RBI",
+            "avg": "AVG"
+          }
+        }
+      },
       "privateGames": {
         "title": "Private Games",
         "desc": "Private games owned by this team, visible only to accounts of the two participating teams. Not included in rankings or official stats.",

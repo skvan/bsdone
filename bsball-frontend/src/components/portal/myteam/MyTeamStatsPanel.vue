@@ -1,7 +1,7 @@
 <template>
   <div v-loading="loading" class="stats-panel">
     <!-- 任务 #70（数据边界二期）：私人纪录分区——球队私有赛事的比赛，独立于正式数据区块（任务 #806：仅私人口径视图显示） -->
-    <section v-if="viewMode === 'private'" class="pg-section" data-testid="my-team-private-games">
+    <section v-if="viewMode === 'private' && showGames" class="pg-section" data-testid="my-team-private-games">
       <div class="pg-section__head">
         <div class="pg-section__intro">
           <h3 class="pg-section__title">{{ t('portal.myTeam.privateGames.title') }}</h3>
@@ -23,6 +23,7 @@
       <ul v-else class="pg-list">
         <li v-for="g in pgGames" :key="g.id" class="pg-list__item" data-testid="pg-item">
           <span class="pg-list__time">{{ formatPgTime(g) }}</span>
+          <el-tag v-if="showTeamTag" size="small" effect="plain" class="pg-list__team" data-testid="pg-team-tag">{{ team.name }}</el-tag>
           <span class="pg-list__vs">{{ t('portal.myTeam.privateGames.vs') }} {{ opponentName(g) }}</span>
           <el-tag :type="pgTagType(g.status)" size="small" class="pg-list__status">{{ pgStatusLabel(g.status) }}</el-tag>
           <span class="pg-list__score">{{ pgScore(g) }}</span>
@@ -52,9 +53,12 @@
     </section>
 
     <!-- 任务 #806：联盟口径视图——战绩卡（/stats/standings 本队行，口径=standings 现状）＋逐场比赛列表 -->
-    <template v-if="viewMode === 'official'">
+    <template v-if="viewMode === 'official' && !privateOnly">
       <section class="standing-card" data-testid="my-team-standing">
-        <h3 class="standing-card__title">{{ t('portal.myTeam.standing.title') }}</h3>
+        <h3 class="standing-card__title">
+          {{ t('portal.myTeam.standing.title') }}
+          <span class="pg-official-badge" data-testid="pg-official-badge">{{ t('portal.myTeam.quickRecord.officialBadge') }}</span>
+        </h3>
         <div v-if="standingRow" class="standing-card__grid">
           <div class="standing-card__cell">
             <span class="standing-card__num">{{ standingRow.win ?? 0 }}</span>
@@ -82,7 +86,10 @@
       </section>
 
       <section class="og-section" data-testid="my-team-official-games">
-        <h3 class="og-section__title">{{ t('portal.myTeam.officialGames.title') }}</h3>
+        <h3 class="og-section__title">
+          {{ t('portal.myTeam.officialGames.title') }}
+          <span class="pg-official-badge" data-testid="pg-official-games-badge">{{ t('portal.myTeam.quickRecord.officialBadge') }}</span>
+        </h3>
         <div v-if="ogError" class="og-section__empty">{{ ogError }}</div>
         <div v-else-if="!ogGames.length" class="og-section__empty">{{ t('portal.myTeam.officialGames.empty') }}</div>
         <ul v-else class="og-list">
@@ -131,8 +138,15 @@
       </section>
     </template>
 
+    <!-- #770：快速记录独立页按 showStats 拆分数据区（仅统计面板渲染数据区） -->
+    <template v-if="showStats">
+    <!-- #770：可选插槽（快速记录页在数据区前插入自己的分区标题；MY TEAM 主页未传则无影响） -->
+    <slot name="stats-head" />
     <!-- 评审 M2：数据区标题随视图口径分流（联盟=officialSection / 私人=privateSection）；scopeNote 仍三态 -->
-    <h3 class="pg-official-title">{{ t(viewMode === 'official' ? 'portal.myTeam.stats.officialSection' : 'portal.myTeam.stats.privateSection') }}</h3>
+    <h3 class="pg-official-title">
+      {{ t(viewMode === 'official' ? 'portal.myTeam.stats.officialSection' : 'portal.myTeam.stats.privateSection') }}
+      <span v-if="viewMode === 'official' && !privateOnly" class="pg-official-badge" data-testid="pg-stats-official-badge">{{ t('portal.myTeam.quickRecord.officialBadge') }}</span>
+    </h3>
     <div class="stats-filters">
       <el-select
         v-model="selectedEvents"
@@ -222,6 +236,7 @@
         @change="load"
       />
     </div>
+    </template>
 
     <!-- 数据项调整（复用管理端抽屉；任务 #806 起端点含守备输出，守备 tab 正常展示） -->
     <GameDetailFieldSettingsDrawer
@@ -319,7 +334,12 @@ import { hasQuickRecordGate } from '../../../utils/quickRecordGate';
 const props = defineProps({
   team: { type: Object, required: true },
   // 任务 #806：口径视图（'private'=私人默认 / 'official'=联盟数据），由 PortalMyTeam hero 切换按钮驱动
-  viewMode: { type: String, default: 'private' }
+  viewMode: { type: String, default: 'private' },
+  // #770：快速记录独立页复用——最小可选开关（默认值保持 MY TEAM 主页既有行为不变）
+  privateOnly: { type: Boolean, default: false },
+  showGames: { type: Boolean, default: true },
+  showStats: { type: Boolean, default: true },
+  showTeamTag: { type: Boolean, default: false }
 });
 const emit = defineEmits(['open-detail']);
 
@@ -481,6 +501,7 @@ function teamLink(teamId) {
 }
 
 async function load() {
+  if (!props.showStats) return;
   const seq = ++loadSeq;
   loading.value = true;
   error.value = null;
@@ -710,8 +731,9 @@ function goQuickRecord(g) {
 
 function goRecordSheet(g) {
   if (g?.eventId == null || g?.id == null) return;
-  // 防死路预判（与 PortalMyTeam.goQuickRecord 同款）：AdminGameDetail 无 meta.feature，走菜单 canAccess
-  if (!auth.canAccess(adminPath('events'))) {
+  // M-1：AdminGameDetail 路由带 quickRecordAccess，有 admin events 菜单或 quick_record 闸门任一即可进入
+  // （无两者才提示，防死路预判；保留 auth.canAccess(adminPath('events')) 既有口径）
+  if (!auth.canAccess(adminPath('events')) && !canQuickRecord.value) {
     ElMessage.warning(t('portal.myTeam.privateGames.noMenuAccess'));
     return;
   }
@@ -829,7 +851,7 @@ watch(
     sortOrder.value = 'desc';
     standingRow.value = null;
     standingError.value = null;
-    if (mode === 'official') {
+    if (mode === 'official' && !props.privateOnly) {
       loadStanding();
       loadOfficialGames();
     } else {
@@ -837,7 +859,7 @@ watch(
       ogTotal.value = 0;
       ogError.value = null;
     }
-    load();
+    if (props.showStats) load();
   }
 );
 
@@ -857,13 +879,13 @@ watch(
     ogGames.value = [];
     ogTotal.value = 0;
     ogError.value = null;
-    loadRegistrations();
-    loadPrivateGames();
-    if (props.viewMode === 'official') {
+    if (props.showStats) loadRegistrations();
+    if (props.showGames) loadPrivateGames();
+    if (props.viewMode === 'official' && !props.privateOnly) {
       loadStanding();
       loadOfficialGames();
     }
-    load();
+    if (props.showStats) load();
   },
   { immediate: true }
 );
@@ -1099,5 +1121,28 @@ defineExpose({ reload: load });
 .og-list__actions {
   display: flex;
   gap: var(--bs-space-xs);
+}
+/* ---- #770：官方口径徽标与场次球队标签（仅消费 --bs-* 令牌；金色小字用 accent-ink） ---- */
+.pg-official-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--bs-space-xs);
+  padding: 2px var(--bs-space-xs);
+  border-radius: var(--bs-radius-full);
+  border: 1px solid color-mix(in srgb, var(--bs-accent) 45%, var(--bs-hairline));
+  background: var(--bs-accent-soft);
+  color: var(--bs-accent-ink);
+  font-family: var(--bs-font-num);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  vertical-align: middle;
+}
+.pg-list__team {
+  flex: 0 0 auto;
+  border-color: var(--bs-hairline);
+  background: var(--bs-surface);
+  color: var(--bs-text-muted);
+  font-size: 11px;
 }
 </style>

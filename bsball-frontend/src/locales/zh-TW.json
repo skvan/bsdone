@@ -696,6 +696,55 @@
         "isHome": "主場",
         "isAway": "客場"
       },
+      "quickRecord": {
+        "title": "快速記錄",
+        "lead": "記錄我方球隊的私人比賽，查看球員數據、近況與成長曲線。",
+        "back": "返回 MY TEAM",
+        "teamTag": "球隊",
+        "officialBadge": "正式（official）",
+        "checking": "正在確認 MY TEAM 資格…",
+        "switchTeam": "切換球隊",
+        "loadTeamsFailed": "球隊清單載入失敗",
+        "emptyTeams": "暫無可管理的球隊",
+        "emptyTeamsDesc": "請聯絡球隊管理員將你加入球隊，或先前往我的主場。",
+        "sections": {
+          "games": "快速記錄場次",
+          "gamesDesc": "新建私人比賽、繼續記錄進行中的場次，或查看已結束比賽的記錄表。",
+          "stats": "我方球員數據",
+          "statsDesc": "僅統計我方球隊私人比賽（打擊 / 投球 / 防守），點擊列可查看球員明細。",
+          "growth": "球員生涯 / 近期 / 成長曲線",
+          "growthDesc": "選擇球員查看生涯合計、近 5 / 10 / 20 場彙總與逐場成長曲線。"
+        },
+        "growth": {
+          "selectPlayer": "選擇球員",
+          "playersEmpty": "本隊暫無可查看數據的球員",
+          "playersLoadFailed": "球員清單載入失敗",
+          "loadFailed": "逐場記錄載入失敗",
+          "loadDenied": "無權查看本隊球員逐場記錄",
+          "noGames": "該球員暫無私人比賽出賽記錄",
+          "careerTitle": "生涯合計（私人比賽）",
+          "careerFromLogNote": "球員統計列未包含完整計數，以上合計由逐場記錄累加得出。",
+          "recentTitle": "近 {n} 場彙總",
+          "recentRangeLabel": "選擇近期場次範圍",
+          "recentOption": "近 {n} 場",
+          "chartTitle": "成長曲線",
+          "chartWindowNote": "最近 {points} 場 · 累計安打與 {window} 場滾動場均安打",
+          "chartCumulativeHits": "累計安打",
+          "chartRollingAvg": "{n} 場滾動場均安打",
+          "chartSummary": "最近 {games} 場累計安打 {hits} 支，{window} 場滾動場均安打 {rolling}，生涯打擊率 {avg}。",
+          "chartAria": "成長曲線折線圖：{summary}",
+          "tooltipDate": "日期",
+          "metrics": {
+            "games": "出賽場次",
+            "pa": "打席",
+            "ab": "打數",
+            "h": "安打",
+            "hr": "全壘打",
+            "rbi": "打點",
+            "avg": "打擊率"
+          }
+        }
+      },
       "privateGames": {
         "title": "私人紀錄",
         "desc": "本隊專屬的私人比賽，僅主客兩隊相關帳號可見，不進入排行與正式統計。",
