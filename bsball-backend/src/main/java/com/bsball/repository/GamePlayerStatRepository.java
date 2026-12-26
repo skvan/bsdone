@@ -78,15 +78,17 @@ extends JpaRepository<GamePlayerStat, Long> {
     public List<Object[]> countEventPlayerTeamGames(@Param(value = "eventId") Long eventId);
 
     /**
-     * 赛事荣誉（Issue #307）：本赛事「球员 × 守位」去重集合，用于位置资格判定。
+     * 赛事荣誉（Issue #307）：本赛事「球员 × 守位」出场场次（COUNT(DISTINCT game_id)），
+     * 用于位置资格判定与外野「出场最多守位」落位。
      * <p>来源：逐位置守备统计（主）+ 球员统计的当前守位与首次守位（兜底/历史兼容），
-     * 统一去空白转大写；XF1/XF2 归由服务层归一为 XF，非守位码（PH/PR/EP/OF/IF 等）由服务层忽略。
+     * 统一去空白转大写，XF1/XF2 在 SQL 内归一为 XF；非守位码（PH/PR/EP/OF/IF 等）由服务层忽略。
      * 过滤条件与数据排行一致：排除软删赛事/比赛/统计行与不计入排行的比赛，
      * 并排除私人赛事（任务 #67：{@code event_scope='official'}）。
-     * 每行 {@code [player_id, position]}。
+     * 每行 {@code [player_id, position, games]}。
      */
-    @Query(value = "SELECT q.player_id, q.position FROM ("
-            + "SELECT f.player_id AS player_id, UPPER(TRIM(f.position)) AS position "
+    @Query(value = "SELECT q.player_id, q.position, COUNT(DISTINCT q.game_id) FROM ("
+            + "SELECT f.player_id AS player_id, f.game_id AS game_id, "
+            + "CASE WHEN UPPER(TRIM(f.position)) IN ('XF1', 'XF2') THEN 'XF' ELSE UPPER(TRIM(f.position)) END AS position "
             + "FROM bs_game_fielding_pos_stat f "
             + "INNER JOIN bs_game g ON f.game_id = g.id "
             + "INNER JOIN bs_event e ON g.event_id = e.id "
@@ -96,7 +98,9 @@ extends JpaRepository<GamePlayerStat, Long> {
             + "AND COALESCE(g.include_stats_in_ranking, true) = true "
             + "AND COALESCE(e.event_scope, 'official') = 'official' "
             + "UNION "
-            + "SELECT s.player_id, UPPER(TRIM(s.position)) FROM bs_game_player_stat s "
+            + "SELECT s.player_id, s.game_id, "
+            + "CASE WHEN UPPER(TRIM(s.position)) IN ('XF1', 'XF2') THEN 'XF' ELSE UPPER(TRIM(s.position)) END "
+            + "FROM bs_game_player_stat s "
             + "INNER JOIN bs_game g ON s.game_id = g.id "
             + "INNER JOIN bs_event e ON g.event_id = e.id "
             + "INNER JOIN bs_player p ON s.player_id = p.id AND p.deleted_at IS NULL "
@@ -106,7 +110,9 @@ extends JpaRepository<GamePlayerStat, Long> {
             + "AND COALESCE(e.event_scope, 'official') = 'official' "
             + "AND s.position IS NOT NULL AND TRIM(s.position) <> '' "
             + "UNION "
-            + "SELECT s.player_id, UPPER(TRIM(s.first_position)) FROM bs_game_player_stat s "
+            + "SELECT s.player_id, s.game_id, "
+            + "CASE WHEN UPPER(TRIM(s.first_position)) IN ('XF1', 'XF2') THEN 'XF' ELSE UPPER(TRIM(s.first_position)) END "
+            + "FROM bs_game_player_stat s "
             + "INNER JOIN bs_game g ON s.game_id = g.id "
             + "INNER JOIN bs_event e ON g.event_id = e.id "
             + "INNER JOIN bs_player p ON s.player_id = p.id AND p.deleted_at IS NULL "
