@@ -7,7 +7,7 @@
 //   3) 管理域读取显式带 X-Scope-Context: manage（门户壳不自动附加）。
 //   4) code=1000(no_data) 走空态不报错（isSuccessCode 1000-1999 成功 + myManagedTeams 非数组回 []）。
 //   5) e2e testid 契约（任务 #40 定案）：my-team-switcher / my-team-option-{teamId} / my-team-roster /
-//      my-team-stats / my-team-actions（含快速记录→/admin/events）/ my-team-empty；默认选第一队；
+//      my-team-stats / my-team-actions（含快速记录→门户 my-team/quick-record）/ my-team-empty；默认选第一队；
 //      率值字串原样呈现（不走 formatStatsRate）。
 //   6) 五语 portal.myTeam.* 键齐全；myteam 组件相对 import 必须可解析（防目录深度批量错位）。
 // 运行：cd bsball-frontend && node --test tests/portalMyTeam.test.mjs
@@ -135,13 +135,15 @@ test('数据：player-stats 唯一来源，率值字串原样呈现（e2e 契约
   assert.ok(src.includes('GameDetailFieldSettingsDrawer'), '未复用数据项调整抽屉');
 });
 
-test('e2e testid 契约：七个 testid 齐备，快速记录落 /admin/events，默认第一队', () => {
+test('e2e testid 契约：七个 testid 齐备，快速记录落门户 quick-record，默认第一队', () => {
   const page = read('views/portal/PortalMyTeam.vue');
   for (const id of ['my-team-switcher', 'my-team-roster', 'my-team-stats', 'my-team-actions', 'my-team-empty', 'my-team-quick-record', 'my-team-scope-toggle']) {
     assert.ok(page.includes(`data-testid="${id}"`), `缺少 testid ${id}`);
   }
   assert.ok(page.includes(':data-testid="`my-team-option-${team.id}`"'), '缺少逐队选项 testid');
-  assert.ok(page.includes("router.push(adminPath('events'))"), '快速记录未落 /admin/events 域');
+  // #770：快速记录改为进门户独立页 my-team/quick-record（不再跳管理端赛事域）
+  assert.ok(page.includes("path: portalPath('my-team/quick-record')"), '快速记录未落门户 quick-record 页');
+  assert.ok(!page.includes("router.push(adminPath('events'))"), '快速记录仍跳管理端 /admin/events');
   assert.ok(page.includes('selectedTeamId.value = hit ? hit.id : list[0].id'), '未默认选第一队');
 });
 

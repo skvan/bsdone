@@ -669,6 +669,55 @@
         "isHome": "홈",
         "isAway": "원정"
       },
+      "quickRecord": {
+        "title": "빠른 기록",
+        "lead": "우리 팀의 비공개 경기를 기록하고 선수 데이터, 최근 성적, 성장 곡선을 확인하세요.",
+        "back": "MY TEAM으로 돌아가기",
+        "teamTag": "팀",
+        "officialBadge": "공식(official)",
+        "checking": "MY TEAM 권한을 확인하는 중…",
+        "switchTeam": "팀 전환",
+        "loadTeamsFailed": "팀 목록을 불러오지 못했습니다",
+        "emptyTeams": "관리할 수 있는 팀이 없습니다",
+        "emptyTeamsDesc": "팀 관리자에게 팀 추가를 요청하거나 먼저 마이 홈으로 이동하세요.",
+        "sections": {
+          "games": "빠른 기록 경기",
+          "gamesDesc": "비공개 경기를 새로 만들고, 진행 중인 경기를 이어서 기록하거나, 종료된 경기의 기록표를 확인하세요.",
+          "stats": "우리 팀 선수 데이터",
+          "statsDesc": "우리 팀의 비공개 경기만 집계합니다(타격 / 투구 / 수비). 행을 클릭하면 선수 상세를 볼 수 있습니다.",
+          "growth": "선수 커리어 / 최근 / 성장 곡선",
+          "growthDesc": "선수를 선택하면 커리어 합계, 최근 5 / 10 / 20경기 집계, 경기별 성장 곡선을 확인할 수 있습니다."
+        },
+        "growth": {
+          "selectPlayer": "선수 선택",
+          "playersEmpty": "이 팀에 표시할 데이터가 있는 선수가 없습니다",
+          "playersLoadFailed": "선수 목록을 불러오지 못했습니다",
+          "loadFailed": "경기 로그를 불러오지 못했습니다",
+          "loadDenied": "이 팀 선수의 경기 로그를 볼 권한이 없습니다",
+          "noGames": "이 선수는 아직 비공개 경기 출전 기록이 없습니다",
+          "careerTitle": "커리어 합계(비공개 경기)",
+          "careerFromLogNote": "선수 통계 행에 전체 카운트가 없어 위 합계는 경기 로그 누적 기준입니다.",
+          "recentTitle": "최근 {n}경기 집계",
+          "recentRangeLabel": "최근 경기 범위 선택",
+          "recentOption": "최근 {n}경기",
+          "chartTitle": "성장 곡선",
+          "chartWindowNote": "최근 {points}경기 · 누적 안타와 {window}경기 이동 평균 안타(경기당)",
+          "chartCumulativeHits": "누적 안타",
+          "chartRollingAvg": "{n}경기 이동 평균 안타(경기당)",
+          "chartSummary": "최근 {games}경기 누적 안타 {hits}개, {window}경기 이동 평균 안타 {rolling}개(경기당), 커리어 타율 {avg}.",
+          "chartAria": "성장 곡선 꺾은선 그래프: {summary}",
+          "tooltipDate": "날짜",
+          "metrics": {
+            "games": "경기",
+            "pa": "타석",
+            "ab": "타수",
+            "h": "안타",
+            "hr": "홈런",
+            "rbi": "타점",
+            "avg": "타율"
+          }
+        }
+      },
       "privateGames": {
         "title": "비공개 기록",
         "desc": "이 팀 전용의 비공개 경기입니다. 홈/원정 두 팀 관련 계정만 볼 수 있으며 랭킹과 공식 통계에는 포함되지 않습니다.",

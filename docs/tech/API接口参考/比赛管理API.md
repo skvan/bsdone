@@ -656,6 +656,15 @@ EventService --> EventRepository
 - 返回：`PageResult`（`list/total`），行字段：`id/eventId/eventName/gameTime/gameday/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName`——`eventName` 由 eventId→Event.name 映射；对手名含已解散球队（`findByIdInIncludingDissolved`，历史对手仍可读，照 standings 队名口径）；`isHome` 由主/客判断后端算好。总数 0 时返回 `code=1000, msg=no_data` 与空分页。
 - 参考：`TeamApi.java` officialGames/officialGameRow、`GameRepository.findOfficialGamesForTeam`
 
+### GET /team/{teamId}/private-player-game-log（MY TEAM 私人纪录逐场日志，Issue #770）
+
+- 用途：MY TEAM 球员数据页「私人纪录」口径的逐场日志（球员在球队私人赛事 `team_private` 中的比赛记录）。公开 `GET /player/{id}/stats/game-log` 与俱乐部主页 `player-stats` 的 `gameLog` 已收口为仅 official，不再包含私人快录比赛，私人数据走本端点。
+- 守卫（顺序照 private-games）：`assertCanManageTeam(teamId)` → `requiredTenantId()` → 球队归属校验（`findById(teamId)` 不存在/软删/租户不符 → 400「球队不存在或不属于当前租户」）→ `playerId == null` → 400「playerId 不能为空」。未登记 `sys_api`（与 private-games 一致，非 guest 面）。
+- 查询参数：`playerId`（必填 Long）、`limit`（可选 Integer，缺省或 `<=0` → 30，上限 100）、`gameMode`（可选 String，归一化 `BASEBALL`/`SOFTBALL`，非法值不过滤）。
+- 口径：`s.player_id=playerId`、`e.tenant_id=当前租户`、比赛与赛事未软删、`e.event_scope='team_private'`、`s.team_id=teamId`；**不过滤 `include_stats_in_ranking`**（私人快录比赛默认不计排行仍须展示）；`gameMode` 走共享 `gameModeFilter`（赛事空值回退 BASEBALL）；排序 `g.gameday DESC NULLS LAST, g.id DESC` 后下推 `LIMIT`。
+- 返回：始终数组 `Result.ok(List<PlayerGameLogEntryDTO>)`（空列表仍 `code=200`，不用 `okEmpty`）；元素与 `GET /player/{id}/stats/game-log` 同形：`gameId/eventId/gameday/eventName/homeTeamId/awayTeamId/homeScore/awayScore/teamId/teamName/isHome/batting/pitching/fielding`，由 `StatsService.toGameLogEntries` 映射；列定义复用 `PlayerStatsMapper.xml` 的 `gameLogColumnsFrom`（与公开 game-log 共用 SELECT/FROM/JOIN，WHERE 各自拼装）。
+- 参考：`TeamApi.java` privatePlayerGameLog、`StatsService.getTeamPrivatePlayerGameLog`、`PlayerStatsMapper.selectPrivatePlayerGameLog`（XML 同名 select）、测试 `TeamApiPrivatePlayerGameLogTest` / `StatsServicePrivateGameLogTest` / `PlayerStatsMapperSqlTest`
+
 ### 归属校验与可见性
 
 - 写入守卫（`ResourceGuard.hasQuickRecordGrantForGame`）：比赛所属赛事 `event_scope=team_private` 时，quick_record 通道要求操作者绑定球队含**主队**才可写（save-live / live-snapshot / lineup-snapshot 全走此守卫）；正式比赛沿用既有「或」口径不变；不受限 admin 直通。读取端（PR #813 评审 Minor 7 修正：原描述「限主队∨客队∨admin」与实现不符）：比赛详情 `GET /game/{id}` 与 live-snapshot 读在非 manage 上下文按 id 直达宽读（仅存在性/租户校验，无主队∨客队限制，弱边界与下方「公开记分页按比赛 ID 直达仍可看」标注同源）；管理上下文名册/球员统计由既有 manage 域查询（visibleEventIds 可见域）天然包含。

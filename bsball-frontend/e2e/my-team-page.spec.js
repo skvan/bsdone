@@ -4,14 +4,14 @@ import { test, expect } from '@playwright/test';
 // 架构事实（对齐任务 #39 实现，勿凭猜断）：
 //   - 名册唯一来源：GET /player/list?teamId={id}（playerApi.list scope:manage），名册 tab 默认激活
 //   - 数据唯一来源：GET /team/{teamId}/player-stats，「球员数据」tab 为 lazy —— 激活后才请求
-//   - 球队切换器：GET /team/my-managed 清单，默认第一队；管理动作「快速记录」→ adminPath('events')
+//   - 球队切换器：GET /team/my-managed 清单，默认第一队；管理动作「快速记录」→ 门户 quick-record 页（#770）
 //
 // ── testid 契约（与 #39 页面实现对齐）──────────────────────────
 //   [data-testid="my-team-switcher"]        球队切换器容器
 //   [data-testid="my-team-option-{teamId}"] 切换器内各球队选项（可点击；默认选中第一队）
 //   [data-testid="my-team-roster"]          名册区（name/背号/守位 可见）
 //   [data-testid="my-team-stats"]           数据区（率值字符串原样呈现，如 avg '0.333'、era '2.45'）
-//   [data-testid="my-team-actions"]         管理动作入口区（含「快速记录」，点击进入管理端赛事域）
+//   [data-testid="my-team-actions"]         管理动作入口区（含「快速记录」，点击进入门户 quick-record 页）
 //   [data-testid="my-team-empty"]           无管理球队空态（my-managed 回 code=1000/no_data 或 []）
 //
 // API 契约：GET /team/my-managed → [{id,name,shortName,logo,leagueId}]；
@@ -157,15 +157,17 @@ test('名册：字段齐全（姓名/背号/守位），默认第一队两行', 
   await expect(roster).toContainText('C');
 });
 
-test('管理动作入口：含快速记录入口，点击进入管理端赛事域', async ({ page }) => {
+test('管理动作入口：含快速记录入口，点击进入门户 quick-record 页', async ({ page }) => {
   await openMyTeam(page);
   const actions = page.getByTestId('my-team-actions');
   await expect(actions).toBeVisible({ timeout: 20000 });
   const quickEntry = actions.getByRole('link', { name: /快速记录/ }).or(actions.getByRole('button', { name: /快速记录/ }));
   await expect(quickEntry.first()).toBeVisible();
   await quickEntry.first().click();
-  // 管理动作落地管理端赛事域（adminPath('events')）
-  await expect(page).toHaveURL(/\/bs-ball\/bs-ball\/admin\/events/, { timeout: 15000 });
+  // #770：管理动作落地门户独立页（portalPath('my-team/quick-record')），不再跳管理端赛事域
+  await expect(page).toHaveURL(/\/bs-ball\/bs-ball\/my-team\/quick-record/, { timeout: 15000 });
+  await expect(page).not.toHaveURL(/\/admin\/events/);
+  await expect(page.getByTestId('qr-team-tag')).toBeVisible({ timeout: 15000 });
 });
 
 test('空结果：my-managed 回 code=1000/no_data → 空态呈现，不报错', async ({ page }) => {

@@ -83,7 +83,7 @@
   - 选了球队只查该队；全部球队时查全部代表球队。
   - 选了联盟未选赛事时保留该联盟全部赛事；选了具体赛事只保留该赛事；逐场返回实际代表球队。
   - 赛事的运动类型必须与当前 `gameMode` 一致。
-- `recentGames[]`：当前球队/联盟/赛事范围内最近 3 场个人比赛记录（先过滤再取 3 场），逐场返回实际代表球队；不受「仅计入排行的比赛」限制。
+- `recentGames[]`：当前球队/联盟/赛事范围内最近 3 场个人比赛记录（先过滤再取 3 场），逐场返回实际代表球队；不受「仅计入排行的比赛」限制（Issue #770 起与 gameLog 同一口径：仅 official 赛事，恒排除 `team_private` 私人赛事）。
 
 数据口径：
 
@@ -98,7 +98,7 @@
 9. 总体评价：按新口径（能力评估 + 季度快照）计算。本人统计取当前范围比赛行，按场次权重 w=d^k（d 按联盟赛季场次自动计算）加权；对比池与阈值按「租户 + 运动类型 + 联盟桶」季度快照冻结，不现场重算；只有本人新比赛或统计修订才更新本人评分，其他人比赛不影响你。分项按加权百分位与有效样本量 n_eff 向联盟中位 50 收缩；角色按最近 10 场出场判定（投手≥2 场登板且≥3 局，二刀流另需≥25 PA）；守备雷达统一 5 轴（FPCT、TC/G、PO/G、A/G、RF/9），不含 DP/G；橄榄型目标分布 D 5% / C 15% / C+ 25% / B 25% / B+ 15% / A 10% / A+ 4% / S 1%。
 11. 打击落点：按当前范围（球队/联盟/赛事集合、运动类型、仅计入排行的比赛）取 `bs_hit_spray` 记录；外野按落点相对本垒的极角分 7 条扇带，内野单列一区，详见独立接口。
 10. 生涯里程碑：前端仅在 `milestones` 模块启用时按需请求独立接口；全租户生涯，跨全部赛事与代表球队；只汇总计入排行且赛事类型为 `official` 的比赛日志（`event_scope`，与生涯合计同口径；PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑），且不按棒球/垒球模式过滤。累计与时间线使用同一份日志；时间线从系统记录的最早比赛开始，不能补齐系统外历史。
-12. 数据统计：本人统计与范围解析同顶部范围（`teamId`/`leagueId`/`eventId`/`gameMode`）；生涯合计、按赛季与钻取仅汇总计入排行的比赛（`include_stats_in_ranking`）且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计），范围比赛日志与旧个人详情页一致包含全部有统计行的比赛（先按球队/赛事集合过滤再取最近 30 场）。按赛季与钻取使用同一范围过滤（球队维度只统计该队，联盟/赛事展开为赛事集合）；钻取 `domain` 只接受 `batting` / `pitching` / `fielding`，指标名沿用 `/api/player/{id}/stats/drill-down/*` 的 `metric` 白名单。
+12. 数据统计：本人统计与范围解析同顶部范围（`teamId`/`leagueId`/`eventId`/`gameMode`）；生涯合计、按赛季与钻取仅汇总计入排行的比赛（`include_stats_in_ranking`）且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计），范围比赛日志与旧个人详情页一致包含全部有统计行的比赛（先按球队/赛事集合过滤再取最近 30 场；Issue #770 口径收口：恒排除 `team_private` 私人赛事、仅 official 口径，仍保留 D2「不计入排行仍展示」豁免——不过滤 `include_stats_in_ranking`；私人赛事逐场日志改走 MY TEAM 专属端点 `GET /team/{teamId}/private-player-game-log`）。按赛季与钻取使用同一范围过滤（球队维度只统计该队，联盟/赛事展开为赛事集合）；钻取 `domain` 只接受 `batting` / `pitching` / `fielding`，指标名沿用 `/api/player/{id}/stats/drill-down/*` 的 `metric` 白名单。
 
 ## GET /api/account/clubhouse/milestones
 
@@ -163,7 +163,7 @@
 
 - `stats`：当前范围 `batting` / `pitching` / `fielding` 的生涯合计 Map（与驾驶舱聚合 `stats` 同构，字段同 `/api/player/{id}/stats`）。
 - `bySeason[]`：当前范围按赛季/赛事分组的列表，结构与 `/api/player/{id}/stats/by-season` 一致（`eventId`、`eventName`、`season`、`teamNames`、`batting` / `pitching` / `fielding`）；`teamNames` 按所选球队过滤。
-- `gameLog[]`：当前范围最近 30 场有统计行的比赛日志，结构与 `/api/player/{id}/stats/game-log` 一致（含 `batting` / `pitching` / `fielding` 分场数据）。
+- `gameLog[]`：当前范围最近 30 场有统计行的比赛日志，结构与 `/api/player/{id}/stats/game-log` 一致（含 `batting` / `pitching` / `fielding` 分场数据）；Issue #770 口径收口：仅 official 赛事（恒排除 `team_private` 私人赛事），仍保留 D2「不计入排行仍展示」豁免（不过滤 `include_stats_in_ranking`）；私人数据走 MY TEAM 专属端点/页面（`GET /team/{teamId}/private-player-game-log`，见 比赛管理API.md）。
 
 ## GET /api/account/clubhouse/player-stats/drill-down/{domain}
 

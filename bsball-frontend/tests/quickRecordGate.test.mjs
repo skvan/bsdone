@@ -91,6 +91,26 @@ test('guards：既有 needAuth 流程尊重 meta.feature，quick_record 走共�
   const featureAt = src.indexOf('const requiredFeature = to.meta?.feature;');
   const canAccessAt = src.indexOf('!auth.canAccess(to.path)');
   assert.ok(featureAt >= 0 && canAccessAt > featureAt, 'feature 闸门须先于 canAccess 判定');
+  // M-1：quick_record feature 闸门通过后置标志，跳过后续 canAccess 菜单复核（无 admin events 菜单的球队负责人主路径可达）
+  assert.ok(src.includes('let quickRecordGatePassed = false;'), 'M-1 缺少 quick_record 闸门通过标志');
+  assert.ok(
+    src.includes('!quickRecordGatePassed && !auth.canAccess(to.path)'),
+    'M-1 quick_record 闸门通过后未跳过 canAccess 菜单复核'
+  );
+});
+
+test('M-1 路由：AdminGameDetail 带 meta.quickRecordAccess（无 meta.feature），guards 免 admin events 菜单放行', () => {
+  const router = read('router/index.js');
+  const line = router.split('\n').find((l) => l.includes("name: 'AdminGameDetail'"));
+  assert.ok(line, '缺少 AdminGameDetail 路由');
+  assert.ok(line.includes('meta: { quickRecordAccess: true }'), 'AdminGameDetail 缺少 quickRecordAccess 标记');
+  assert.ok(!line.includes('feature'), 'AdminGameDetail 不得加 meta.feature（避免误伤仅 events 菜单管理员）');
+  const guards = read('router/guards.js');
+  assert.ok(guards.includes('to.meta?.quickRecordAccess === true'), 'guards 未识别 quickRecordAccess 路由标记');
+  assert.ok(
+    guards.includes('quickRecordGatePassed = hasQuickRecordGate(auth.user, (code) => auth.hasPerm(code));'),
+    'quickRecordAccess 路由未按 hasQuickRecordGate 放行'
+  );
 });
 
 test('legacy-meta：快速记录页标题已登记（简体中文）', () => {

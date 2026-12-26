@@ -26,6 +26,7 @@ import com.bsball.common.PageResult;
 import com.bsball.common.Result;
 import com.bsball.model.dto.GameResponseDTO;
 import com.bsball.model.dto.ManagedTeamDto;
+import com.bsball.model.dto.PlayerGameLogEntryDTO;
 import com.bsball.model.dto.TeamOptionDto;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.EventTeam;
@@ -37,6 +38,7 @@ import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.ResourceGuard;
+import com.bsball.service.StatsService;
 import com.bsball.service.TeamService;
 import com.bsball.service.TenantQueryPolicyService;
 import jakarta.validation.Valid;
@@ -71,6 +73,7 @@ public class TeamApi {
     private final EventTeamRepository eventTeamRepository;
     private final ResourceGuard resourceGuard;
     private final TenantQueryPolicyService tenantQueryPolicyService;
+    private final StatsService statsService;
 
     @GetMapping(value={"/select-options"})
     public Result<List<TeamOptionDto>> selectOptions() {
@@ -180,6 +183,36 @@ public class TeamApi {
         data.put("games", games);
         data.put("opponentOptions", opponents);
         return Result.ok(data);
+    }
+
+    /**
+     * Issue #770：MY TEAM 私人纪录逐场日志（球员在球队私人赛事 team_private 中的比赛日志）。
+     * <p>守卫顺序照 private-games：assertCanManageTeam → requiredTenantId → 球队归属校验
+     * （不存在/软删/租户不符 → 400「球队不存在或不属于当前租户」）→ playerId 必填
+     * （缺失 → 400「playerId 不能为空」）。</p>
+     * <p>参数：playerId（必填）、limit（可选，缺省或 &lt;=0 → 30，上限 100）、
+     * gameMode（可选，归一化后按赛事 gameMode 过滤）。</p>
+     * <p>口径：仅 event_scope='team_private' 且 s.team_id=teamId 的比赛，不过滤
+     * include_stats_in_ranking（私人快录默认不计排行仍展示）；列定义与公开 game-log 共用
+     * gameLogColumnsFrom，返回元素复用 PlayerGameLogEntryDTO，始终数组。</p>
+     */
+    @GetMapping(value={"/{teamId}/private-player-game-log"})
+    public Result<List<PlayerGameLogEntryDTO>> privatePlayerGameLog(@PathVariable Long teamId,
+            @RequestParam(required=false) Long playerId,
+            @RequestParam(required=false) Integer limit,
+            @RequestParam(required=false) String gameMode) {
+        this.resourceGuard.assertCanManageTeam(teamId);
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        Team team = this.teamRepository.findById(teamId).orElse(null);
+        if (team == null || team.getDeletedAt() != null || !Objects.equals(team.getTenantId(), Long.valueOf(tid))) {
+            throw new BusinessException(400, "球队不存在或不属于当前租户");
+        }
+        if (playerId == null) {
+            throw new BusinessException(400, "playerId 不能为空");
+        }
+        int effectiveLimit = (limit == null || limit <= 0) ? 30 : Math.min(limit, 100);
+        return Result.ok(this.statsService.getTeamPrivatePlayerGameLog(
+                Long.valueOf(tid), teamId, playerId, effectiveLimit, gameMode));
     }
 
     /**
@@ -329,7 +362,7 @@ public class TeamApi {
     }
 
     @Generated
-    public TeamApi(TeamService teamService, EventRepository eventRepository, GameRepository gameRepository, TeamRepository teamRepository, EventTeamRepository eventTeamRepository, ResourceGuard resourceGuard, TenantQueryPolicyService tenantQueryPolicyService) {
+    public TeamApi(TeamService teamService, EventRepository eventRepository, GameRepository gameRepository, TeamRepository teamRepository, EventTeamRepository eventTeamRepository, ResourceGuard resourceGuard, TenantQueryPolicyService tenantQueryPolicyService, StatsService statsService) {
         this.teamService = teamService;
         this.eventRepository = eventRepository;
         this.gameRepository = gameRepository;
@@ -337,6 +370,7 @@ public class TeamApi {
         this.eventTeamRepository = eventTeamRepository;
         this.resourceGuard = resourceGuard;
         this.tenantQueryPolicyService = tenantQueryPolicyService;
+        this.statsService = statsService;
     }
 }
 

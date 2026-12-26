@@ -670,6 +670,55 @@
         "isHome": "ホーム",
         "isAway": "ビジター"
       },
+      "quickRecord": {
+        "title": "クイック記録",
+        "lead": "自チームのプライベート試合を記録し、選手データ・直近成績・成長曲線を確認できます。",
+        "back": "MY TEAM に戻る",
+        "teamTag": "チーム",
+        "officialBadge": "公式（official）",
+        "checking": "MY TEAM の権限を確認しています…",
+        "switchTeam": "チームを切り替え",
+        "loadTeamsFailed": "チーム一覧の読み込みに失敗しました",
+        "emptyTeams": "管理できるチームがありません",
+        "emptyTeamsDesc": "チーム管理者にチームへの追加を依頼するか、まずマイホームへ移動してください。",
+        "sections": {
+          "games": "クイック記録の試合",
+          "gamesDesc": "プライベート試合の新規作成、進行中の試合の記録再開、終了試合の記録表表示ができます。",
+          "stats": "自チームの選手データ",
+          "statsDesc": "自チームのプライベート試合のみを集計します（打撃 / 投球 / 守備）。行をクリックすると選手詳細を表示します。",
+          "growth": "選手キャリア / 直近 / 成長曲線",
+          "growthDesc": "選手を選択すると、キャリア合計、直近 5 / 10 / 20 試合の集計、試合ごとの成長曲線を表示します。"
+        },
+        "growth": {
+          "selectPlayer": "選手を選択",
+          "playersEmpty": "表示できるデータのある選手がこのチームにいません",
+          "playersLoadFailed": "選手一覧の読み込みに失敗しました",
+          "loadFailed": "試合ログの読み込みに失敗しました",
+          "loadDenied": "このチームの選手試合ログを表示する権限がありません",
+          "noGames": "この選手にはプライベート試合の出場記録がありません",
+          "careerTitle": "キャリア合計（プライベート試合）",
+          "careerFromLogNote": "選手統計行に完全なカウントが含まれていないため、上記の合計は試合ログから集計しています。",
+          "recentTitle": "直近 {n} 試合の集計",
+          "recentRangeLabel": "直近の試合範囲を選択",
+          "recentOption": "直近 {n} 試合",
+          "chartTitle": "成長曲線",
+          "chartWindowNote": "直近 {points} 試合 · 累計安打と {window} 試合移動平均安打（1試合あたり）",
+          "chartCumulativeHits": "累計安打",
+          "chartRollingAvg": "{n} 試合移動平均安打（1試合あたり）",
+          "chartSummary": "直近 {games} 試合で累計安打 {hits} 本、{window} 試合移動平均安打 {rolling}（1試合あたり）、キャリア打率は {avg} です。",
+          "chartAria": "成長曲線の折れ線グラフ：{summary}",
+          "tooltipDate": "日付",
+          "metrics": {
+            "games": "試合数",
+            "pa": "打席",
+            "ab": "打数",
+            "h": "安打",
+            "hr": "本塁打",
+            "rbi": "打点",
+            "avg": "打率"
+          }
+        }
+      },
       "privateGames": {
         "title": "プライベート記録",
         "desc": "本チーム専用のプライベート試合。ホーム／アウェイ両チームの関連アカウントのみ閲覧でき、ランキングと公式統計には含まれません。",

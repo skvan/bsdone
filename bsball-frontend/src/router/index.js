@@ -35,6 +35,8 @@ import PortalRegionSelect from '../views/portal/PortalRegionSelect.vue';
 import PortalEntry from '../views/portal/PortalEntry.vue';
 // 任务 #39：MY TEAM 页（球队负责人门户管理域：名册/数据/单人明细）
 import PortalMyTeam from '../views/portal/PortalMyTeam.vue';
+// Issue #770：MY TEAM 快速记录独立门户页（只需门户登录 + MY TEAM 资格闸门，不依赖 admin events 菜单）
+import PortalMyTeamQuickRecord from '../views/portal/PortalMyTeamQuickRecord.vue';
 import PortalLayout from '../components/portal/PortalLayout.js';
 import News from '../views/portal/News.js';
 import NoticeDetail from '../views/portal/NoticeDetail.js';
@@ -161,6 +163,8 @@ const routes = [
         { path: 'me', name: 'PortalClubhouse', component: PortalClubhouse, meta: { title: '我的主场', requiresPortalAuth: true } },
         // 任务 #39：MY TEAM（资格闸门在页内用 useMyTeamAccess 判定，无资格导 /me）
         { path: 'my-team', name: 'PortalMyTeam', component: PortalMyTeam, meta: { titleKey: 'portal.myTeam.title', requiresPortalAuth: true } },
+        // Issue #770：快速记录独立页（门户内，仅我方球队侧私人维度；资格闸门在页内 useMyTeamAccess）
+        { path: 'my-team/quick-record', name: 'PortalMyTeamQuickRecord', component: PortalMyTeamQuickRecord, meta: { titleKey: 'portal.myTeam.quickRecord.title', requiresPortalAuth: true } },
         { path: 'account/profile', name: 'PortalAccountProfile', component: PortalAccountProfile },
         { path: 'account/login', name: 'PortalAccountLogin', component: AccountLogin },
         { path: 'account/register', name: 'PortalRegister', component: Register },
@@ -231,7 +235,7 @@ const routes = [
             { path: 'events/:eventId/games/:gameId/quick', name: 'AdminLiveGameQuickRecord', component: () => import('../views/admin/LiveGameQuickRecord.vue'), meta: { feature: 'quick_record' } },
             { path: 'events/:eventId/games/:gameId/lineup', name: 'AdminGameLiveLineupGame', component: LiveGameLineupBoard },
             { path: 'events/:eventId/games/:gameId/watch', name: 'AdminGameLiveWatch', component: LiveGameWatch },
-            { path: 'events/:eventId/games/:gameId', name: 'AdminGameDetail', component: GameDetail },
+            { path: 'events/:eventId/games/:gameId', name: 'AdminGameDetail', component: GameDetail, meta: { quickRecordAccess: true } },
             { path: 'events/:eventId/games/live', name: 'AdminGameLiveLineup', component: LiveGameLineupBoard },
             { path: 'history-records', name: 'AdminHistoryRecords', component: HistoryRecordList },
             { path: 'highlight-moments', name: 'AdminHighlightMoments', component: HighlightMomentList },
