@@ -328,8 +328,7 @@ function awardMeta(award) {
     return `${t('honors.stats.era')} ${formatValue(stats?.era)} · ${t('honors.stats.so')} ${formatValue(stats?.so)}`;
   }
   if (kind === 'fielding') {
-    const base = `${t('honors.stats.tcPct')} ${formatValue(stats?.tcPct)}`;
-    return stats?.ggScore == null ? base : `${base} · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`;
+    return `${t('honors.stats.tcPct')} ${formatValue(stats?.tcPct)}`;
   }
   return `${t('honors.stats.ops')} ${formatValue(stats?.ops)} · ${t('honors.stats.hr')} ${formatValue(stats?.hr)}`;
 }

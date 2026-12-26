@@ -202,7 +202,7 @@
               <span class="rule-title">{{ t('honors.ruleTitle') }}</span>
               <span class="rule-item">{{ t('honors.ruleAwards') }}</span>
               <span class="rule-item">{{ t('honors.ruleGoldGlove', { minInnings: goldGloveInningFloor, minGames: data.goldGloveMinGames ?? 0 }) }}</span>
-              <span class="rule-item">{{ t('honors.ruleSilver') }}</span>
+              <span class="rule-item">{{ t('honors.ruleSilver', { minPa: data.minPa ?? 0 }) }}</span>
             </div>
 
             <div class="award-heroes">
@@ -626,6 +626,9 @@ const dialogGroupLabel = computed(() => {
   if (target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE) {
     return t('honors.dialog.groupAwardGoldGlove');
   }
+  if (target?.kind === 'award' && target.source?.awardType === AWARD_SILVER_SLUGGER) {
+    return t('honors.dialog.groupAwardSilver');
+  }
   if (dialogIsMvp.value) {
     return t('honors.dialog.groupAwardMvp');
   }
@@ -999,8 +1002,7 @@ function extraLine(kind, stats) {
     return `${t('honors.stats.record')} ${formatValue(stats.w)}-${formatValue(stats.l)} · ${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.sv')} ${formatValue(stats.sv)}`;
   }
   if (kind === 'fielding') {
-    const base = `${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.inn')} ${formatValue(stats.inn)} · ${t('honors.stats.pb')} ${formatValue(stats.pb)}`;
-    return stats.ggScore == null ? base : `${base} · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`;
+    return `${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.inn')} ${formatValue(stats.inn)} · ${t('honors.stats.pb')} ${formatValue(stats.pb)}`;
   }
   return `${t('honors.stats.hr')} ${formatValue(stats.hr)} · ${t('honors.stats.rbi')} ${formatValue(stats.rbi)} · ${t('honors.stats.sb')} ${formatValue(stats.sb)} · ${t('honors.stats.pa')} ${formatValue(stats.pa)}`;
 }
@@ -1065,11 +1067,7 @@ function optionLabel(player) {
   const metric = dialogMetricKey.value;
   const stats = statsOf(player, statsKindOf(target?.source, target?.kind));
   const value = formatValue(stats?.[metric] ?? player?.score);
-  const composite =
-    target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE && stats?.ggScore != null
-      ? ` · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`
-      : '';
-  return `${base} · ${t(`honors.stats.${metric}`)} ${value}${composite}${conflictSuffix(player)}`;
+  return `${base} · ${t(`honors.stats.${metric}`)} ${value}${conflictSuffix(player)}`;
 }
 
 function conflictPositionOf(playerId) {

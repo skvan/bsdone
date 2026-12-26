@@ -133,10 +133,42 @@ class ClubhouseEvaluationServiceTest {
         assertNotNull(scores.get(7L).grade());
         assertNotNull(scores.get(7L).reliability());
         assertEquals("POSITION_PLAYER", scores.get(7L).role());
+        assertNotNull(scores.get(7L).battingScore());
+        assertNull(scores.get(7L).fieldingScore());
         assertNotNull(scores.get(8L));
         assertNotNull(scores.get(8L).score());
         verify(abilityMapper).selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null);
         verify(snapshotService).getOrCreateSnapshot(1L, "BASEBALL", 2L);
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：同时提取本次赛事打击/守备领域分（与个人主页该赛事卡片分一致）")
+    void evaluateEventOverallScoresExtractsDomainScores() {
+        ClubhouseAbilityStatRow row = battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0);
+        row.setPosition("C");
+        row.setDefInn(30.0);
+        row.setTc(20.0);
+        row.setPo(15.0);
+        row.setA(4.0);
+        row.setE(1.0);
+        row.setDp(1.0);
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null))
+                .thenReturn(List.of(row));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", 7L, null, List.of(11L), null))
+                .thenReturn(List.of(row));
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(snapshot());
+
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> batch =
+                service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL");
+        Map<String, Object> scoped = service.buildScoped(7L, "BASEBALL", Map.of(), "C",
+                List.of(11L), List.of(), "本次赛事");
+
+        ClubhouseEvaluationService.EventOverallScore score = batch.get(7L);
+        assertNotNull(score);
+        assertNotNull(score.battingScore());
+        assertNotNull(score.fieldingScore());
+        assertEquals(domainScore(scoped, "batting"), score.battingScore());
+        assertEquals(domainScore(scoped, "fielding"), score.fieldingScore());
     }
 
     @Test
@@ -183,6 +215,20 @@ class ClubhouseEvaluationServiceTest {
         assertEquals(overall.get("grade"), batch.get(7L).grade());
         assertEquals(overall.get("reliability"), batch.get(7L).reliability());
         assertEquals(overall.get("role"), batch.get(7L).role());
+        assertEquals(domainScore(scoped, "batting"), batch.get(7L).battingScore());
+        assertNull(batch.get(7L).fieldingScore());
+    }
+
+    private static Object domainScore(Map<String, Object> evaluation, String domain) {
+        if (evaluation == null || !(evaluation.get("cards") instanceof List<?> cards)) {
+            return null;
+        }
+        for (Object item : cards) {
+            if (item instanceof Map<?, ?> card && domain.equals(card.get("domain"))) {
+                return card.get("score");
+            }
+        }
+        return null;
     }
 
     private static ClubhouseAbilityStatRow battingRow(Long pid, long gameId, String day, Long leagueId,

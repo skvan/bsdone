@@ -50,7 +50,7 @@ const PUBLIC_HONORS = {
       awardType: 'GOLD_GLOVE', position: 'C',
       player: {
         playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
-        score: 98.5, qualified: true, stats: { tcPct: 98.5, ggScore: 99.1 }
+        score: 98.5, qualified: true, stats: { tcPct: 98.5, po: 120, a: 8, e: 1, dp: 2 }
       }
     },
     {
@@ -104,6 +104,7 @@ test('公开荣誉页：展示赛事荣誉与最佳阵容/奖项，可打开分�
   await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('陈伟');
   await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('综合 92');
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('陈昊');
+  await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).not.toContainText('综合分');
   await expect(page.locator('.honors-award-group').filter({ hasText: '银棒奖' })).toContainText('黄鑫');
 
   await page.locator('.honors-share-btn').click();
@@ -219,6 +220,21 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
       overallScore: 96, overallGrade: 'S'
     }
   };
+  const goldGloveCatcher = {
+    playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
+    score: 97.5, qualified: true,
+    stats: {
+      gp: 8, gs: 8, inn: 40, po: 60, a: 8, e: 2, dp: 3, pb: 0, catcherCs: 1, tcPct: '97.5'
+    }
+  };
+  const silverSluggerDh = {
+    playerId: 3, playerName: '黄鑫', number: '9', teamId: 2, teamName: '飞鹰',
+    score: 1.1, qualified: true,
+    stats: {
+      gp: 8, pa: 20, ab: 18, h: 7, hr: 3, rbi: 14, sb: 1,
+      avg: '.389', obp: '.450', slg: '.650', ops: '1.100'
+    }
+  };
   await page.route('**/bsball-server/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace('/bsball-server', '');
@@ -235,6 +251,14 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
           {
             awardType: 'MVP', position: '', recommended: mvpPitcher, selected: mvpPitcher,
             manual: false, qualified: true, candidates: [mvpPitcher]
+          },
+          {
+            awardType: 'GOLD_GLOVE', position: 'C', recommended: goldGloveCatcher, selected: goldGloveCatcher,
+            manual: false, qualified: true, candidates: [goldGloveCatcher]
+          },
+          {
+            awardType: 'SILVER_SLUGGER', position: 'DH', recommended: silverSluggerDh, selected: silverSluggerDh,
+            manual: false, qualified: true, candidates: [silverSluggerDh]
           }
         ],
         participants: [], version: 'v1'
@@ -270,7 +294,10 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
   await page.locator('.el-dialog').filter({ hasText: '替换球员' }).locator('.el-dialog__headerbtn').click();
   await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeHidden();
   await page.getByRole('tab', { name: '个人奖项' }).click();
-  await expect(page.locator('.rule-bar').last()).toContainText('MVP 按本次赛事个人主场综合评分最高选');
+  const awardsRuleBar = page.locator('.rule-bar').last();
+  await expect(awardsRuleBar).toContainText('MVP 按本次赛事个人主场综合评分最高选');
+  await expect(awardsRuleBar).toContainText('达标者按本次赛事守备综合评分排序');
+  await expect(awardsRuleBar).toContainText('打席达标（PA ≥ 6）者按本次赛事进攻综合评分排序');
   const mvpCard = page.locator('.mvp-card');
   await expect(mvpCard).toContainText('林峰');
   await expect(mvpCard).toContainText('综合评分 96（S）');
@@ -284,4 +311,32 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
     .filter({ hasText: 'MVP 候选球员（按综合评分排序）' })).toBeVisible();
   await expect(page.locator('.el-select-dropdown__item').filter({ hasText: '林峰' }).first())
     .toContainText('综合评分 96');
+  await page.locator('.el-dialog').filter({ hasText: '替换球员' }).locator('.el-dialog__headerbtn').click();
+  await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeHidden();
+
+  const goldGloveCard = page.locator('.award-card').filter({ hasText: '陈昊' });
+  await expect(goldGloveCard).toContainText('97.5');
+  await expect(goldGloveCard).toContainText('PO');
+  await expect(goldGloveCard).toContainText('60');
+  await expect(goldGloveCard).not.toContainText('综合分');
+  await goldGloveCard.getByRole('button', { name: '替换' }).click();
+  await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeVisible();
+  await page.locator('.dialog-select').click();
+  await expect(page.locator('.el-select-group__title')
+    .filter({ hasText: '该奖项候选球员（达标者按守备综合评分排序）' })).toBeVisible();
+  const goldGloveOption = page.locator('.el-select-dropdown__item').filter({ hasText: '陈昊' }).first();
+  await expect(goldGloveOption).toContainText('守备率 97.5');
+  await expect(goldGloveOption).not.toContainText('综合分');
+  await page.locator('.el-dialog').filter({ hasText: '替换球员' }).locator('.el-dialog__headerbtn').click();
+  await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeHidden();
+
+  const silverSluggerCard = page.locator('.award-card').filter({ hasText: '黄鑫' });
+  await expect(silverSluggerCard).toContainText('1.100');
+  await silverSluggerCard.getByRole('button', { name: '替换' }).click();
+  await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeVisible();
+  await page.locator('.dialog-select').click();
+  await expect(page.locator('.el-select-group__title')
+    .filter({ hasText: '该奖项候选球员（打席达标者按进攻综合评分排序）' })).toBeVisible();
+  await expect(page.locator('.el-select-dropdown__item').filter({ hasText: '黄鑫' }).first())
+    .toContainText('OPS 1.100');
 });

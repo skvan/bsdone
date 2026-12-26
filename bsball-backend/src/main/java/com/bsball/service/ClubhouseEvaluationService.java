@@ -21,14 +21,22 @@ import org.springframework.stereotype.Service;
 public class ClubhouseEvaluationService {
     private static final String COMPARISON = "全租户生涯";
 
-    /** 赛事荣誉（最佳阵容/MVP）批量评分结果：个人主场综合评分、等级、可靠性与角色（仅本次赛事范围）。 */
-    public record EventOverallScore(Integer score, String grade, Double reliability, String role) {
+    /**
+     * 赛事荣誉批量评分结果（仅本次赛事范围）：综合评分、等级、可靠性与角色；
+     * {@code battingScore/fieldingScore} 为个人主场评价中本次赛事的打击/守备领域卡片分（无该领域数据或未给分时为 null）。
+     */
+    public record EventOverallScore(Integer score, String grade, Double reliability, String role,
+            Integer battingScore, Integer fieldingScore) {
         public EventOverallScore(Integer score, String grade) {
-            this(score, grade, null, null);
+            this(score, grade, null, null, null, null);
         }
 
         public EventOverallScore(Integer score, String grade, Double reliability) {
-            this(score, grade, reliability, null);
+            this(score, grade, reliability, null, null, null);
+        }
+
+        public EventOverallScore(Integer score, String grade, Double reliability, String role) {
+            this(score, grade, reliability, role, null, null);
         }
     }
 
@@ -75,11 +83,11 @@ public class ClubhouseEvaluationService {
     }
 
     /**
-     * 赛事荣誉（最佳阵容/MVP）：按「仅本次赛事」范围批量评估全部球员的个人主场综合评分。
+     * 赛事荣誉（最佳阵容/MVP/金手套/银棒奖）：按「仅本次赛事」范围批量评估全部球员的个人主场评分。
      * 与个人主页筛选该赛事同口径：本人统计行仅取本赛事，对比基准按赛事所属联盟桶季度快照；
      * 一次 IN 查询加载全部球员行后按球员分组复用评分公式，避免逐人查询。
      *
-     * @return playerId → 综合评分、等级、可靠性与角色；无统计行、快照缺失或无法评分（score 为空）的球员不返回
+     * @return playerId → 综合评分、等级、可靠性、角色及打击/守备领域分；无统计行、快照缺失或无法评分（score 为空）的球员不返回
      */
     public Map<Long, EventOverallScore> evaluateEventOverallScores(Long tenantId, Long eventId, Long leagueId,
             String gameMode) {
@@ -125,7 +133,28 @@ public class ClubhouseEvaluationService {
         Double reliability = overall.get("reliability") instanceof Number rel
                 ? Double.valueOf(rel.doubleValue()) : null;
         String role = overall.get("role") == null ? null : String.valueOf(overall.get("role"));
-        return new EventOverallScore(Integer.valueOf(value.intValue()), grade, reliability, role);
+        Map<String, Integer> domainScores = domainScoresOf(evaluation.get("cards"));
+        return new EventOverallScore(Integer.valueOf(value.intValue()), grade, reliability, role,
+                domainScores.get("batting"), domainScores.get("fielding"));
+    }
+
+    /** 从个人主场评价的领域卡片提取打击/守备分（按卡片 domain 索引；不可用卡片无 score 则跳过）。 */
+    private static Map<String, Integer> domainScoresOf(Object rawCards) {
+        if (!(rawCards instanceof List<?> cards)) {
+            return Map.of();
+        }
+        Map<String, Integer> scores = new LinkedHashMap<>();
+        for (Object item : cards) {
+            if (!(item instanceof Map<?, ?> card)) {
+                continue;
+            }
+            Object domain = card.get("domain");
+            Object score = card.get("score");
+            if (domain != null && score instanceof Number number) {
+                scores.put(String.valueOf(domain), Integer.valueOf(number.intValue()));
+            }
+        }
+        return scores;
     }
 
     /**

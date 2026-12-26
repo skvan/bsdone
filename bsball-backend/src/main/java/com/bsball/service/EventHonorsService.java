@@ -67,8 +67,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>个人奖项：MVP（本次赛事全部有综合评分的球员同池，取综合评分最高者，无打席门槛；同分依次按
  * 可靠性降序、球员 ID 升序）、最佳投手（ERA 升序 + IP 门槛）、金手套（按位置守备榜，
  * 硬门槛：守备局数 ≥ 场次 × 3 局、出场场次 ≥ ceil(场次 ÷ 2)、守备机会 ≥ 出场场次；达标者按
- * 综合分 = 守备率 + 2 × 场均守备局数排序，无人达标回落守备率榜首并标未达标；老赛事无逐位置
- * 数据时回落球员级守备榜）、银棒奖（各守位整体 OPS 达标榜首，不含投手、含 DH）。
+ * 本次赛事守备综合评分排序，无人达标回落同排序最高者并标未达标；不下发/不展示守备综合评分；
+ * 老赛事无逐位置数据时回落球员级守备榜）、银棒奖（各守位打席达标者按本次赛事进攻综合评分排序，
+ * 不含投手、含 DH；无人达标回落同排序最高者并标未达标）。
  * 位置类奖项（金手套/银棒奖）同类型内全局去重：同一球员只能占一个守位，人工行先占位，
  * 自动位置按候选稀缺度依次选人；MVP/最佳投手与跨奖项类型可兼得。
  * <p>持久化：仅保存人工调整行（最佳阵容 {@code bs_event_best_lineup_slot}、个人奖项
@@ -79,13 +80,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class EventHonorsService {
     private static final int CANDIDATE_LIMIT = 30;
     private static final int POOL_LIMIT = 500;
-    /** 金手套综合分 = 守备率 + 权重 × 场均守备局数（守备局数 ÷ 最多应赛场次）。 */
-    private static final double GOLD_GLOVE_WORKLOAD_WEIGHT = 2.0;
-    /** 金手套未达标回落排序：守备率降序 → 出场场次 → 球员 ID。 */
-    private static final Comparator<FieldingCandidate> GOLD_GLOVE_SAMPLE_ORDER = Comparator
-            .comparingDouble(FieldingCandidate::tcPct).reversed()
-            .thenComparing(Comparator.comparingInt(FieldingCandidate::gp).reversed())
-            .thenComparing(FieldingCandidate::playerId, Comparator.nullsLast(Long::compareTo));
     private static final String STATUS_ENDED = "ended";
     private static final String MODE_SOFTBALL = "SOFTBALL";
     private static final String POSITION_PITCHER = "P";
@@ -918,7 +912,7 @@ public class EventHonorsService {
         String number = player != null && player.getNumber() != null ? player.getNumber()
                 : context.numberByPlayer().get(playerId);
         Map<String, Object> stats = fielding == null ? new LinkedHashMap<>()
-                : new LinkedHashMap<>(this.fieldingStats(fielding, context));
+                : new LinkedHashMap<>(this.fieldingStats(fielding));
         EventHonorsPlayerDto base = new EventHonorsPlayerDto(playerId, name, number, teamId,
                 this.resolveTeamName(teamId, fielding == null ? null : fielding.getTeamName(), context), null,
                 Boolean.valueOf(qualified), stats);
@@ -966,23 +960,42 @@ public class EventHonorsService {
                 qualifiedFlag(recommended), candidates);
     }
 
-    /** 击球员位置视图：推荐跳过 excluded 中的球员（已占位），候选列表保持全量供替换弹窗展示。 */
+    /** 银棒奖位置视图：打席达标者按本次赛事进攻综合评分降序优先，推荐排除已占位球员。 */
     private SlotView battingView(HonorsContext context, String position, Set<Long> excluded) {
         List<BattingLeaderDTO> eligible = new ArrayList<>();
-        List<EventHonorsPlayerDto> candidates = new ArrayList<>();
         for (BattingLeaderDTO row : context.battingPool()) {
-            if (!this.eligibleFor(context, row.getPlayerId(), position)) {
-                continue;
+            if (this.eligibleFor(context, row.getPlayerId(), position)) {
+                eligible.add(row);
             }
-            eligible.add(row);
-            if (candidates.size() < CANDIDATE_LIMIT) {
-                candidates.add(this.toBattingPlayer(row, context));
+        }
+        eligible.sort(this.battingQualifiedOrder(context));
+        List<EventHonorsPlayerDto> candidates = new ArrayList<>();
+        for (BattingLeaderDTO row : eligible) {
+            if (candidates.size() >= CANDIDATE_LIMIT) {
+                break;
             }
+            candidates.add(this.toBattingPlayer(row, context));
         }
         Pick<BattingLeaderDTO> pick = chooseBatting(eligible, context.minPa(), excluded);
         EventHonorsPlayerDto recommended = pick == null ? null
                 : this.toBattingPlayer(pick.row(), context, pick.qualified());
         return new SlotView(recommended, candidates);
+    }
+
+    /** 银棒奖排序：打席达标优先 → 本次赛事进攻综合评分降序（无分最后）→ 原打击榜顺序（OPS 降序）→ 球员 ID。 */
+    private Comparator<BattingLeaderDTO> battingQualifiedOrder(HonorsContext context) {
+        LineupData data = context.lineupData();
+        Comparator<BattingLeaderDTO> rankOrder = Comparator
+                .comparing((BattingLeaderDTO row) -> data.battingScoreValue(row.getPlayerId()),
+                        Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparingInt(row -> data.battingOrderOf(row.getPlayerId()))
+                .thenComparing(BattingLeaderDTO::getPlayerId, Comparator.nullsLast(Long::compareTo));
+        return (left, right) -> {
+            boolean leftQualified = intValue(left.getPa()) >= context.minPa();
+            boolean rightQualified = intValue(right.getPa()) >= context.minPa();
+            return leftQualified == rightQualified ? rankOrder.compare(left, right)
+                    : (leftQualified ? -1 : 1);
+        };
     }
 
     /** 投手候选与推荐：整体投球榜（ERA 升序）前 30；推荐优先投球局数达标。 */
@@ -1125,7 +1138,7 @@ public class EventHonorsService {
         return this.fallbackLineupPlayer(context, playerId, true);
     }
 
-    /** 金手套视图：达标者按综合分排序推荐；无人达标（或达标者均被占位）按守备率榜首回落。 */
+    /** 金手套视图：达标者按本次赛事守备综合评分排序推荐；无人达标（或达标者均被占位）按同排序回落。 */
     private SlotView goldGloveView(HonorsContext context, List<FieldingCandidate> rows, Set<Long> excluded) {
         List<FieldingCandidate> qualified = new ArrayList<>();
         List<FieldingCandidate> sample = new ArrayList<>();
@@ -1136,8 +1149,9 @@ public class EventHonorsService {
                 sample.add(row);
             }
         }
-        qualified.sort(goldGloveOrder(context.maxGames()));
-        sample.sort(GOLD_GLOVE_SAMPLE_ORDER);
+        Comparator<FieldingCandidate> order = goldGloveOrder(context.lineupData().overallScores());
+        qualified.sort(order);
+        sample.sort(order);
         List<EventHonorsPlayerDto> candidates = new ArrayList<>();
         this.addGoldGloveCandidates(candidates, qualified, context, true);
         this.addGoldGloveCandidates(candidates, sample, context, false);
@@ -1162,20 +1176,20 @@ public class EventHonorsService {
         }
     }
 
-    /** 金手套达标者排序：综合分降序 → 守备率 → 守备局数 → 出场场次 → 球员 ID。 */
-    static Comparator<FieldingCandidate> goldGloveOrder(int maxGames) {
+    /** 金手套排序：本次赛事守备综合评分降序（无分最后）→ 守备率 → 守备局数 → 出场场次 → 球员 ID。 */
+    static Comparator<FieldingCandidate> goldGloveOrder(Map<Long, EventOverallScore> overallScores) {
         return Comparator
-                .comparingDouble((FieldingCandidate row) -> goldGloveScore(maxGames, row)).reversed()
+                .comparing((FieldingCandidate row) -> fieldingScoreOf(overallScores, row.playerId()),
+                        Comparator.nullsLast(Comparator.reverseOrder()))
                 .thenComparing(Comparator.comparingDouble(FieldingCandidate::tcPct).reversed())
                 .thenComparing(Comparator.comparingInt(FieldingCandidate::outs).reversed())
                 .thenComparing(Comparator.comparingInt(FieldingCandidate::gp).reversed())
                 .thenComparing(FieldingCandidate::playerId, Comparator.nullsLast(Long::compareTo));
     }
 
-    /** 金手套综合分 = 守备率 + 2 × 场均守备局数（守备局数 ÷ 最多应赛场次）。 */
-    static double goldGloveScore(int maxGames, FieldingCandidate row) {
-        double inningsPerGame = maxGames > 0 ? (row.outs() / 3.0) / maxGames : 0.0;
-        return row.tcPct() + GOLD_GLOVE_WORKLOAD_WEIGHT * inningsPerGame;
+    private static Integer fieldingScoreOf(Map<Long, EventOverallScore> overallScores, Long playerId) {
+        EventOverallScore overall = playerId == null || overallScores == null ? null : overallScores.get(playerId);
+        return overall == null ? null : overall.fieldingScore();
     }
 
     /** 金手套硬门槛：守备局数、出场场次、守备机会（PO+A+E ≥ 出场场次）同时达标。 */
@@ -1243,7 +1257,7 @@ public class EventHonorsService {
         return new ArrayList<>(merged.values());
     }
 
-    /** 老赛事回落：球员级守备榜按位置筛选（inn 换算守备出局数，取最多 500 人供门槛与综合分排序）。 */
+    /** 老赛事回落：球员级守备榜按位置筛选（inn 换算守备出局数，取最多 500 人供门槛与守备综合评分排序）。 */
     private List<FieldingCandidate> playerFieldingRows(HonorsContext context, String positionCode) {
         List<FieldingLeaderDTO> rows = this.statsLeadersMapper.selectFieldingLeadersPage(
                 context.event().getTenantId(), context.event().getId(), null, null, null, null,
@@ -1381,7 +1395,7 @@ public class EventHonorsService {
             ParticipantBuilder builder = this.participant(builders, context, row.getPlayerId(),
                     row.getPlayerName(), row.getNumber(), row.getTeamId(), row.getTeamName());
             if (builder != null) {
-                builder.fielding = this.fieldingStats(row, context);
+                builder.fielding = this.fieldingStats(row);
             }
         }
         return builders.values().stream()
@@ -1430,7 +1444,7 @@ public class EventHonorsService {
                 this.pitchingStats(row));
     }
 
-    /** 守备 DTO：score=守备率（百分数，1 位小数），stats 含守备关键数据、综合分与换算局数。 */
+    /** 守备 DTO：score=守备率（百分数，1 位小数），stats 含各项守备数据（不下发守备综合评分）。 */
     private EventHonorsPlayerDto toFieldingPlayer(FieldingCandidate candidate, HonorsContext context,
             boolean qualified) {
         Long teamId = this.resolveTeamId(candidate.playerId(), candidate.teamId(), context);
@@ -1447,7 +1461,6 @@ public class EventHonorsService {
         stats.put("pb", Integer.valueOf(candidate.pb()));
         stats.put("catcherCs", Integer.valueOf(candidate.catcherCs()));
         stats.put("tcPct", StatsFormatUtil.fmtPct(Double.valueOf(candidate.tcPct())));
-        stats.put("ggScore", StatsFormatUtil.fmtDecimal(goldGloveScore(context.maxGames(), candidate), 1));
         return new EventHonorsPlayerDto(candidate.playerId(), candidate.playerName(), number, teamId,
                 this.resolveTeamName(teamId, candidate.teamName(), context),
                 Double.valueOf(round(candidate.tcPct(), 1)), Boolean.valueOf(qualified), stats);
@@ -1486,7 +1499,7 @@ public class EventHonorsService {
         return stats;
     }
 
-    private Map<String, Object> fieldingStats(FieldingLeaderDTO row, HonorsContext context) {
+    private Map<String, Object> fieldingStats(FieldingLeaderDTO row) {
         Map<String, Object> stats = new LinkedHashMap<>();
         stats.put("gp", Integer.valueOf(intValue(row.getGp())));
         stats.put("gs", Integer.valueOf(intValue(row.getGs())));
@@ -1498,8 +1511,6 @@ public class EventHonorsService {
         stats.put("pb", Integer.valueOf(intValue(row.getPb())));
         stats.put("catcherCs", Integer.valueOf(intValue(row.getCatcherCs())));
         stats.put("tcPct", StatsFormatUtil.fmtPct(row.getTcPct()));
-        stats.put("ggScore", StatsFormatUtil.fmtDecimal(
-                goldGloveScore(context.maxGames(), FieldingCandidate.from(row)), 1));
         return stats;
     }
 
@@ -2208,6 +2219,11 @@ public class EventHonorsService {
         Integer overallValue(Long playerId) {
             EventOverallScore overall = playerId == null ? null : this.overallScores.get(playerId);
             return overall == null ? null : overall.score();
+        }
+
+        Integer battingScoreValue(Long playerId) {
+            EventOverallScore overall = playerId == null ? null : this.overallScores.get(playerId);
+            return overall == null ? null : overall.battingScore();
         }
 
         int battingOrderOf(Long playerId) {

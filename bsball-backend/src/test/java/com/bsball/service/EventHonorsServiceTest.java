@@ -49,6 +49,7 @@ import com.bsball.repository.TeamRepository;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -624,28 +625,50 @@ class EventHonorsServiceTest {
         EventHonorsAwardDto award = this.award(dto, "GOLD_GLOVE", "C");
         assertEquals(2L, award.recommended().playerId());
         assertTrue(award.qualified());
-        assertNotNull(award.recommended().stats().get("ggScore"));
+        assertNotNull(award.recommended().stats().get("tcPct"));
+        assertNotNull(award.recommended().stats().get("po"));
+        assertFalse(award.recommended().stats().containsKey("ggScore"));
     }
 
     @Test
-    @DisplayName("金手套综合分：达标主力（场均局数高、守备率 97.5%）压过刚够门槛的 100%")
-    void get_goldGloveCompositeScorePrefersRegularOverBarelyQualified() {
+    @DisplayName("金手套：按本次赛事守备综合评分排序，而非旧综合分（守备率 + 2 × 场均守备局数）")
+    void get_goldGloveRanksByFieldingCompositeScore() {
         Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
-        // 场次=10：局数门槛 90 出局、出场门槛 5 场；刚够门槛综合分 100+6=106，主力 97.5+10=107.5
-        Map<String, Object> barely = this.fieldingMap(1L, "刚够门槛", 90, 9, 0, 0, 100.0, 5);
-        Map<String, Object> regular = this.fieldingMap(2L, "主力", 150, 40, 10, 1, 97.5, 8);
+        // 场次=10：局数门槛 90 出局、出场门槛 5 场；旧公式偏向 1 号（100 + 2×6），守备综合评分 2 号更高
+        Map<String, Object> highRate = this.fieldingMap(1L, "守备率满分", 180, 60, 5, 0, 100.0, 10);
+        Map<String, Object> highScore = this.fieldingMap(2L, "守备评分高", 90, 30, 10, 2, 95.2, 6);
         this.stubPositionFielding(event, position -> "C".equals(position)
-                ? List.of(barely, regular) : List.of());
+                ? List.of(highRate, highScore) : List.of());
+        this.stubDomainScores(null, Map.of(1L, 80, 2L, 92));
 
         EventHonorsDto dto = this.service.get(EVENT_ID);
 
         EventHonorsAwardDto award = this.award(dto, "GOLD_GLOVE", "C");
         assertEquals(2L, award.recommended().playerId());
         assertTrue(award.qualified());
-        EventHonorsPlayerDto barelyCandidate = award.candidates().stream()
-                .filter(player -> Long.valueOf(1L).equals(player.playerId())).findFirst().orElseThrow();
-        assertTrue(barelyCandidate.qualified());
         assertEquals(2L, award.candidates().get(0).playerId());
+        assertEquals(1L, award.candidates().get(1).playerId());
+        assertTrue(award.candidates().stream().allMatch(EventHonorsPlayerDto::qualified));
+        assertFalse(award.recommended().stats().containsKey("ggScore"));
+    }
+
+    @Test
+    @DisplayName("金手套排序：有守备综合评分者优先于无评分者（无分最后）")
+    void get_goldGlovePutsUnscoredCandidatesLast() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        Map<String, Object> unscored = this.fieldingMap(1L, "无评分", 120, 35, 10, 1, 100.0, 8);
+        Map<String, Object> scored = this.fieldingMap(2L, "有评分", 120, 30, 10, 2, 92.0, 8);
+        this.stubPositionFielding(event, position -> "C".equals(position)
+                ? List.of(unscored, scored) : List.of());
+        this.stubDomainScores(null, Map.of(2L, 70));
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto award = this.award(dto, "GOLD_GLOVE", "C");
+        assertEquals(2L, award.recommended().playerId());
+        assertTrue(award.qualified());
+        assertEquals(2L, award.candidates().get(0).playerId());
+        assertEquals(1L, award.candidates().get(1).playerId());
     }
 
     @Test
@@ -684,19 +707,22 @@ class EventHonorsServiceTest {
     }
 
     @Test
-    @DisplayName("金手套无人达标：回落守备率第 1 并标记未达标")
-    void get_goldGloveFallsBackToTopRateWhenNobodyQualified() {
+    @DisplayName("金手套无人达标：回落守备综合评分最高并标记未达标")
+    void get_goldGloveFallsBackToTopFieldingScoreWhenNobodyQualified() {
         Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
-        Map<String, Object> lower = this.fieldingMap(1L, "低率", 60, 20, 0, 1, 95.2, 10);
-        Map<String, Object> top = this.fieldingMap(2L, "高率", 60, 20, 0, 0, 100.0, 10);
+        Map<String, Object> lowerScore = this.fieldingMap(1L, "评分低", 60, 20, 0, 0, 100.0, 4);
+        Map<String, Object> higherScore = this.fieldingMap(2L, "评分高", 60, 20, 0, 1, 95.2, 4);
         this.stubPositionFielding(event, position -> "C".equals(position)
-                ? List.of(lower, top) : List.of());
+                ? List.of(lowerScore, higherScore) : List.of());
+        this.stubDomainScores(null, Map.of(1L, 70, 2L, 84));
 
         EventHonorsDto dto = this.service.get(EVENT_ID);
 
         EventHonorsAwardDto award = this.award(dto, "GOLD_GLOVE", "C");
         assertEquals(2L, award.recommended().playerId());
         assertFalse(award.qualified());
+        assertEquals(2L, award.candidates().get(0).playerId());
+        assertFalse(award.candidates().get(0).qualified());
     }
 
     @Test
@@ -759,6 +785,84 @@ class EventHonorsServiceTest {
     }
 
     @Test
+    @DisplayName("银棒奖：按本次赛事进攻综合评分排序，而非 OPS 顺序")
+    void get_silverSluggerRanksByBattingCompositeScore() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO higherOps = this.batting(1L, "OPS更高", 20, 0.50, 0.70);
+        BattingLeaderDTO higherScore = this.batting(2L, "进攻评分更高", 20, 0.40, 0.50);
+        this.stubBattingPool(event, List.of(higherOps, higherScore));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{2L, "C"});
+        this.stubDomainScores(Map.of(1L, 72, 2L, 91), null);
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto catcher = this.award(dto, "SILVER_SLUGGER", "C");
+        assertEquals(2L, catcher.recommended().playerId());
+        assertTrue(catcher.qualified());
+        assertEquals(2L, catcher.candidates().get(0).playerId());
+        assertEquals(1L, catcher.candidates().get(1).playerId());
+    }
+
+    @Test
+    @DisplayName("银棒奖排序：有进攻综合评分者优先于无评分者（无分最后）")
+    void get_silverSluggerPutsUnscoredCandidatesLast() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO higherOps = this.batting(1L, "无评分", 20, 0.50, 0.70);
+        BattingLeaderDTO lowerOps = this.batting(2L, "有评分", 20, 0.30, 0.40);
+        this.stubBattingPool(event, List.of(higherOps, lowerOps));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{2L, "C"});
+        this.stubDomainScores(Map.of(2L, 64), null);
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto catcher = this.award(dto, "SILVER_SLUGGER", "C");
+        assertEquals(2L, catcher.recommended().playerId());
+        assertTrue(catcher.qualified());
+        assertEquals(2L, catcher.candidates().get(0).playerId());
+        assertEquals(1L, catcher.candidates().get(1).playerId());
+    }
+
+    @Test
+    @DisplayName("银棒奖保留打席门槛：未达标的高分打者不优先于打席达标者")
+    void get_silverSluggerRequiresPaThreshold() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO flash = this.batting(1L, "少打席高分", 5, 0.80, 1.00);
+        BattingLeaderDTO steady = this.batting(2L, "打席达标", 20, 0.40, 0.50);
+        this.stubBattingPool(event, List.of(flash, steady));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{2L, "C"});
+        this.stubDomainScores(Map.of(1L, 98, 2L, 80), null);
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto catcher = this.award(dto, "SILVER_SLUGGER", "C");
+        assertEquals(2L, catcher.recommended().playerId());
+        assertTrue(catcher.qualified());
+        assertEquals(2L, catcher.candidates().get(0).playerId());
+        assertTrue(catcher.candidates().get(0).qualified());
+        assertEquals(1L, catcher.candidates().get(1).playerId());
+        assertFalse(catcher.candidates().get(1).qualified());
+    }
+
+    @Test
+    @DisplayName("银棒奖无人达打席门槛：回落进攻综合评分最高并标记未达标")
+    void get_silverSluggerFallsBackToTopBattingScoreWhenNobodyQualified() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        BattingLeaderDTO lower = this.batting(1L, "低分", 5, 0.30, 0.40);
+        BattingLeaderDTO higher = this.batting(2L, "高分", 6, 0.20, 0.30);
+        this.stubBattingPool(event, List.of(lower, higher));
+        this.stubEligibility(event, new Object[]{1L, "C"}, new Object[]{2L, "C"});
+        this.stubDomainScores(Map.of(1L, 70, 2L, 88), null);
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsAwardDto catcher = this.award(dto, "SILVER_SLUGGER", "C");
+        assertEquals(2L, catcher.recommended().playerId());
+        assertFalse(catcher.qualified());
+        assertEquals(2L, catcher.candidates().get(0).playerId());
+        assertFalse(catcher.candidates().get(0).qualified());
+    }
+
+    @Test
     @DisplayName("金手套老赛事回落：无逐位置数据时按球员级守备榜与 inn 门槛选人")
     void get_goldGloveFallsBackToPlayerLevelWhenNoPositionData() {
         Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
@@ -800,6 +904,7 @@ class EventHonorsServiceTest {
         assertNotNull(award.selected().stats().get("tcPct"));
         assertNotNull(award.selected().stats().get("po"));
         assertNull(award.selected().stats().get("ops"));
+        assertFalse(award.selected().stats().containsKey("ggScore"));
         assertTrue(award.selected().qualified());
     }
 
@@ -1618,6 +1723,19 @@ class EventHonorsServiceTest {
     private void stubOverallScoreEntries(Map<Long, ClubhouseEvaluationService.EventOverallScore> scores) {
         lenient().when(this.clubhouseEvaluationService.evaluateEventOverallScores(any(), any(), any(), any()))
                 .thenReturn(scores);
+    }
+
+    private void stubDomainScores(Map<Long, Integer> battingScores, Map<Long, Integer> fieldingScores) {
+        Map<Long, Integer> batting = battingScores == null ? Map.of() : battingScores;
+        Map<Long, Integer> fielding = fieldingScores == null ? Map.of() : fieldingScores;
+        Set<Long> ids = new LinkedHashSet<>(batting.keySet());
+        ids.addAll(fielding.keySet());
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> result = new LinkedHashMap<>();
+        for (Long playerId : ids) {
+            result.put(playerId, new ClubhouseEvaluationService.EventOverallScore(85, "B+", 0.7,
+                    "POSITION_PLAYER", batting.get(playerId), fielding.get(playerId)));
+        }
+        this.stubOverallScoreEntries(result);
     }
 
     private void stubShareEnabled(boolean enabled) {
