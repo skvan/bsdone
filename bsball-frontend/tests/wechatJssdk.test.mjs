@@ -1,6 +1,12 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { initWechatShare, updateShareData, isWechatBrowser } from '../src/utils/wechatJssdk.js';
+import {
+  initWechatShare,
+  updateShareData,
+  isWechatBrowser,
+  stripWechatTrackingParams,
+  buildSignatureUrlCandidates
+} from '../src/utils/wechatJssdk.js';
 
 const META = {
   title: '张三 | 打击率 .350',
@@ -13,14 +19,19 @@ function setPage(href) {
   globalThis.window = { location: { href } };
 }
 
+// opts.failConfig：true 全部失败；传函数时按第几次 config（从 1 起）决定该次是否失败
 function fakeWx(opts = {}) {
-  const calls = { config: null, configCount: 0, app: [], timeline: [] };
+  const calls = { config: null, configs: [], configCount: 0, app: [], timeline: [] };
   const wx = {
     config(configOpts) {
       calls.config = configOpts;
+      calls.configs.push(configOpts);
       calls.configCount += 1;
+      const shouldFail = typeof opts.failConfig === 'function'
+        ? opts.failConfig(calls.configCount)
+        : opts.failConfig;
       queueMicrotask(() => {
-        if (opts.failConfig) {
+        if (shouldFail) {
           if (wx.__errorCb) wx.__errorCb(new Error('invalid signature'));
         } else if (wx.__readyCb) {
           wx.__readyCb();
@@ -188,4 +199,154 @@ test('同 URL 二次 init：不重复签名、不重复 wx.config', async () => 
   assert.deepEqual(calls.timeline[1], {
     title: `张三 | 打击率 .350 · 2H · ${META.desc}`, link: META.link, imgUrl: META.imgUrl
   });
+});
+
+test('stripWechatTrackingParams：剔除微信追踪参数并保留业务 from=share', () => {
+  assert.equal(
+    stripWechatTrackingParams('https://test.bsdone.com/bs-ball/bs-ball/players/74/clubhouse?from=share&gameMode=BASEBALL&from=singlemessage&isappinstalled=0'),
+    'https://test.bsdone.com/bs-ball/bs-ball/players/74/clubhouse?gameMode=BASEBALL&from=share'
+  );
+  assert.equal(
+    stripWechatTrackingParams('https://test.bsdone.com/p?a=1&from=groupmessage&isappinstalled=0'),
+    'https://test.bsdone.com/p?a=1'
+  );
+  assert.equal(stripWechatTrackingParams('https://test.bsdone.com/p?from=share'), 'https://test.bsdone.com/p?from=share');
+  assert.equal(stripWechatTrackingParams(''), '');
+  assert.equal(stripWechatTrackingParams(null), null);
+});
+
+test('buildSignatureUrlCandidates：iOS 先锁定/入口 URL，其他平台先当前 URL，并附带剔除追踪参数候选', () => {
+  const locked = 'https://x.test/a?from=share';
+  const entry = 'https://x.test/entry?from=share';
+  const current = 'https://x.test/b?from=share&isappinstalled=0';
+  assert.deepEqual(buildSignatureUrlCandidates({ current, entry, locked, isIOS: true }), [
+    locked,
+    entry,
+    current,
+    'https://x.test/b?from=share'
+  ]);
+  assert.deepEqual(buildSignatureUrlCandidates({ current, entry, isIOS: false }), [
+    current,
+    'https://x.test/b?from=share',
+    entry
+  ]);
+  assert.deepEqual(buildSignatureUrlCandidates({ current: entry, entry, isIOS: true }), [entry]);
+  assert.deepEqual(buildSignatureUrlCandidates({}), []);
+});
+
+test('initWechatShare：首个候选 wx.config 失败时换下一候选重试成功', async () => {
+  const entry = 'https://www.bsdone.com/bs-ball/team1/players/920?from=share';
+  const current = 'https://www.bsdone.com/bs-ball/team1/players/920?from=share&from=singlemessage';
+  const { wx, calls } = fakeWx({ failConfig: (count) => count === 1 });
+  const fetched = [];
+  const warned = [];
+  await initWechatShare(META, deps({
+    fetchConfig: async (url) => {
+      fetched.push(url);
+      return { appId: 'a', timestamp: 1, nonceStr: 'n', signature: `sig-${fetched.length}` };
+    },
+    getWx: () => wx,
+    currentUrl: () => current,
+    entryUrl: () => entry,
+    lockedUrl: () => entry,
+    isIOS: () => true,
+    warn: (e) => warned.push(e)
+  }));
+  assert.deepEqual(fetched, [entry, current]);
+  assert.equal(calls.configs.length, 2);
+  assert.equal(calls.configs[1].signature, 'sig-2');
+  assert.equal(warned.length, 0);
+  assert.deepEqual(calls.app[0], { title: META.title, desc: META.desc, link: META.link, imgUrl: META.imgUrl });
+});
+
+test('initWechatShare：候选全部失败只 warn 一次且不注册分享数据', async () => {
+  const url = 'https://www.bsdone.com/bs-ball/team1/players/921?from=share';
+  const { wx, calls } = fakeWx({ failConfig: true });
+  const warned = [];
+  await initWechatShare(META, deps({
+    fetchConfig: async () => ({ appId: 'a', timestamp: 1, nonceStr: 'n', signature: 's' }),
+    getWx: () => wx,
+    currentUrl: () => url,
+    entryUrl: () => url,
+    isIOS: () => false,
+    warn: (e) => warned.push(e)
+  }));
+  assert.equal(calls.configCount, 1);
+  assert.equal(warned.length, 1);
+  assert.equal(calls.app.length, 0);
+});
+
+test('updateShareData：iOS 按入口 URL 配置后当前 URL 不同仍可更新分享数据', async () => {
+  const entry = 'https://www.bsdone.com/bs-ball/team1/players/922?from=share';
+  const current = 'https://www.bsdone.com/bs-ball/team1/players/922?from=share&from=singlemessage';
+  const { wx, calls } = fakeWx();
+  const shareDeps = deps({
+    fetchConfig: async () => ({ appId: 'a', timestamp: 1, nonceStr: 'n', signature: 's' }),
+    getWx: () => wx,
+    currentUrl: () => current,
+    entryUrl: () => entry,
+    lockedUrl: () => entry,
+    isIOS: () => true
+  });
+  await initWechatShare(META, shareDeps);
+  assert.equal(calls.app.length, 1);
+  updateShareData({ ...META, title: '张三 | 打击率 .350 · 12HR' }, shareDeps);
+  assert.equal(calls.app.length, 2);
+  assert.equal(calls.app[1].title, '张三 | 打击率 .350 · 12HR');
+});
+
+test('initWechatShare：iOS 路由切换后沿用锁定 URL 签名，不重复签名且刷新分享数据', async () => {
+  const locked = 'https://www.bsdone.com/bs-ball/team1/players/923?from=share';
+  let current = locked;
+  const { wx, calls } = fakeWx();
+  let fetchCount = 0;
+  const shareDeps = deps({
+    fetchConfig: async () => {
+      fetchCount += 1;
+      return { appId: 'a', timestamp: 1, nonceStr: 'n', signature: 's' };
+    },
+    getWx: () => wx,
+    currentUrl: () => current,
+    entryUrl: () => locked,
+    lockedUrl: () => locked,
+    isIOS: () => true
+  });
+  await initWechatShare(META, shareDeps);
+  assert.equal(fetchCount, 1);
+  assert.equal(calls.configCount, 1);
+  current = 'https://www.bsdone.com/bs-ball/team1/players/924?from=share';
+  await initWechatShare({ ...META, link: current, title: '李四' }, shareDeps);
+  assert.equal(fetchCount, 1);
+  assert.equal(calls.configCount, 1);
+  assert.equal(calls.app.length, 2);
+  assert.equal(calls.app[1].title, '李四');
+});
+
+test('剔除追踪参数候选成功后：updateShareData 生效且二次 init 不重复配置', async () => {
+  const current = 'https://www.bsdone.com/bs-ball/team1/players/925?from=share&from=singlemessage&isappinstalled=0';
+  const stripped = 'https://www.bsdone.com/bs-ball/team1/players/925?from=share';
+  const { wx, calls } = fakeWx({ failConfig: (count) => count === 1 });
+  const fetched = [];
+  const shareDeps = deps({
+    fetchConfig: async (url) => {
+      fetched.push(url);
+      return { appId: 'a', timestamp: 1, nonceStr: 'n', signature: 's' };
+    },
+    getWx: () => wx,
+    currentUrl: () => current,
+    entryUrl: () => current,
+    lockedUrl: () => current,
+    isIOS: () => false
+  });
+  await initWechatShare(META, shareDeps);
+  assert.deepEqual(fetched, [current, stripped]);
+  assert.equal(calls.configCount, 2);
+  assert.equal(calls.app.length, 1);
+  updateShareData({ ...META, title: '张三 | 打击率 .350 · 12HR' }, shareDeps);
+  assert.equal(calls.app.length, 2);
+  assert.equal(calls.app[1].title, '张三 | 打击率 .350 · 12HR');
+  await initWechatShare({ ...META, link: current, title: '张三 | 打击率 .350 · 2H' }, shareDeps);
+  assert.equal(fetched.length, 2);
+  assert.equal(calls.configCount, 2);
+  assert.equal(calls.app.length, 3);
 });
