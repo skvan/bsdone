@@ -11,14 +11,24 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
         score: 0.95, qualified: true,
-        stats: { avg: '.320', ops: '.950', hr: 3, rbi: 12, overallScore: 88, overallGrade: 'B+' }
+        stats: {
+          avg: '.320', ops: '.950', hr: 3, rbi: 12,
+          overallScore: 88, overallGrade: 'B+',
+          woba: '0.412', obp: '0.380', slg: '0.570', rbiPa: '0.125', sbPa: '0.02',
+          fpct: '0.975', tcPerGame: '5.2', poPerGame: '3.1', aPerGame: '0.8', rangeFactor: '4.5'
+        }
       }
     },
     {
       position: 'P',
       player: {
         playerId: 2, playerName: '林峰', number: '18', teamId: 1, teamName: '猎豹',
-        score: 2.1, qualified: true, stats: { era: '2.10', so: 30, ip: '25.2' }
+        score: 2.1, qualified: true,
+        stats: {
+          era: '2.10', so: 30, ip: '25.2', whip: '1.05',
+          fip: '2.85', k9: '9.5', bb9: '2.1',
+          fpct: '0.960', tcPerGame: '2.2', poPerGame: '0.4', aPerGame: '1.1', rangeFactor: '2.4'
+        }
       }
     },
     { position: 'SS', player: null },
@@ -26,7 +36,12 @@ const PUBLIC_HONORS = {
       position: 'DH',
       player: {
         playerId: 3, playerName: '黄鑫', number: '9', teamId: 2, teamName: '飞鹰',
-        score: 0.99, qualified: true, stats: { avg: '.300', ops: '.990', hr: 5, rbi: 18 }
+        score: 0.99, qualified: true,
+        stats: {
+          avg: '.300', ops: '.990', hr: 5, rbi: 18,
+          woba: '0.430', obp: '0.410', slg: '0.580', rbiPa: '0.160', sbPa: '0.01',
+          fpct: '0.950', tcPerGame: '4.1', poPerGame: '2.5', aPerGame: '0.9', rangeFactor: '3.8'
+        }
       }
     }
   ],
@@ -36,28 +51,46 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 1, playerName: '陈伟', number: '7', teamId: 1, teamName: '猎豹',
         score: 1.06, qualified: true,
-        stats: { avg: '.342', ops: '1.060', hr: 8, rbi: 22, overallScore: 92, overallGrade: 'A' }
+        stats: {
+          avg: '.342', ops: '1.060', hr: 8, rbi: 22,
+          overallScore: 92, overallGrade: 'A',
+          woba: '0.452', obp: '0.430', slg: '0.630', rbiPa: '0.180', sbPa: '0.04',
+          fpct: '0.970', tcPerGame: '4.8', poPerGame: '2.9', aPerGame: '0.9', rangeFactor: '4.0'
+        }
       }
     },
     {
       awardType: 'BEST_PITCHER', position: '',
       player: {
         playerId: 2, playerName: '林峰', number: '18', teamId: 1, teamName: '猎豹',
-        score: 2.1, qualified: true, stats: { era: '2.10', so: 30 }
+        score: 2.1, qualified: true,
+        stats: {
+          era: '2.10', so: 30, ip: '25.2', whip: '1.05',
+          fip: '2.85', k9: '9.5', bb9: '2.1',
+          fpct: '0.960', tcPerGame: '2.2', poPerGame: '0.4', aPerGame: '1.1', rangeFactor: '2.4'
+        }
       }
     },
     {
       awardType: 'GOLD_GLOVE', position: 'C',
       player: {
         playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
-        score: 98.5, qualified: true, stats: { tcPct: 98.5, po: 120, a: 8, e: 1, dp: 2 }
+        score: 98.5, qualified: true,
+        stats: {
+          tcPct: 98.5, po: 120, a: 8, e: 1, dp: 2, gp: 8, inn: 40, pb: 0, catcherCs: 1,
+          fpct: '0.985', tcPerGame: '5.2', poPerGame: '3.1', aPerGame: '0.8', rangeFactor: '4.5'
+        }
       }
     },
     {
       awardType: 'SILVER_SLUGGER', position: 'DH',
       player: {
         playerId: 3, playerName: '黄鑫', number: '9', teamId: 2, teamName: '飞鹰',
-        score: 0.99, qualified: true, stats: { ops: '.990', hr: 5 }
+        score: 0.99, qualified: true,
+        stats: {
+          ops: '.990', hr: 5, avg: '.300', obp: '0.410', slg: '0.580', rbi: 18, sb: 1, pa: 20, gp: 8,
+          woba: '0.430', rbiPa: '0.160', sbPa: '0.01'
+        }
       }
     }
   ]
@@ -101,11 +134,19 @@ test('公开荣誉页：展示赛事荣誉与最佳阵容/奖项，可打开分�
   await expect(page.locator('.honors-marker').filter({ hasText: '陈昊' })).toContainText('综合 88');
   await expect(page.locator('.honors-marker').filter({ hasText: '林峰' })).toBeVisible();
   await expect(page.locator('.honors-extra')).toContainText('黄鑫');
+  await expect(page.locator('.honors-extra')).toContainText('wOBA');
   await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('陈伟');
   await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('综合 92');
+  await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('0.452');
+  await expect(page.locator('.honors-headline-card').filter({ hasText: '最佳投手' })).toContainText('FIP');
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('陈昊');
+  await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('TC/G');
+  await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('5.2');
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).not.toContainText('综合分');
   await expect(page.locator('.honors-award-group').filter({ hasText: '银棒奖' })).toContainText('黄鑫');
+  await expect(page.locator('.honors-award-group').filter({ hasText: '银棒奖' })).toContainText('wOBA');
+  await page.locator('.honors-extra .honors-weighted-metric').filter({ hasText: 'wOBA' }).first().hover();
+  await expect(page.locator('.honors-stat-glossary-tip').filter({ hasText: '加权上垒率' }).last()).toBeVisible();
 
   await page.locator('.honors-share-btn').click();
   await expect(page.locator('.share-dialog')).toBeVisible();
@@ -201,7 +242,9 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
     stats: {
       gp: 8, pa: 24, ab: 20, h: 8, hr: 2, rbi: 9, sb: 1,
       avg: '.400', obp: '.450', slg: '.700', ops: '1.150',
-      overallScore: 91, overallGrade: 'A+'
+      overallScore: 91, overallGrade: 'A+',
+      woba: '0.412', rbiPa: '0.125', sbPa: '0.02',
+      fpct: '0.975', tcPerGame: '5.2', poPerGame: '3.1', aPerGame: '0.8', rangeFactor: '4.5'
     }
   };
   const pitcher = {
@@ -209,7 +252,9 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
     score: 2.1, qualified: true,
     stats: {
       gp: 5, gs: 4, w: 3, l: 1, sv: 0, hld: 0, ip: 12.2, era: '2.10', whip: '1.05', so: 18,
-      overallScore: 85, overallGrade: 'B'
+      overallScore: 85, overallGrade: 'B',
+      fip: '2.85', k9: '9.5', bb9: '2.1',
+      fpct: '0.960', tcPerGame: '2.2', poPerGame: '0.4', aPerGame: '1.1', rangeFactor: '2.4'
     }
   };
   const mvpPitcher = {
@@ -217,14 +262,17 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
     score: 2.1, qualified: true,
     stats: {
       gp: 5, gs: 4, w: 3, l: 1, sv: 0, hld: 0, ip: 12.2, era: '2.10', whip: '1.05', so: 18,
-      overallScore: 96, overallGrade: 'S'
+      overallScore: 96, overallGrade: 'S',
+      fip: '2.85', k9: '9.5', bb9: '2.1',
+      fpct: '0.960', tcPerGame: '2.2', poPerGame: '0.4', aPerGame: '1.1', rangeFactor: '2.4'
     }
   };
   const goldGloveCatcher = {
     playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
     score: 97.5, qualified: true,
     stats: {
-      gp: 8, gs: 8, inn: 40, po: 60, a: 8, e: 2, dp: 3, pb: 0, catcherCs: 1, tcPct: '97.5'
+      gp: 8, gs: 8, inn: 40, po: 60, a: 8, e: 2, dp: 3, pb: 0, catcherCs: 1, tcPct: '97.5',
+      fpct: '0.975', tcPerGame: '5.2', poPerGame: '3.1', aPerGame: '0.8', rangeFactor: '4.5'
     }
   };
   const silverSluggerDh = {
@@ -232,7 +280,8 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
     score: 1.1, qualified: true,
     stats: {
       gp: 8, pa: 20, ab: 18, h: 7, hr: 3, rbi: 14, sb: 1,
-      avg: '.389', obp: '.450', slg: '.650', ops: '1.100'
+      avg: '.389', obp: '.450', slg: '.650', ops: '1.100',
+      woba: '0.430', rbiPa: '0.160', sbPa: '0.01'
     }
   };
   await page.route('**/bsball-server/**', async (route) => {
@@ -318,7 +367,11 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
   await expect(goldGloveCard).toContainText('97.5');
   await expect(goldGloveCard).toContainText('PO');
   await expect(goldGloveCard).toContainText('60');
+  await expect(goldGloveCard).toContainText('TC/G');
+  await expect(goldGloveCard).toContainText('5.2');
   await expect(goldGloveCard).not.toContainText('综合分');
+  await goldGloveCard.locator('.honors-weighted-metric').filter({ hasText: 'TC/G' }).hover();
+  await expect(page.locator('.honors-stat-glossary-tip').filter({ hasText: '场均守备机会' }).last()).toBeVisible();
   await goldGloveCard.getByRole('button', { name: '替换' }).click();
   await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeVisible();
   await page.locator('.dialog-select').click();
@@ -332,6 +385,8 @@ test('管理端荣誉页：最佳阵容展示综合评分新规则、位置标�
 
   const silverSluggerCard = page.locator('.award-card').filter({ hasText: '黄鑫' });
   await expect(silverSluggerCard).toContainText('1.100');
+  await expect(silverSluggerCard).toContainText('wOBA');
+  await expect(silverSluggerCard).toContainText('0.430');
   await silverSluggerCard.getByRole('button', { name: '替换' }).click();
   await expect(page.locator('.el-dialog').filter({ hasText: '替换球员' })).toBeVisible();
   await page.locator('.dialog-select').click();

@@ -3,6 +3,7 @@ package com.bsball.service;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.mapper.ClubhouseAbilityMapper;
 import com.bsball.model.dto.ClubhouseAbilityStatRow;
+import com.bsball.utils.StatsFormatUtil;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,20 +24,27 @@ public class ClubhouseEvaluationService {
 
     /**
      * 赛事荣誉批量评分结果（仅本次赛事范围）：综合评分、等级、可靠性与角色；
-     * {@code battingScore/fieldingScore} 为个人主场评价中本次赛事的打击/守备领域卡片分（无该领域数据或未给分时为 null）。
+     * {@code battingScore/fieldingScore} 为个人主场评价中本次赛事的打击/守备领域卡片分（无该领域数据或未给分时为 null）；
+     * {@code weightedStats} 为各领域权重最高的展示指标（wOBA/OBP/SLG/RBI/PA/SB/PA、FIP/K9/BB9/WHIP、FPCT/TC/G/PO/G/A/G/RF9，
+     * 已格式化为展示字符串，无该领域数据时缺省）。
      */
     public record EventOverallScore(Integer score, String grade, Double reliability, String role,
-            Integer battingScore, Integer fieldingScore) {
+            Integer battingScore, Integer fieldingScore, Map<String, Object> weightedStats) {
         public EventOverallScore(Integer score, String grade) {
-            this(score, grade, null, null, null, null);
+            this(score, grade, null, null, null, null, Map.of());
         }
 
         public EventOverallScore(Integer score, String grade, Double reliability) {
-            this(score, grade, reliability, null, null, null);
+            this(score, grade, reliability, null, null, null, Map.of());
         }
 
         public EventOverallScore(Integer score, String grade, Double reliability, String role) {
-            this(score, grade, reliability, role, null, null);
+            this(score, grade, reliability, role, null, null, Map.of());
+        }
+
+        public EventOverallScore(Integer score, String grade, Double reliability, String role,
+                Integer battingScore, Integer fieldingScore) {
+            this(score, grade, reliability, role, battingScore, fieldingScore, Map.of());
         }
     }
 
@@ -135,7 +143,8 @@ public class ClubhouseEvaluationService {
         String role = overall.get("role") == null ? null : String.valueOf(overall.get("role"));
         Map<String, Integer> domainScores = domainScoresOf(evaluation.get("cards"));
         return new EventOverallScore(Integer.valueOf(value.intValue()), grade, reliability, role,
-                domainScores.get("batting"), domainScores.get("fielding"));
+                domainScores.get("batting"), domainScores.get("fielding"),
+                weightedStatsOf(evaluation.get("cards")));
     }
 
     /** 从个人主场评价的领域卡片提取打击/守备分（按卡片 domain 索引；不可用卡片无 score 则跳过）。 */
@@ -155,6 +164,74 @@ public class ClubhouseEvaluationService {
             }
         }
         return scores;
+    }
+
+    /** 从领域卡片提取各领域权重最高的展示指标（axes 已格式化值 + meta 参考值补齐），供荣誉页展示高权重数据详情。 */
+    private static Map<String, Object> weightedStatsOf(Object rawCards) {
+        if (!(rawCards instanceof List<?> cards)) {
+            return Map.of();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Object item : cards) {
+            if (!(item instanceof Map<?, ?> card)) {
+                continue;
+            }
+            String domain = card.get("domain") == null ? "" : String.valueOf(card.get("domain"));
+            Map<String, Object> axes = axisValuesOf(card.get("axes"));
+            Map<?, ?> meta = card.get("meta") instanceof Map<?, ?> map ? map : Map.of();
+            switch (domain) {
+                case "batting" -> {
+                    putFormatted(out, "woba", meta.get("woba"), 3);
+                    putAllFormatted(out, axes, "obp", "slg");
+                    putFormatted(out, "rbiPa", meta.get("rbiPa"), 3);
+                    putFormatted(out, "sbPa", meta.get("sbPa"), 3);
+                }
+                case "pitching" -> {
+                    putFormatted(out, "fip", meta.get("fip"), 2);
+                    putAllFormatted(out, axes, "k9", "bb9", "whip");
+                }
+                case "fielding" -> putAllFormatted(out, axes, "fpct", "tcPerGame", "poPerGame",
+                        "aPerGame", "rangeFactor");
+                default -> {
+                    // 未知领域跳过
+                }
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, Object> axisValuesOf(Object rawAxes) {
+        if (!(rawAxes instanceof List<?> axes)) {
+            return Map.of();
+        }
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (Object item : axes) {
+            if (item instanceof Map<?, ?> axis && axis.get("key") != null && axis.get("value") != null) {
+                values.put(String.valueOf(axis.get("key")), axis.get("value"));
+            }
+        }
+        return values;
+    }
+
+    private static void putAllFormatted(Map<String, Object> out, Map<?, ?> source, String... keys) {
+        for (String key : keys) {
+            putFormatted(out, key, source.get(key), null);
+        }
+    }
+
+    private static void putFormatted(Map<String, Object> out, String key, Object raw, Integer decimals) {
+        if (raw == null) {
+            return;
+        }
+        if (raw instanceof Number number) {
+            out.put(key, decimals == null ? String.valueOf(number)
+                    : StatsFormatUtil.fmtDecimal(number.doubleValue(), decimals));
+            return;
+        }
+        String text = String.valueOf(raw).trim();
+        if (!text.isEmpty()) {
+            out.put(key, text);
+        }
     }
 
     /**

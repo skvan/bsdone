@@ -494,6 +494,41 @@
         "fullName": "Walks + Hit by Pitch",
         "definition": "Walks plus hit by pitch (BB includes IBB).",
         "shortLabel": "BB+HBP"
+      },
+      "woba": {
+        "fullName": "Weighted On-Base Average",
+        "definition": "A weighted on-base metric that values walks, hit-by-pitch, each type of hit, and stolen bases by run value",
+        "shortLabel": "wOBA"
+      },
+      "rbiPa": {
+        "fullName": "RBIs per Plate Appearance",
+        "definition": "Runs batted in divided by plate appearances, measuring run production efficiency per plate appearance",
+        "shortLabel": "RBI/PA"
+      },
+      "sbPa": {
+        "fullName": "Stolen Bases per Plate Appearance",
+        "definition": "Stolen bases divided by plate appearances, measuring baserunning contribution per plate appearance",
+        "shortLabel": "SB/PA"
+      },
+      "tcPerGame": {
+        "fullName": "Total Chances per Game",
+        "definition": "Total chances (PO+A+E) divided by games played, measuring defensive opportunities per game",
+        "shortLabel": "TC/G"
+      },
+      "poPerGame": {
+        "fullName": "Putouts per Game",
+        "definition": "Putouts divided by games played, measuring outs recorded directly per game",
+        "shortLabel": "PO/G"
+      },
+      "aPerGame": {
+        "fullName": "Assists per Game",
+        "definition": "Assists divided by games played, measuring outs helped per game",
+        "shortLabel": "A/G"
+      },
+      "rangeFactor": {
+        "fullName": "Range Factor per 9 Innings",
+        "definition": "Putouts plus assists per nine defensive innings: (PO+A)×9÷innings",
+        "shortLabel": "RF/9"
       }
     }
   },
@@ -3973,7 +4008,18 @@
       "tcPct": "FLD%",
       "overallScore": "Overall score",
       "overallShort": "OVR",
-      "record": "W-L"
+      "record": "W-L",
+      "woba": "wOBA",
+      "rbiPa": "RBI/PA",
+      "sbPa": "SB/PA",
+      "fip": "FIP",
+      "k9": "K/9",
+      "bb9": "BB/9",
+      "fpct": "FPCT",
+      "tcPerGame": "TC/G",
+      "poPerGame": "PO/G",
+      "aPerGame": "A/G",
+      "rangeFactor": "RF/9"
     },
     "pos": {
       "C": "Catcher",
@@ -4045,6 +4091,11 @@
       "backEvent": "Back to event",
       "backEvents": "Back to events",
       "footer": "Certified by the organizer · BSD Baseball & Softball Data Platform"
+    },
+    "weighted": {
+      "batting": "Batting",
+      "pitching": "Pitching",
+      "fielding": "Fielding"
     }
   },
   "awards": {

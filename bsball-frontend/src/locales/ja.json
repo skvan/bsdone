@@ -469,6 +469,41 @@
         "fullName": "守備先発試合",
         "definition": "選手がこの守備位置で先発出場した試合数",
         "shortLabel": "GS"
+      },
+      "woba": {
+        "fullName": "加重出塁率",
+        "definition": "四球・死球・安打の種類・盗塁を打席結果の価値で重み付けした出塁指標",
+        "shortLabel": "wOBA"
+      },
+      "rbiPa": {
+        "fullName": "打席あたり打点",
+        "definition": "打点を打席数で割った値。1打席あたりの打点生産効率",
+        "shortLabel": "RBI/PA"
+      },
+      "sbPa": {
+        "fullName": "打席あたり盗塁",
+        "definition": "盗塁数を打席数で割った値。打席あたりの走塁貢献",
+        "shortLabel": "SB/PA"
+      },
+      "tcPerGame": {
+        "fullName": "1試合平均守備機会",
+        "definition": "守備機会（刺殺+捕殺+失策）を出場試合数で割った値",
+        "shortLabel": "TC/G"
+      },
+      "poPerGame": {
+        "fullName": "1試合平均刺殺",
+        "definition": "刺殺数を出場試合数で割った値",
+        "shortLabel": "PO/G"
+      },
+      "aPerGame": {
+        "fullName": "1試合平均捕殺",
+        "definition": "捕殺数を出場試合数で割った値",
+        "shortLabel": "A/G"
+      },
+      "rangeFactor": {
+        "fullName": "守備範囲（RF/9）",
+        "definition": "9守備イニングあたりの刺殺+捕殺：(PO+A)×9÷守備イニング",
+        "shortLabel": "RF/9"
       }
     }
   },
@@ -2733,7 +2768,18 @@
       "tcPct": "守備率",
       "overallScore": "総合スコア",
       "overallShort": "総合",
-      "record": "勝-敗"
+      "record": "勝-敗",
+      "woba": "wOBA",
+      "rbiPa": "RBI/PA",
+      "sbPa": "SB/PA",
+      "fip": "FIP",
+      "k9": "K/9",
+      "bb9": "BB/9",
+      "fpct": "FPCT",
+      "tcPerGame": "TC/G",
+      "poPerGame": "PO/G",
+      "aPerGame": "A/G",
+      "rangeFactor": "RF/9"
     },
     "pos": {
       "C": "捕手",
@@ -2777,6 +2823,11 @@
       "saveInvalid": "保存内容が選考ルールに違反しています。確認して再試行してください",
       "awardConflict": "同一選手を同じ賞の複数ポジションに配置できません。先に推薦に戻すか重複選手を交代してください",
       "staleSave": "大会栄誉は他のユーザーによって変更されました。更新後、最新の内容が表示されます。"
+    },
+    "weighted": {
+      "batting": "打撃",
+      "pitching": "投球",
+      "fielding": "守備"
     }
   },
   "awards": {

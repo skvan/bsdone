@@ -184,6 +184,10 @@ class ClubhouseAbilityCalculatorTest {
                 snapshot, "花城联盟 · 生涯");
         Map<String, Object> battingCard = card(eval, "batting");
         @SuppressWarnings("unchecked")
+        Map<String, Object> battingMeta = (Map<String, Object>) battingCard.get("meta");
+        assertTrue(battingMeta.containsKey("rbiPa"));
+        assertTrue(battingMeta.containsKey("sbPa"));
+        @SuppressWarnings("unchecked")
         List<Map<String, Object>> axes = (List<Map<String, Object>>) battingCard.get("axes");
         Map<String, Object> avgAxis = axes.stream().filter(a -> "avg".equals(a.get("key"))).findFirst().orElseThrow();
         assertEquals("0.333", avgAxis.get("value"));

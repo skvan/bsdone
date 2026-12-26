@@ -494,6 +494,41 @@
         "fullName": "四壞+觸身",
         "definition": "四壞球與觸身球上壘合計（BB 含 IBB）",
         "shortLabel": "BB+HBP"
+      },
+      "woba": {
+        "fullName": "加權上壘率",
+        "definition": "綜合保送、觸身球、各類安打與盜壘，並依事件價值加權計算的上壘貢獻指標",
+        "shortLabel": "wOBA"
+      },
+      "rbiPa": {
+        "fullName": "每打席打點",
+        "definition": "打點除以打席數，衡量打者在每個打席中的打點產出效率",
+        "shortLabel": "RBI/PA"
+      },
+      "sbPa": {
+        "fullName": "每打席盜壘",
+        "definition": "盜壘數除以打席數，衡量打者的跑壘與盜壘貢獻效率",
+        "shortLabel": "SB/PA"
+      },
+      "tcPerGame": {
+        "fullName": "場均守備機會",
+        "definition": "守備機會（刺殺+助殺+失誤）除以出場場次，衡量每場參與的守備機會",
+        "shortLabel": "TC/G"
+      },
+      "poPerGame": {
+        "fullName": "場均刺殺",
+        "definition": "刺殺數除以出場場次，衡量每場直接製造出局的能力",
+        "shortLabel": "PO/G"
+      },
+      "aPerGame": {
+        "fullName": "場均助殺",
+        "definition": "助殺數除以出場場次，衡量每場協助製造出局的能力",
+        "shortLabel": "A/G"
+      },
+      "rangeFactor": {
+        "fullName": "守備範圍",
+        "definition": "每九局守備局數完成的刺殺與助殺總和，即 (PO+A)×9÷守備局數",
+        "shortLabel": "RF/9"
       }
     }
   },
@@ -3974,7 +4009,18 @@
       "tcPct": "守備率",
       "overallScore": "綜合評分",
       "overallShort": "綜合",
-      "record": "勝-負"
+      "record": "勝-負",
+      "woba": "wOBA",
+      "rbiPa": "RBI/PA",
+      "sbPa": "SB/PA",
+      "fip": "FIP",
+      "k9": "K/9",
+      "bb9": "BB/9",
+      "fpct": "FPCT",
+      "tcPerGame": "TC/G",
+      "poPerGame": "PO/G",
+      "aPerGame": "A/G",
+      "rangeFactor": "RF/9"
     },
     "pos": {
       "C": "捕手",
@@ -4046,6 +4092,11 @@
       "backEvent": "返回賽事頁",
       "backEvents": "返回賽事列表",
       "footer": "由主辦方認證發布 · BSD棒壘球資料平台"
+    },
+    "weighted": {
+      "batting": "打擊",
+      "pitching": "投球",
+      "fielding": "防守"
     }
   },
   "awards": {

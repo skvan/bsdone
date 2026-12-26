@@ -432,7 +432,11 @@ public final class ClubhouseAbilityCalculator {
         card.put("confidenceLabel", confidenceLabel(rel));
         card.put("axes", axes);
         card.put("note", "参考 wOBA");
-        card.put("meta", Map.of("woba", round3(dbl(self.get("woba"), 0.0))));
+        LinkedHashMap<String, Object> meta = new LinkedHashMap<>();
+        meta.put("woba", round3(dbl(self.get("woba"), 0.0)));
+        meta.put("rbiPa", round3(dbl(self.get("rbiPa"), 0.0)));
+        meta.put("sbPa", round3(dbl(self.get("sbPa"), 0.0)));
+        card.put("meta", meta);
         return new DomainEval(true, card, rawP, rel, adjusted, nEff);
     }
 

@@ -610,6 +610,73 @@ class EventHonorsServiceTest {
         assertTrue(mvp.candidates().stream().noneMatch(player -> Long.valueOf(99L).equals(player.playerId())));
     }
 
+    // ---------- 高权重数据详情 ----------
+
+    @Test
+    @DisplayName("高权重指标：最佳阵容/各奖项/MVP/最佳投手与出场池均附带 weightedStats 且不覆盖已有统计")
+    void get_allHonorPlayersCarryWeightedStats() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        this.stubBattingPool(event, List.of(this.batting(1L, "捕手", 20, 0.40, 0.60)));
+        this.stubPitchingPool(event, List.of(this.pitching(2L, "投手", 20.0, 2.0)));
+        this.stubEligibility(event, new Object[]{1L, "C"});
+        this.stubPositionFielding(event, position -> "C".equals(position)
+                ? List.of(this.fieldingMap(1L, "捕手", 120, 40, 10, 2, 96.2)) : List.of());
+        Map<String, Object> weighted = new LinkedHashMap<>();
+        weighted.put("woba", "0.412");
+        weighted.put("obp", "0.415");
+        weighted.put("slg", "0.640");
+        weighted.put("rbiPa", "0.125");
+        weighted.put("sbPa", "0.03");
+        weighted.put("fip", "2.85");
+        weighted.put("k9", "9.5");
+        weighted.put("bb9", "2.1");
+        weighted.put("whip", "1.05");
+        weighted.put("fpct", "0.960");
+        weighted.put("tcPerGame", "5.2");
+        weighted.put("poPerGame", "3.1");
+        weighted.put("aPerGame", "0.8");
+        weighted.put("rangeFactor", "4.5");
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> scores = new LinkedHashMap<>();
+        scores.put(1L, new ClubhouseEvaluationService.EventOverallScore(90, "A+", 0.8,
+                "POSITION_PLAYER", 92, 91, weighted));
+        scores.put(2L, new ClubhouseEvaluationService.EventOverallScore(88, "A", 0.8,
+                "PITCHER", null, 85, weighted));
+        this.stubOverallScoreEntries(scores);
+
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsSlotDto catcherSlot = this.slot(dto, "C");
+        assertEquals("0.412", catcherSlot.recommended().stats().get("woba"));
+        assertEquals("0.4", catcherSlot.recommended().stats().get("obp"));
+        assertEquals("5.2", catcherSlot.recommended().stats().get("tcPerGame"));
+        assertEquals("0.412", catcherSlot.candidates().get(0).stats().get("woba"));
+        EventHonorsSlotDto pitcherSlot = this.slot(dto, "P");
+        assertEquals("2.85", pitcherSlot.recommended().stats().get("fip"));
+        assertEquals("1.1", pitcherSlot.recommended().stats().get("whip"));
+        EventHonorsAwardDto goldGlove = this.award(dto, "GOLD_GLOVE", "C");
+        assertEquals("5.2", goldGlove.recommended().stats().get("tcPerGame"));
+        assertEquals("4.5", goldGlove.recommended().stats().get("rangeFactor"));
+        assertEquals("0.412", goldGlove.recommended().stats().get("woba"));
+        EventHonorsAwardDto silver = this.award(dto, "SILVER_SLUGGER", "C");
+        assertEquals("0.412", silver.recommended().stats().get("woba"));
+        assertEquals("0.125", silver.recommended().stats().get("rbiPa"));
+        EventHonorsAwardDto bestPitcher = this.award(dto, "BEST_PITCHER", "");
+        assertEquals("2.85", bestPitcher.recommended().stats().get("fip"));
+        assertEquals("9.5", bestPitcher.recommended().stats().get("k9"));
+        EventHonorsAwardDto mvp = this.award(dto, "MVP", "");
+        assertEquals(90, mvp.recommended().stats().get("overallScore"));
+        assertEquals("0.412", mvp.recommended().stats().get("woba"));
+        assertEquals("2.85", mvp.recommended().stats().get("fip"));
+        assertEquals("5.2", mvp.recommended().stats().get("tcPerGame"));
+
+        EventHonorsPlayerDto participant = dto.participants().stream()
+                .filter(player -> Long.valueOf(1L).equals(player.playerId())).findFirst().orElseThrow();
+        @SuppressWarnings("unchecked")
+        Map<String, Object> battingGroup = (Map<String, Object>) participant.stats().get("batting");
+        assertEquals("0.412", battingGroup.get("woba"));
+        assertEquals(90, participant.stats().get("overallScore"));
+    }
+
     // ---------- 金手套 ----------
 
     @Test

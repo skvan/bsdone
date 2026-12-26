@@ -494,6 +494,41 @@
         "fullName": "四坏+触身",
         "definition": "四坏球与触身球上垒合计（BB 含 IBB）",
         "shortLabel": "BB+HBP"
+      },
+      "woba": {
+        "fullName": "加权上垒率",
+        "definition": "综合保送、触身球、各类安打与盗垒，并按事件价值加权计算的上垒贡献指标",
+        "shortLabel": "wOBA"
+      },
+      "rbiPa": {
+        "fullName": "每打席打点",
+        "definition": "打点除以打席数，衡量打者在每个打席中的打点产出效率",
+        "shortLabel": "RBI/PA"
+      },
+      "sbPa": {
+        "fullName": "每打席盗垒",
+        "definition": "盗垒数除以打席数，衡量打者的跑垒与盗垒贡献效率",
+        "shortLabel": "SB/PA"
+      },
+      "tcPerGame": {
+        "fullName": "场均守备机会",
+        "definition": "守备机会（刺杀+助杀+失误）除以出场场次，衡量每场参与的守备机会",
+        "shortLabel": "TC/G"
+      },
+      "poPerGame": {
+        "fullName": "场均刺杀",
+        "definition": "刺杀数除以出场场次，衡量每场直接制造出局的能力",
+        "shortLabel": "PO/G"
+      },
+      "aPerGame": {
+        "fullName": "场均助杀",
+        "definition": "助杀数除以出场场次，衡量每场协助制造出局的能力",
+        "shortLabel": "A/G"
+      },
+      "rangeFactor": {
+        "fullName": "守备范围",
+        "definition": "每九局守备局数完成的刺杀与助杀总和，即 (PO+A)×9÷守备局数",
+        "shortLabel": "RF/9"
       }
     }
   },
@@ -3974,7 +4009,18 @@
       "tcPct": "守备率",
       "overallScore": "综合评分",
       "overallShort": "综合",
-      "record": "胜-负"
+      "record": "胜-负",
+      "woba": "wOBA",
+      "rbiPa": "RBI/PA",
+      "sbPa": "SB/PA",
+      "fip": "FIP",
+      "k9": "K/9",
+      "bb9": "BB/9",
+      "fpct": "FPCT",
+      "tcPerGame": "TC/G",
+      "poPerGame": "PO/G",
+      "aPerGame": "A/G",
+      "rangeFactor": "RF/9"
     },
     "pos": {
       "C": "捕手",
@@ -4046,6 +4092,11 @@
       "backEvent": "返回赛事页",
       "backEvents": "返回赛事列表",
       "footer": "由主办方认证发布 · BSD棒垒球数据平台"
+    },
+    "weighted": {
+      "batting": "打击",
+      "pitching": "投球",
+      "fielding": "防守"
     }
   },
   "awards": {

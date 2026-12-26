@@ -96,7 +96,11 @@
                   >
                     <span class="marker-badge">{{ slot.position }}</span>
                     <span class="marker-name">{{ slotPlayer(slot)?.playerName || t('honors.noPlayer') }}</span>
-                    <span class="marker-metric">{{ markerMetric(slot) }}</span>
+                    <span class="marker-metric">
+                      <StatGlossaryTip v-if="slotPlayer(slot)" :glossary-key="markerMetricInfo(slot).glossaryKey">
+                        {{ markerMetricInfo(slot).text }}
+                      </StatGlossaryTip>
+                    </span>
                   </button>
                 </div>
               </div>
@@ -128,7 +132,11 @@
                   </div>
                   <div class="dh-body">
                     <span class="dh-name">{{ slotPlayer(dhSlot)?.playerName || t('honors.noPlayer') }}</span>
-                    <span class="dh-metric">{{ markerMetric(dhSlot) }}</span>
+                    <span class="dh-metric">
+                      <StatGlossaryTip v-if="slotPlayer(dhSlot)" :glossary-key="markerMetricInfo(dhSlot).glossaryKey">
+                        {{ markerMetricInfo(dhSlot).text }}
+                      </StatGlossaryTip>
+                    </span>
                   </div>
                   <span class="link-text">{{ t('honors.replace') }}</span>
                 </button>
@@ -182,11 +190,19 @@
                       class="stat-cell"
                       :class="{ emphasis: item.emphasis }"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ slotExtraLine(slot) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in slotLineTokens(slot)" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="lineupWeightedGroups(slot)" />
                 </template>
 
                 <footer class="card-actions">
@@ -234,11 +250,19 @@
                       class="stat-cell"
                       :class="{ emphasis: item.emphasis }"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ withOverallSummary(overallSummaryOf(mvpPlayer), extraLine(mvpStatsKind, mvpStats)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(mvpPlayer, mvpStatsKind, mvpStats, true)" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="mvpWeightedGroups()" dark />
                 </template>
                 <div v-else class="empty-player on-dark">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -281,11 +305,19 @@
                       :key="item.key"
                       class="stat-cell"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('pitching', awardStats(pitcherAward)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(pitcherPlayer, 'pitching', awardStats(pitcherAward))" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="awardWeightedGroups(pitcherAward)" />
                 </template>
                 <div v-else class="empty-player">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -328,8 +360,10 @@
                     </span>
                   </div>
                   <div class="rate-line">
-                    <span class="rate-value">{{ formatValue(awardStats(award)?.tcPct) }}</span>
-                    <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+                    <StatGlossaryTip glossary-key="tcPct">
+                      <span class="rate-value">{{ formatValue(awardStats(award)?.tcPct) }}</span>
+                      <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+                    </StatGlossaryTip>
                   </div>
                   <div class="stat-grid">
                     <div
@@ -337,11 +371,19 @@
                       :key="item.key"
                       class="stat-cell"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('fielding', awardStats(award)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(awardPlayer(award), 'fielding', awardStats(award))" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="awardWeightedGroups(award)" />
                 </template>
                 <div v-else class="empty-player">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -388,11 +430,19 @@
                       class="stat-cell"
                       :class="{ emphasis: item.emphasis }"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('batting', awardStats(award)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(awardPlayer(award), 'batting', awardStats(award))" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="awardWeightedGroups(award)" />
                 </template>
                 <div v-else class="empty-player">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -456,8 +506,10 @@
           </el-tag>
         </div>
         <div v-if="dialogRate" class="rate-line compact">
-          <span class="rate-value">{{ dialogRate }}</span>
-          <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+          <StatGlossaryTip glossary-key="tcPct">
+            <span class="rate-value">{{ dialogRate }}</span>
+            <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+          </StatGlossaryTip>
         </div>
         <div class="stat-grid">
           <div
@@ -466,11 +518,19 @@
             class="stat-cell"
             :class="{ emphasis: item.emphasis }"
           >
-            <span class="stat-label">{{ item.label }}</span>
-            <span class="stat-value">{{ item.value }}</span>
+            <StatGlossaryTip :glossary-key="item.glossaryKey">
+              <span class="stat-label">{{ item.label }}</span>
+              <span class="stat-value">{{ item.value }}</span>
+            </StatGlossaryTip>
           </div>
         </div>
-        <div v-if="dialogExtra" class="extra-line">{{ dialogExtra }}</div>
+        <div v-if="dialogTokens.length" class="extra-line">
+          <template v-for="(token, index) in dialogTokens" :key="token.key">
+            <span v-if="index" class="line-sep"> · </span>
+            <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+          </template>
+        </div>
+        <HonorsWeightedMetrics v-if="dialogPreview" :groups="dialogWeightedGroupList" />
         <div v-if="dialogAppearance" class="dialog-appearance">{{ dialogAppearance }}</div>
       </div>
       <div v-else class="dialog-empty">{{ t('honors.dialog.empty') }}</div>
@@ -497,6 +557,9 @@ import { eventHonorsApi } from '../../api/business';
 import { buildEventHonorsShareUrl } from '../../composables/useEventHonorsShare';
 import { useSubmitLock } from '../../composables/useSubmitLock';
 import { confirmAction } from '../../utils/confirmAction';
+import HonorsWeightedMetrics from '../../components/common/HonorsWeightedMetrics.vue';
+import StatGlossaryTip from '../../components/common/StatGlossaryTip.vue';
+import { playerStatsKind, statGlossaryKey, weightedMetricGroups } from '../../utils/honorsMetrics';
 import {
   awardKey,
   buildHonorsPayload,
@@ -528,6 +591,13 @@ const FIELD_MARKERS = {
   '1B': { left: '67%', top: '69%' },
   P: { left: '50%', top: '74%' },
   C: { left: '50%', top: '90%' }
+};
+
+const AWARD_CATEGORY = {
+  [AWARD_MVP]: 'mvp',
+  [AWARD_BEST_PITCHER]: 'bestPitcher',
+  [AWARD_GOLD_GLOVE]: 'goldGlove',
+  [AWARD_SILVER_SLUGGER]: 'silverSlugger'
 };
 
 const route = useRoute();
@@ -661,10 +731,13 @@ const dialogBlocks = computed(() =>
 const dialogShowsOverall = computed(() =>
   dialogTarget.value?.kind === 'slot' || dialogIsMvp.value
 );
-const dialogExtra = computed(() => {
-  const base = extraLine(dialogStatsKind.value, dialogStats.value);
-  if (!dialogShowsOverall.value) return base;
-  return withOverallSummary(overallSummaryOf(dialogPreview.value), base);
+const dialogTokens = computed(() =>
+  statLineTokens(dialogPreview.value, dialogStatsKind.value, dialogStats.value, dialogShowsOverall.value)
+);
+const dialogWeightedGroupList = computed(() => {
+  const target = dialogTarget.value;
+  const category = target?.kind === 'slot' ? 'lineup' : awardCategory(target?.source?.awardType);
+  return weightedMetricGroups(category, dialogStatsKind.value, dialogPreview.value?.stats);
 });
 const dialogRate = computed(() =>
   dialogStatsKind.value === 'fielding'
@@ -937,20 +1010,6 @@ function statsOf(player, kind) {
   return stats;
 }
 
-/** MVP 等跨角色球员的展示统计类型：按实际携带的统计键判断（打击 → 投球 → 守备）。 */
-function playerStatsKind(player) {
-  const stats = player?.stats;
-  if (!stats) return 'batting';
-  if ('batting' in stats || 'pitching' in stats || 'fielding' in stats) {
-    if (stats.batting) return 'batting';
-    if (stats.pitching) return 'pitching';
-    return stats.fielding ? 'fielding' : 'batting';
-  }
-  if ('era' in stats || 'ip' in stats || 'whip' in stats) return 'pitching';
-  if (('tcPct' in stats || 'inn' in stats || 'po' in stats) && !('ops' in stats) && !('avg' in stats)) return 'fielding';
-  return 'batting';
-}
-
 function overallScoreOf(player) {
   return player?.stats?.overallScore ?? null;
 }
@@ -960,16 +1019,6 @@ function overallSummaryOf(player) {
   if (score == null) return '';
   const grade = player?.stats?.overallGrade ?? '';
   return `${t('honors.stats.overallScore')} ${formatValue(score)}${grade ? `（${grade}）` : ''}`;
-}
-
-function withOverallSummary(overall, base) {
-  if (!overall) return base;
-  return base ? `${overall} · ${base}` : overall;
-}
-
-function slotExtraLine(slot) {
-  const base = extraLine(slotStatsKind(slot), slotStats(slot));
-  return withOverallSummary(overallSummaryOf(slotPlayer(slot)), base);
 }
 
 function slotStats(slot) {
@@ -992,19 +1041,59 @@ function statBlocks(kind, stats) {
     key,
     label: t(`honors.stats.${key}`),
     value: formatValue(stats?.[key]),
-    emphasis: key === 'ops'
+    emphasis: key === 'ops',
+    glossaryKey: statGlossaryKey(key)
   }));
 }
 
-function extraLine(kind, stats) {
-  if (!stats) return '';
+function statToken(key, value) {
+  return { key, text: `${t(`honors.stats.${key}`)} ${formatValue(value)}`, glossaryKey: statGlossaryKey(key) };
+}
+
+function extraTokens(kind, stats) {
+  if (!stats) return [];
   if (kind === 'pitching') {
-    return `${t('honors.stats.record')} ${formatValue(stats.w)}-${formatValue(stats.l)} · ${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.sv')} ${formatValue(stats.sv)}`;
+    return [
+      { key: 'record', text: `${t('honors.stats.record')} ${formatValue(stats.w)}-${formatValue(stats.l)}` },
+      statToken('gp', stats.gp),
+      statToken('sv', stats.sv)
+    ];
   }
   if (kind === 'fielding') {
-    return `${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.inn')} ${formatValue(stats.inn)} · ${t('honors.stats.pb')} ${formatValue(stats.pb)}`;
+    return [statToken('gp', stats.gp), statToken('inn', stats.inn), statToken('pb', stats.pb)];
   }
-  return `${t('honors.stats.hr')} ${formatValue(stats.hr)} · ${t('honors.stats.rbi')} ${formatValue(stats.rbi)} · ${t('honors.stats.sb')} ${formatValue(stats.sb)} · ${t('honors.stats.pa')} ${formatValue(stats.pa)}`;
+  return [statToken('hr', stats.hr), statToken('rbi', stats.rbi), statToken('sb', stats.sb), statToken('pa', stats.pa)];
+}
+
+function statLineTokens(player, kind, stats, includeOverall = false) {
+  const tokens = [];
+  if (includeOverall) {
+    const summary = overallSummaryOf(player);
+    if (summary) tokens.push({ key: 'overall', text: summary });
+  }
+  tokens.push(...extraTokens(kind, stats));
+  return tokens;
+}
+
+function slotLineTokens(slot) {
+  return statLineTokens(slotPlayer(slot), slotStatsKind(slot), slotStats(slot), true);
+}
+
+function awardCategory(awardType) {
+  return AWARD_CATEGORY[awardType] ?? 'silverSlugger';
+}
+
+function awardWeightedGroups(award) {
+  return weightedMetricGroups(awardCategory(award?.awardType), statsKindOf(award, 'award'),
+    awardPlayer(award)?.stats);
+}
+
+function lineupWeightedGroups(slot) {
+  return weightedMetricGroups('lineup', slotStatsKind(slot), slotPlayer(slot)?.stats);
+}
+
+function mvpWeightedGroups() {
+  return weightedMetricGroups('mvp', mvpStatsKind.value, mvpPlayer.value?.stats);
 }
 
 function formatValue(value) {
@@ -1021,13 +1110,17 @@ function fieldMarkerStyle(position) {
   return FIELD_MARKERS[position] ?? {};
 }
 
-function markerMetric(slot) {
+function markerMetricInfo(slot) {
   const player = slotPlayer(slot);
-  if (!player) return '';
+  if (!player) return { text: '', glossaryKey: '' };
   const overall = overallScoreOf(player);
-  if (overall != null) return `${t('honors.stats.overallShort')} ${formatValue(overall)}`;
-  if (slot.position === 'P') return `${t('honors.stats.era')} ${formatValue(statsOf(player, 'pitching')?.era)}`;
-  return `${t('honors.stats.ops')} ${formatValue(statsOf(player, 'batting')?.ops)}`;
+  if (overall != null) {
+    return { text: `${t('honors.stats.overallShort')} ${formatValue(overall)}`, glossaryKey: '' };
+  }
+  if (slot.position === 'P') {
+    return { text: `${t('honors.stats.era')} ${formatValue(statsOf(player, 'pitching')?.era)}`, glossaryKey: 'era' };
+  }
+  return { text: `${t('honors.stats.ops')} ${formatValue(statsOf(player, 'batting')?.ops)}`, glossaryKey: 'ops' };
 }
 
 function positionLabel(position) {
@@ -1639,6 +1732,27 @@ function normalizeSelection(value) {
 .extra-line {
   font-size: 11px;
   color: var(--honors-text-muted);
+}
+
+.stat-cell :deep(.honors-stat-trigger) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.extra-line :deep(.honors-stat-trigger) {
+  gap: 4px;
+}
+
+.rate-line :deep(.honors-stat-trigger) {
+  gap: 8px;
+}
+
+.marker-metric :deep(.honors-stat-trigger),
+.dh-metric :deep(.honors-stat-trigger) {
+  gap: 0;
 }
 
 .card-actions {

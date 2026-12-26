@@ -63,16 +63,30 @@
             >
               <span class="honors-marker-badge">{{ slot.position }}</span>
               <span class="honors-marker-name">{{ playerName(slot.player) }}</span>
-              <span v-if="slot.player" class="honors-marker-metric">{{ markerMetric(slot) }}</span>
+              <span v-if="slot.player" class="honors-marker-metric">
+                <template v-for="(token, index) in markerMetricTokens(slot)" :key="token.key">
+                  <span v-if="index" class="honors-sep"> · </span>
+                  <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
+                </template>
+              </span>
             </div>
           </div>
-          <div v-if="extraSlots.length" class="honors-extra">
-            <div v-for="slot in extraSlots" :key="slot.position" class="honors-extra-card">
-              <span class="honors-extra-badge">{{ slot.position }}</span>
-              <div class="honors-extra-main">
-                <b>{{ playerName(slot.player) }}</b>
-                <span>{{ positionLabel(slot.position) }}<template v-if="slot.player"> · {{ markerMetric(slot) }}</template></span>
+          <div v-if="lineupDetailSlots.length" class="honors-extra">
+            <div v-for="slot in lineupDetailSlots" :key="slot.position" class="honors-lineup-item">
+              <div class="honors-lineup-head">
+                <span class="honors-extra-badge">{{ slot.position }}</span>
+                <div class="honors-lineup-title">
+                  <b>{{ playerName(slot.player) }}</b>
+                  <span>{{ positionLabel(slot.position) }}<template v-if="playerSub(slot.player)"> · {{ playerSub(slot.player) }}</template></span>
+                </div>
+                <span class="honors-lineup-meta">
+                  <template v-for="(token, index) in markerMetricTokens(slot)" :key="token.key">
+                    <span v-if="index" class="honors-sep"> · </span>
+                    <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
+                  </template>
+                </span>
               </div>
+              <HonorsWeightedMetrics :groups="lineupWeightedGroups(slot)" />
             </div>
           </div>
         </section>
@@ -86,7 +100,13 @@
               <span class="honors-headline-name">{{ awardTitle(award) }}</span>
               <b class="honors-headline-player">{{ playerName(award.player) }}</b>
               <span v-if="award.player" class="honors-headline-sub">{{ playerSub(award.player) }}</span>
-              <span v-if="award.player" class="honors-headline-meta">{{ awardMeta(award) }}</span>
+              <span v-if="award.player" class="honors-headline-meta">
+                <template v-for="(token, index) in awardMetaTokens(award)" :key="token.key">
+                  <span v-if="index" class="honors-sep"> · </span>
+                  <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
+                </template>
+              </span>
+              <HonorsWeightedMetrics v-if="award.player" :groups="awardWeightedGroups(award)" />
             </div>
           </div>
 
@@ -96,7 +116,15 @@
               <li v-for="award in group.awards" :key="`${group.key}-${award.position}`">
                 <span class="honors-award-pos">{{ positionLabel(award.position) }}（{{ award.position }}）</span>
                 <b>{{ playerName(award.player) }}</b>
-                <span v-if="award.player" class="honors-award-meta">{{ awardMeta(award) }}</span>
+                <span v-if="award.player" class="honors-award-meta">
+                  <template v-for="(token, index) in awardMetaTokens(award)" :key="token.key">
+                    <span v-if="index" class="honors-sep"> · </span>
+                    <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
+                  </template>
+                </span>
+                <div v-if="award.player" class="honors-award-weighted">
+                  <HonorsWeightedMetrics :groups="awardWeightedGroups(award)" />
+                </div>
               </li>
             </ul>
           </div>
@@ -123,6 +151,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { eventHonorsApi } from '../../api/business';
 import ShareDialog from '../../components/portal/ShareDialog.vue';
+import HonorsWeightedMetrics from '../../components/common/HonorsWeightedMetrics.vue';
+import StatGlossaryTip from '../../components/common/StatGlossaryTip.vue';
+import { mvpFallbackKind, playerStatsKind, weightedMetricGroups } from '../../utils/honorsMetrics';
 import { buildEventHonorsShareMeta, buildEventHonorsShareUrl } from '../../composables/useEventHonorsShare';
 import { useWechatShare } from '../../composables/useWechatShare';
 import {
@@ -158,6 +189,13 @@ const STATS_KIND_BY_AWARD = {
   SILVER_SLUGGER: 'batting'
 };
 
+const AWARD_CATEGORY = {
+  MVP: 'mvp',
+  BEST_PITCHER: 'bestPitcher',
+  GOLD_GLOVE: 'goldGlove',
+  SILVER_SLUGGER: 'silverSlugger'
+};
+
 const EMPTY_COPY = {
   notPublic: { titleKey: 'honors.public.notPublicTitle', descKey: 'honors.public.notPublicDesc' },
   notFound: { titleKey: 'honors.public.notFoundTitle', descKey: 'honors.public.notFoundDesc' },
@@ -181,13 +219,13 @@ const modeLabel = computed(() => t(gameMode.value === 'SOFTBALL' ? 'honors.modeS
 const slots = computed(() => data.value?.slots ?? []);
 const awards = computed(() => data.value?.awards ?? []);
 
-const fieldSlots = computed(() => {
+const orderedLineupSlots = computed(() => {
   const byPosition = new Map(slots.value.map((slot) => [slot.position, slot]));
   return lineupPositions(gameMode.value)
-    .filter((position) => FIELD_MARKERS[position])
     .map((position) => byPosition.get(position) ?? { position, player: null });
 });
-const extraSlots = computed(() => slots.value.filter((slot) => !FIELD_MARKERS[slot.position]));
+const fieldSlots = computed(() => orderedLineupSlots.value.filter((slot) => FIELD_MARKERS[slot.position]));
+const lineupDetailSlots = computed(() => orderedLineupSlots.value.filter((slot) => slot.player));
 const headlineAwards = computed(() =>
   ['MVP', 'BEST_PITCHER'].map((type) => findAward(type, '') ?? { awardType: type, position: '', player: null })
 );
@@ -301,44 +339,70 @@ function playerSub(player) {
   return [number, player.teamName].filter(Boolean).join(' · ');
 }
 
-function markerMetric(slot) {
-  if (!slot?.player) return '';
-  const overall = slot.player?.stats?.overallScore;
-  if (overall != null) return `${t('honors.stats.overallShort')} ${formatValue(overall)}`;
-  if (slot.position === 'P') {
-    return `${t('honors.stats.era')} ${formatValue(statsOf(slot.player, 'pitching')?.era)}`;
+function statToken(key, value) {
+  return { key, text: `${t(`honors.stats.${key}`)} ${formatValue(value)}`, glossaryKey: key };
+}
+
+function overallToken(overall, tip) {
+  return {
+    key: 'overall',
+    text: `${t('honors.stats.overallShort')} ${formatValue(overall)}`,
+    glossaryKey: '',
+    tip
+  };
+}
+
+function markerMetricTokens(slot) {
+  const player = slot?.player;
+  if (!player) return [];
+  const overall = player?.stats?.overallScore;
+  if (overall != null) {
+    return [overallToken(overall, t('honors.ruleLineupScore'))];
   }
-  return `${t('honors.stats.ops')} ${formatValue(statsOf(slot.player, 'batting')?.ops)}`;
+  if (slot.position === 'P') {
+    return [statToken('era', statsOf(player, 'pitching')?.era)];
+  }
+  return [statToken('ops', statsOf(player, 'batting')?.ops)];
+}
+
+function lineupWeightedGroups(slot) {
+  if (!slot?.player) return [];
+  const kind = slot.position === 'P' ? 'pitching' : 'batting';
+  return weightedMetricGroups('lineup', kind, slot.player.stats);
 }
 
 function awardTitle(award) {
   return t(AWARD_TITLE_KEYS[award.awardType] || AWARD_TITLE_KEYS.SILVER_SLUGGER);
 }
 
-function awardMeta(award) {
+function awardCategory(awardType) {
+  return AWARD_CATEGORY[awardType] || 'silverSlugger';
+}
+
+function awardMetaTokens(award) {
   const player = award.player;
-  if (!player) return '';
+  if (!player) return [];
   if (award.awardType === 'MVP') {
     const overall = player.stats?.overallScore;
-    if (overall != null) return `${t('honors.stats.overallShort')} ${formatValue(overall)}`;
+    if (overall != null) {
+      return [overallToken(overall, t('honors.ruleAwards'))];
+    }
   }
   const kind = award.awardType === 'MVP' ? mvpFallbackKind(player.stats) : statsKindOf(award);
   const stats = statsOf(player, kind);
   if (kind === 'pitching') {
-    return `${t('honors.stats.era')} ${formatValue(stats?.era)} · ${t('honors.stats.so')} ${formatValue(stats?.so)}`;
+    return [statToken('era', stats?.era), statToken('so', stats?.so)];
   }
   if (kind === 'fielding') {
-    return `${t('honors.stats.tcPct')} ${formatValue(stats?.tcPct)}`;
+    return [statToken('tcPct', stats?.tcPct)];
   }
-  return `${t('honors.stats.ops')} ${formatValue(stats?.ops)} · ${t('honors.stats.hr')} ${formatValue(stats?.hr)}`;
+  return [statToken('ops', stats?.ops), statToken('hr', stats?.hr)];
 }
 
-/** MVP 缺少综合评分时的展示回退：按实际统计键判断投球/守备/打击。 */
-function mvpFallbackKind(stats) {
-  if (!stats) return 'batting';
-  if ('era' in stats || 'ip' in stats || 'whip' in stats) return 'pitching';
-  if (('tcPct' in stats || 'inn' in stats || 'po' in stats) && !('ops' in stats) && !('avg' in stats)) return 'fielding';
-  return 'batting';
+function awardWeightedGroups(award) {
+  if (!award?.player) return [];
+  const kind = award.awardType === 'MVP' ? playerStatsKind(award.player) : statsKindOf(award);
+  return weightedMetricGroups(awardCategory(award.awardType), kind, award.player.stats);
 }
 
 onMounted(load);
@@ -536,57 +600,80 @@ onMounted(load);
 }
 
 .honors-marker-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
   font-size: 10px;
   color: rgba(255, 255, 255, 0.74);
   white-space: nowrap;
 }
 
+.honors-sep {
+  opacity: 0.7;
+}
+
 .honors-extra {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
   margin-top: 12px;
 }
 
-.honors-extra-card {
-  flex: 1 1 180px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+.honors-lineup-item {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 10px;
   border: 1px solid var(--bs-hairline);
   border-radius: 10px;
   background: var(--bs-surface-soft);
+}
+
+.honors-lineup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.honors-lineup-title {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.honors-lineup-title b {
+  font-size: 12px;
+  color: var(--bs-ink);
+}
+
+.honors-lineup-title span {
+  font-size: 10px;
+  color: var(--bs-text-muted);
+}
+
+.honors-lineup-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--bs-text);
 }
 
 .honors-extra-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   flex: 0 0 auto;
   border-radius: 50%;
   background: var(--bs-ink);
   color: var(--bs-surface);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-}
-
-.honors-extra-main {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-
-.honors-extra-main b {
-  font-size: 13px;
-  color: var(--bs-ink);
-}
-
-.honors-extra-main span {
-  font-size: 11px;
-  color: var(--bs-text-muted);
 }
 
 .honors-headline {
@@ -623,6 +710,10 @@ onMounted(load);
 }
 
 .honors-headline-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  flex-wrap: wrap;
   font-size: 11px;
   color: var(--bs-text);
 }
@@ -669,9 +760,18 @@ onMounted(load);
 }
 
 .honors-award-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  flex-wrap: wrap;
   margin-left: auto;
   font-size: 11px;
   color: var(--bs-text-muted);
+}
+
+.honors-award-weighted {
+  flex-basis: 100%;
+  min-width: 0;
 }
 
 .honors-foot {
@@ -777,6 +877,19 @@ onMounted(load);
 
   .honors-award-meta {
     margin-left: 0;
+  }
+
+  .honors-extra {
+    grid-template-columns: 1fr;
+  }
+
+  .honors-lineup-head {
+    flex-wrap: wrap;
+  }
+
+  .honors-lineup-meta {
+    flex-basis: 100%;
+    padding-left: 36px;
   }
 }
 </style>
