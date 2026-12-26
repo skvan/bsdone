@@ -23,9 +23,27 @@
               <span>{{ t('admin.quickRecord.subPoolCount', { n: team.pool.length }) }}</span>
             </button>
           </div>
-          <!-- #804：打席中进攻队列灰的原因提示 -->
-          <p v-if="activeAbBlockedHint" class="qsub__ab-blocked" role="status">
+          <!-- #770 C 临时加人入口：仅私人赛（allowCreatePlayer）展示；受限赛事隐藏 -->
+          <div v-if="allowCreatePlayer" class="qsub__add-row">
+            <button
+              v-for="team in teams"
+              :key="`add-${team.side}`"
+              type="button"
+              class="qsub__add-btn"
+              :disabled="team.canSub === false && view?.activeAb"
+              :title="team.canSub === false && view?.activeAb ? t('admin.quickRecord.subAbBlocked') : undefined"
+              @click="openAdd(team)"
+            >
+              ＋ {{ t('admin.quickRecord.subAddBtn', { team: team.teamName || teamLabel(team.side) }) }}
+            </button>
+          </div>
+          <!-- #804：打席中进攻队列灰的原因提示（建档反馈提示存在时让位，避免同义双条） -->
+          <p v-if="activeAbBlockedHint && !addWaitHint" class="qsub__ab-blocked" role="status">
             {{ activeAbBlockedHint }}
+          </p>
+          <!-- #770 C：建档成功但当前侧打席中（canSub=false）暂不能换上的反馈提示 -->
+          <p v-if="addWaitHint" class="qsub__ab-blocked" role="status">
+            {{ t('admin.quickRecord.subAddWaitAtBat') }}
           </p>
         </template>
 
@@ -80,6 +98,51 @@
           </button>
         </template>
 
+        <!-- 阶段 2'：临时加人建档（#770 C，仅私人赛可达）：背号(+姓名) → player/create →
+             页面注入板凳池 → 本组件从新视图恢复该队直接进入槽位选择（走既有换人流） -->
+        <template v-else-if="step === 'add'">
+          <p class="qsub__hint">{{ t('admin.quickRecord.subAddHint', { team: addTeamName }) }}</p>
+          <div v-if="addForbidden" class="qsub__guidance" role="alert">
+            <p class="qsub__guidance-title">{{ t('admin.quickRecord.subAddForbiddenTitle') }}</p>
+            <p class="qsub__guidance-desc">{{ t('admin.quickRecord.subAddForbiddenDesc') }}</p>
+          </div>
+          <label class="qsub__field" for="qsub-add-number">
+            <span class="qsub__field-label">{{ t('admin.quickRecord.subAddNumberLabel') }}</span>
+            <input
+              id="qsub-add-number"
+              v-model="addNumber"
+              class="qsub__input"
+              type="text"
+              inputmode="numeric"
+              :disabled="addRunning"
+              @keydown.enter.prevent="submitAdd"
+            />
+          </label>
+          <label class="qsub__field" for="qsub-add-name">
+            <span class="qsub__field-label">{{ t('admin.quickRecord.subAddNameLabel') }}</span>
+            <input
+              id="qsub-add-name"
+              v-model="addName"
+              class="qsub__input"
+              type="text"
+              :disabled="addRunning"
+              @keydown.enter.prevent="submitAdd"
+            />
+          </label>
+          <p v-if="addError" class="qsub__add-error" aria-live="polite">{{ addError }}</p>
+          <button
+            type="button"
+            class="qsub__confirm"
+            :disabled="addRunning || !addNumberValid"
+            @click="submitAdd"
+          >
+            {{ addRunning ? t('admin.quickRecord.subAddCreating') : t('admin.quickRecord.subAddSubmit') }}
+          </button>
+          <button type="button" class="qsub__back" @click="goBackTo(1)">
+            ‹ {{ t('admin.quickRecord.subPickTeamHint') }}
+          </button>
+        </template>
+
         <!-- 阶段 4：确认摘要（【队名】第N棒 + 换下/换上两行；投手槽提示换投） -->
         <template v-else>
           <p class="qsub__ask">{{ t('admin.quickRecord.subConfirmAsk') }}</p>
@@ -118,16 +181,25 @@
 // 四阶段：选球队 → 选槽位（换下＝当前占用者自动带出，显示守位/现任投手）→ 选换上球员
 // （名册池＝板凳减现有阵容，由引擎 getSubstitutionView() 过滤）→ 确认摘要；
 // 结果经 pick({team, slot, outPlayerId, inPlayerId}) 上抛，由页面调 engine.substitute 后刷新视图。
-import { ref, computed, watch } from 'vue';
+// #770 C：私人赛（allowCreatePlayer）在阶段 1 开放「临时加人」建档通道——背号(+姓名) →
+// player/create（本队，payload 与 setup.js createPlayersByNumbers 同口径）→ 页面
+// syncBenchPool 注入板凳池 → 本组件从新视图恢复该队直接进入槽位选择（既有换人流：
+// 门禁/undo/台账不变）；403（ResourceGuard）浮层内嵌引导卡，非 403 失败行内提示。
+import { ref, computed, watch, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { normalizeDigitInput } from '../../../utils/quickRecord/setup.js';
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   // 引擎 getSubstitutionView() 输出：{available, teams:[{side, canSub, teamName, slots, pool, fieldingPitcherId}]}
-  view: { type: Object, default: null }
+  view: { type: Object, default: null },
+  // #770 C：仅私人赛（eventScope==='team_private'）为 true，展示「临时加人」建档入口；受限赛事隐藏
+  allowCreatePlayer: { type: Boolean, default: false },
+  // 注入建档函数 (data) => Promise<Result>（页面传 playerApi.create）；403 → e.apiCode
+  createPlayer: { type: Function, default: null }
 });
 
-const emit = defineEmits(['pick', 'cancel']);
+const emit = defineEmits(['pick', 'cancel', 'created']);
 
 const { t } = useI18n();
 
@@ -143,6 +215,7 @@ watch(() => props.open, (v) => {
     pickedTeam.value = null;
     pickedSlot.value = null;
     pickedIn.value = null;
+    resetAdd();
   }
 });
 
@@ -170,7 +243,10 @@ function teamLabel(side) {
 function goBackTo(to) {
   step.value = to;
   if (to <= 2) pickedIn.value = null;
-  if (to <= 1) pickedSlot.value = null;
+  if (to <= 1) {
+    pickedSlot.value = null;
+    resetAdd();
+  }
 }
 
 function pickTeam(team) {
@@ -186,6 +262,94 @@ function pickSlot(sl) {
 function pickIn(p) {
   pickedIn.value = p;
   step.value = 4;
+}
+
+// ── #770 C 临时加人建档（仅私人赛可达）────────────
+const addSide = ref(null); // 建档目标侧
+const addNumber = ref('');
+const addName = ref('');
+const addRunning = ref(false);
+const addError = ref('');
+const addForbidden = ref(false);
+// #770 C：建档成功但该侧打席中（canSub=false）暂不能换上 → 回阶段 1 显示等待提示
+const addWaitHint = ref(false);
+
+function resetAdd() {
+  addSide.value = null;
+  addNumber.value = '';
+  addName.value = '';
+  addRunning.value = false;
+  addError.value = '';
+  addForbidden.value = false;
+  addWaitHint.value = false;
+}
+
+const addTeamName = computed(() => {
+  const team = teams.value.find((tm) => tm.side === addSide.value);
+  return team?.teamName || teamLabel(addSide.value);
+});
+
+// 背号校验与 setup.js parseNumberLines 同口径：全角归一后 ^\d{1,3}$
+const addNumberValid = computed(() => /^\d{1,3}$/.test(normalizeDigitInput(addNumber.value)));
+
+function openAdd(team) {
+  resetAdd();
+  addSide.value = team.side;
+  step.value = 'add';
+}
+
+/** 建档成功 → emit created（页面 syncBenchPool 注入板凳池 + refresh）→
+ *  从刷新后的视图恢复该队对象，直接进入槽位选择（既有换人流：门禁/undo/台账不变） */
+async function submitAdd() {
+  if (addRunning.value || !props.createPlayer) return;
+  const number = normalizeDigitInput(addNumber.value);
+  if (!/^\d{1,3}$/.test(number)) {
+    addError.value = t('admin.quickRecord.subAddInvalid');
+    return;
+  }
+  const name = String(addName.value).replace(/\s+/g, ' ').trim();
+  const team = teams.value.find((tm) => tm.side === addSide.value);
+  const teamId = Number(team?.teamId);
+  addRunning.value = true;
+  addError.value = '';
+  addForbidden.value = false;
+  try {
+    // payload 形状与 setup.js createPlayersByNumbers 同口径：name 非空才携带 name 键
+    const res = await props.createPlayer(name ? { teamId, number, name } : { teamId, number });
+    const playerId = Number(res?.data?.id);
+    if (!Number.isFinite(playerId) || playerId <= 0) throw new Error('create returned no id');
+    emit('created', { side: addSide.value, playerId, number, name });
+    // 页面同步注入板凳池并 refresh；等视图更新后从新 teams 取该队对象进入槽位选择
+    await nextTick();
+    const fresh = teams.value.find((tm) => tm.side === addSide.value);
+    addNumber.value = '';
+    addName.value = '';
+    if (fresh) {
+      addSide.value = null;
+      pickedSlot.value = null;
+      pickedIn.value = null;
+      if (fresh.canSub === false) {
+        // #770 C 兜底：建档合法完成（球员保留在板凳池），但打席中进攻队此刻不能换上——
+        // 回阶段 1 提示等打席结束，不把用户带进确认时必被引擎拒绝的槽位流
+        pickedTeam.value = null;
+        step.value = 1;
+        addWaitHint.value = true;
+      } else {
+        pickedTeam.value = fresh;
+        step.value = 2;
+      }
+    } else {
+      step.value = 1;
+    }
+  } catch (e) {
+    if (Number(e?.apiCode) === 403) {
+      addForbidden.value = true; // ResourceGuard：浮层内嵌引导卡
+    } else {
+      addError.value = e?.message || t('admin.quickRecord.subAddFailed');
+    }
+  } finally {
+    addRunning.value = false;
+  }
 }
 
 // 换投判定与引擎 substitute 同口径：槽位现任防御投手或守位 P
@@ -284,6 +448,96 @@ function confirm() {
   font-size: 0.8125rem;
   color: var(--bs-text-muted);
   text-align: center;
+}
+
+/* ── #770 C 临时加人：阶段 1 入口 + 建档表单 ── */
+.qsub__add-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--bs-space-xs);
+}
+
+.qsub__add-btn {
+  min-height: 44px;
+  border: 1px dashed var(--bs-hairline);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-surface-soft);
+  color: var(--bs-text-muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  transition: background var(--bs-motion-fast) var(--bs-ease-out),
+    border-color var(--bs-motion-fast) var(--bs-ease-out);
+}
+
+.qsub__add-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.qsub__add-btn:focus-visible {
+  outline: 2px solid var(--bs-chart-2);
+  outline-offset: 2px;
+}
+
+.qsub__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-xxs);
+}
+
+.qsub__field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bs-text-muted);
+}
+
+.qsub__input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--bs-space-sm);
+  border: 1px solid var(--bs-hairline);
+  border-radius: var(--bs-radius-md);
+  background: var(--bs-surface);
+  color: var(--bs-text);
+  font-family: var(--bs-font-num);
+  font-size: 0.9375rem;
+}
+
+.qsub__input:focus-visible {
+  outline: 2px solid var(--bs-chart-2);
+  outline-offset: 2px;
+}
+
+.qsub__add-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--bs-danger);
+  overflow-wrap: anywhere;
+}
+
+/* 403 引导卡（复用 QrSetupFlow 引导语言：danger 边框 + 标题 + 描述） */
+.qsub__guidance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bs-space-xxs);
+  padding: var(--bs-space-sm);
+  border: 1px solid color-mix(in srgb, var(--bs-danger) 45%, transparent);
+  border-radius: var(--bs-radius-md);
+  background: color-mix(in srgb, var(--bs-danger) 6%, transparent);
+}
+
+.qsub__guidance-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--bs-danger);
+}
+
+.qsub__guidance-desc {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--bs-text-muted);
+  line-height: 1.7;
 }
 
 .qsub__team {

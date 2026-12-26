@@ -198,11 +198,15 @@
 
           <!-- T3 换人浮层：选球队 → 选槽位（换下＝当前占用者自动）→ 选上（名册池）→ 确认摘要；
                结果走 engine.substitute；入口为全局门禁（subAvailable），
-               #804 打席中按队门禁（防守队可换/进攻队列灰）下沉到 QrSubSheet -->
+               #804 打席中按队门禁（防守队可换/进攻队列灰）下沉到 QrSubSheet；
+               #770 C：私人赛开放「临时加人」建档通道（canAddTempPlayer），建档后注入板凳池 -->
           <QrSubSheet
             :open="subSheetOpen && view.phase === 'pitch'"
             :view="subView"
+            :allow-create-player="canAddTempPlayer"
+            :create-player="createTempPlayer"
             @pick="onSubPick"
+            @created="onSubPlayerCreated"
             @cancel="subSheetOpen = false"
           />
 
@@ -278,7 +282,7 @@ import { useI18n } from 'vue-i18n';
 import { createQuickRecordEngine } from '../../utils/quickRecord/engine.js';
 import { saveGame, reconstructHalfInning, seedPushedPlayEventCount } from '../../utils/quickRecord/persistence.js';
 import { offlineQueue } from '../../utils/quickRecord/offlineQueue.js';
-import { fetchRosterPlayers, gameApi, teamApi } from '../../api/business.js';
+import { fetchRosterPlayers, gameApi, teamApi, eventApi, playerApi } from '../../api/business.js';
 import QrStatusBar from '../../components/admin/quick/QrStatusBar.vue';
 import QrSetupFlow from '../../components/admin/quick/QrSetupFlow.vue';
 import QrPitchPad from '../../components/admin/quick/QrPitchPad.vue';
@@ -392,6 +396,8 @@ async function bootstrap() {
     refresh();
     // T3 换人：名册池异步灌板凳（环境动作不动 undo/日志；失败静默不阻塞录制）
     void syncBenchFromRoster();
+    // #770 C：私人赛判定（换人浮层「临时加人」入口开关；GameResponseDTO 不带 eventScope）
+    void loadEventScope();
   } catch (err) {
     loadError.value = err?.message ?? t('admin.quickRecord.loadFailed');
     phase.value = 'error';
@@ -414,6 +420,20 @@ async function syncBenchFromRoster() {
     } catch { /* 拉取失败不阻塞录制 */ }
   }
   refresh();
+}
+
+// ── #770 C 临时加人：私人赛（eventScope==='team_private'）才开放换人浮层建档入口 ──
+// GameResponseDTO 不带 eventScope → 读 Event（GET /api/event/{id} 无权限注解可读）；
+// 读取失败保守隐藏（受限赛事语义优先，宁可少入口不可多入口）。
+const canAddTempPlayer = ref(false);
+
+async function loadEventScope() {
+  canAddTempPlayer.value = false;
+  if (!eventId.value) return;
+  try {
+    const event = await eventApi.get(eventId.value);
+    canAddTempPlayer.value = String(event?.eventScope ?? '') === 'team_private';
+  } catch { /* 失败保守隐藏 */ }
 }
 
 onMounted(() => {
@@ -808,6 +828,18 @@ const subAvailable = computed(() =>
 function onSubPick({ team, slot, outPlayerId, inPlayerId }) {
   subSheetOpen.value = false;
   run('substitute', { team, slot, outPlayerId, inPlayerId });
+}
+
+// ── #770 C 临时加人：建档（playerApi.create）→ 引擎 syncBenchPool 注入板凳池。
+// syncBenchPool 是环境动作（不推快照、不动 undo/日志）：建档不可撤销属明确语义；
+// 注入后 afterAction() 触发 debounce 自动保存，临时球员随快照 quickRecordBench/awayBench
+// 双形状落库，续录 restoreFromSnapshot（benchAware 恒还原）不丢人。
+const createTempPlayer = (data) => playerApi.create(data);
+
+function onSubPlayerCreated({ side, playerId, number, name }) {
+  engine.value?.syncBenchPool(side, [{ playerId, name, number, position: '' }]);
+  refresh();
+  afterAction();
 }
 
 /** 结束比赛：二次点击确认（4 秒不点自动解除）→ 终局保存（final + gameEndTime） */

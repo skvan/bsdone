@@ -515,7 +515,8 @@ export function buildSnapshotPayload(engine, extra = {}) {
     gameStarted: true,
     homeLineup: snapshotLineupRows(state, 'home'),
     awayLineup: snapshotLineupRows(state, 'away'),
-    // T3：板凳池真实化（换人行/被换下者行；无换人时恒 []，与基线同值）
+    // T3：板凳池恒写（换人行/被换下者行；#770 输入式临时加人后无换人也可非空）——
+    // 空数组仅表示当前无板凳行，不再表示「无换人」（旧注释「无换人时恒 []」随临时加人失效）
     homeBench: snapshotBenchRows(state, 'home'),
     awayBench: snapshotBenchRows(state, 'away'),
     awayFieldingPitcherId: num(state.fieldingPitcherIds?.away) || null,

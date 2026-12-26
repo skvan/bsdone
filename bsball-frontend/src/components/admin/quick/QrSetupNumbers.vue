@@ -8,7 +8,6 @@
       :placeholder="placeholder"
       :disabled="running"
       rows="6"
-      inputmode="numeric"
       :aria-label="t('admin.quickRecord.setup.numbersAria')"
     ></textarea>
 
@@ -24,9 +23,9 @@
       </span>
     </div>
 
-    <!-- 校验提示 -->
+    <!-- 校验提示（无效行带 1 起始行号，语言中立格式「#行号 行内容」） -->
     <p v-if="parsed.invalid.length" class="qsn__warn qsn__warn--danger" aria-live="polite">
-      {{ t('admin.quickRecord.setup.numbersInvalid', { lines: parsed.invalid.join('、') }) }}
+      {{ t('admin.quickRecord.setup.numbersInvalid', { lines: invalidLines.join('、') }) }}
     </p>
     <p v-if="parsed.duplicates.length" class="qsn__warn" aria-live="polite">
       {{ t('admin.quickRecord.setup.numbersDuplicate', { numbers: parsed.duplicates.join('、') }) }}
@@ -42,6 +41,7 @@
       >
         <span class="qsn__slot" aria-hidden="true">{{ idx + 1 }}</span>
         <span class="qsn__no" aria-hidden="true">#{{ row.number }}</span>
+        <span v-if="row.name" class="qsn__name">{{ row.name }}</span>
         <span class="qsn__status">
           <template v-if="row.status === 'ok'">✓</template>
           <template v-else-if="row.status === 'failed'">{{ row.message || t('admin.quickRecord.setup.errCreateFailed') }}</template>
@@ -78,16 +78,16 @@
 </template>
 
 <script setup>
-// #770 快速记录·设置流步骤2「仅号码快速建档」：
-// textarea 一行一号（支持整批粘贴/全角数字归一）＋ 预填 1-9 ＋ 去重校验；
-// 逐个 player/create（进度可见、单个失败可重试、403 守卫上抛引导）。
+// #770 快速记录·设置流「输入建档」（两侧共用：客队号码模式 / 主队输入模式，Issue #770 A/B）：
+// textarea 每行「背号 姓名」（姓名可空、支持整批粘贴/全角数字归一）＋ 预填 1-9 ＋ 按背号去重；
+// 逐条 player/create（name 非空才携带；进度可见、单个失败可重试、403 守卫上抛引导）。
 // 解析/建档规则在 utils/quickRecord/setup.js（node 可冒烟）；本组件只做编排与展示。
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { parseNumberLines, PREFILL_NUMBERS, createPlayersByNumbers } from '../../../utils/quickRecord/setup.js';
 
 const props = defineProps({
-  /** 客队 teamId（create payload {teamId, number}） */
+  /** 建档球队 teamId（create payload {teamId, number[, name]}） */
   teamId: { type: Number, default: null },
   /** 注入的建档函数：(data) => Promise<Result>；父层传 playerApi.create */
   createPlayer: { type: Function, required: true },
@@ -101,7 +101,7 @@ const { t } = useI18n();
 
 const text = ref('');
 const running = ref(false);
-// [{ number, status: 'pending'|'creating'|'ok'|'failed', playerId?, message? }]
+// [{ number, name, status: 'pending'|'creating'|'ok'|'failed', playerId?, message? }]
 const rows = ref([]);
 
 const parsed = computed(() => parseNumberLines(text.value, { max: props.max }));
@@ -109,10 +109,14 @@ const parsed = computed(() => parseNumberLines(text.value, { max: props.max }));
 // 无效行/超上限时禁止提交（重复行仅提示、自动去重不阻塞）
 const invalidBlock = computed(() => {
   if (parsed.value.invalid.length) return true;
-  return parsed.value.numbers.length === 0 && text.value.trim() !== '';
+  return parsed.value.entries.length === 0 && text.value.trim() !== '';
 });
 
-const placeholder = computed(() => PREFILL_NUMBERS.join('\n'));
+const invalidLines = computed(() =>
+  parsed.value.invalid.map((i) => `#${i.lineNo} ${i.line}`)
+);
+
+const placeholder = computed(() => t('admin.quickRecord.setup.numbersPlaceholder'));
 const hasFailures = computed(() => rows.value.some((r) => r.status === 'failed'));
 const doneCount = computed(() => rows.value.filter((r) => r.status === 'ok').length);
 
@@ -125,17 +129,17 @@ function clearAll() {
   rows.value = [];
 }
 
-/** 按 numbers 逐个建档；rows 状态就地更新（重试只动失败行，保留已成功行）；403 → forbidden 上抛 */
-async function runCreate(numbers) {
+/** 按 entries 逐条建档；rows 状态就地更新（重试只动失败行，保留已成功行）；403 → forbidden 上抛 */
+async function runCreate(entries) {
   running.value = true;
-  for (const n of numbers) {
-    const row = rows.value.find((r) => r.number === n);
+  for (const e of entries) {
+    const row = rows.value.find((r) => r.number === e.number);
     if (row) row.status = 'pending';
   }
   try {
     const result = await createPlayersByNumbers({
       teamId: props.teamId,
-      numbers,
+      entries,
       createPlayer: async (data) => {
         const row = rows.value.find((r) => r.number === data.number);
         if (row) row.status = 'creating';
@@ -161,8 +165,8 @@ async function runCreate(numbers) {
       return;
     }
     if (!rows.value.some((r) => r.status === 'failed' || r.status === 'pending' || r.status === 'creating')) {
-      // 全部成功：回收 playerId 列表（按打序=号码输入顺序）上抛
-      emit('created', rows.value.map((r) => ({ number: r.number, playerId: r.playerId })));
+      // 全部成功：回收建档清单（按打序=输入顺序，含姓名）上抛
+      emit('created', rows.value.map((r) => ({ number: r.number, name: r.name, playerId: r.playerId })));
     }
   } catch (e) {
     emit('error', e?.message ?? String(e));
@@ -173,16 +177,18 @@ async function runCreate(numbers) {
 
 function startCreate() {
   if (running.value || invalidBlock.value) return;
-  rows.value = parsed.value.numbers.map((n) => ({ number: n, status: 'pending' }));
-  void runCreate(parsed.value.numbers);
+  rows.value = parsed.value.entries.map((e) => ({ number: e.number, name: e.name, status: 'pending' }));
+  void runCreate(parsed.value.entries.map((e) => ({ number: e.number, name: e.name })));
 }
 
-/** 重试失败项（保留已成功的行） */
+/** 重试失败项（保留已成功的行；失败行按其输入时的背号+姓名重建 entries） */
 function retryFailed() {
   if (running.value) return;
-  const failedNumbers = rows.value.filter((r) => r.status === 'failed').map((r) => r.number);
-  if (!failedNumbers.length) return;
-  void runCreate(failedNumbers);
+  const failedEntries = rows.value
+    .filter((r) => r.status === 'failed')
+    .map((r) => ({ number: r.number, name: r.name }));
+  if (!failedEntries.length) return;
+  void runCreate(failedEntries);
 }
 </script>
 
@@ -322,6 +328,15 @@ function retryFailed() {
   flex: 0 0 auto;
   font-family: var(--bs-font-num);
   font-weight: 700;
+}
+
+.qsn__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
 }
 
 .qsn__status {
