@@ -3,6 +3,7 @@ package com.bsball.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -180,6 +181,20 @@ class TeamApiPrivatePlayerGameLogTest {
         assertEquals(400, ex.getCode());
         assertEquals("playerId 不能为空", ex.getMessage());
         verifyNoInteractions(statsService);
+    }
+
+    @Test
+    @DisplayName("无管理权（assertCanManageTeam 403）→ 直接抛出，不触租户/球队/统计服务（守卫顺序优先）")
+    void privatePlayerGameLog_noManagePermission_shortCircuits() {
+        doThrow(new BusinessException(403, "无权管理该球队"))
+                .when(resourceGuard).assertCanManageTeam(TEAM_A);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> api.privatePlayerGameLog(TEAM_A, PLAYER_ID, null, null));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("无权管理该球队", ex.getMessage());
+        verifyNoInteractions(tenantQueryPolicyService, teamRepository, statsService);
     }
 
     // ------------------------------------------------------------------ helpers

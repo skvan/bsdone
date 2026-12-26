@@ -50,7 +50,7 @@ public interface PlayerStatsMapper {
     public List<Map<String, Object>> selectGameLog(@Param(value="playerId") Long var1, @Param(value="tenantId") Long var2, @Param(value="limit") Integer var3, @Param(value="gameMode") String var4, @Param(value="rankingOnly") boolean var5);
 
     public List<Map<String, Object>> selectGameLogForScope(@Param(value="playerId") Long playerId, @Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="eventIds") List<Long> eventIds, @Param(value="limit") Integer limit, @Param(value="gameMode") String gameMode, @Param(value="rankingOnly") boolean rankingOnly);
-    
+
     /** Issue #770：MY TEAM 私人纪录专属日志（仅 team_private 赛事，不过滤 include_stats_in_ranking）。 */
     public List<Map<String, Object>> selectPrivatePlayerGameLog(@Param(value="tenantId") Long tenantId, @Param(value="teamId") Long teamId, @Param(value="playerId") Long playerId, @Param(value="limit") Integer limit, @Param(value="gameMode") String gameMode);
 

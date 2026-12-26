@@ -115,6 +115,14 @@ class StatsServicePrivateGameLogTest {
     }
 
     @Test
+    @DisplayName("非正数 limit 直接返回空列表，不查库（与服务层 loadGameLog 口径一致）")
+    void nonPositiveLimitReturnsEmpty() {
+        assertTrue(service.getTeamPrivatePlayerGameLog(1L, 100L, 7L, 0, null).isEmpty());
+        assertTrue(service.getTeamPrivatePlayerGameLog(1L, 100L, 7L, -5, null).isEmpty());
+        verifyNoInteractions(playerStatsMapper);
+    }
+
+    @Test
     @DisplayName("必填入参缺失直接返回空，不查库")
     void nullArgsReturnEmpty() {
         assertTrue(service.getTeamPrivatePlayerGameLog(null, 100L, 7L, 30, null).isEmpty());
