@@ -156,7 +156,7 @@
   - `category`：`best_lineup`（入选最佳阵容）或 `award`（个人奖项）。
   - `awardType`：奖项类型 `MVP` / `BEST_PITCHER` / `GOLD_GLOVE` / `SILVER_SLUGGER`；`category=best_lineup` 时为 `null`。
   - `position`：守位代码；最佳阵容为入选守位，金手套/银棒奖为位置类奖项守位，MVP/最佳投手为空串。同一赛事可同时返回最佳阵容与多项个人奖项。
-- **个人荣誉模块展示（`ClubhouseHonors.vue`）**：有荣誉时在模块上方展示 MLB 风格「荣誉奖杯」陈列柜（按奖项类型汇总 `items` 共 5 座：MVP / 最佳投手 / 金手套 / 银棒奖 / 最佳阵容；显示 `×N` 累计次数与该类型最近一次获奖赛事名，未获得的奖杯置灰并显示「未获得」），下方保留「荣誉详情」按赛事分组并放大显示赛事名与荣誉徽章；公开主页与 `/me` 共用该组件与同一套 clubhouse 词条（zh-CN / zh-TW / en；ja、ko 无驾驶舱词条块）。
+- **个人荣誉模块展示（`ClubhouseHonors.vue`）**：有荣誉时在模块上方展示 MLB 风格「荣誉奖杯」陈列柜：按已获得奖项类型展示奖杯（MVP / 最佳投手 / 金手套 / 银棒奖 / 最佳阵容，仅显示 `count > 0` 的奖杯，未获得的奖项不显示），显示 `×N` 累计次数与该类型最近一次获奖赛事名；下方保留「荣誉详情」按赛事分组并放大显示赛事名与荣誉徽章；公开主页与 `/me` 共用该组件与同一套 clubhouse 词条（zh-CN / zh-TW / en；ja、ko 无驾驶舱词条块）。
 
 ## GET /api/account/clubhouse/player-stats
 

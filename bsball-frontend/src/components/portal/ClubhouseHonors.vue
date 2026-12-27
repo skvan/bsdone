@@ -14,7 +14,7 @@
     </div>
     <el-skeleton v-else-if="loading && !items.length" :rows="3" animated />
     <template v-else-if="groups.length">
-      <div class="trophy-case">
+      <div v-if="trophies.length" class="trophy-case">
         <div class="trophy-case-head">
           <div class="trophy-case-title">
             <b>{{ translate('clubhouse.honors.trophyTitle') }}</b>
@@ -23,19 +23,14 @@
           <span class="trophy-case-sub">{{ translate('clubhouse.honors.trophySubtitle') }}</span>
         </div>
         <div class="trophy-grid">
-          <article
-            v-for="trophy in trophies"
-            :key="trophy.key"
-            class="trophy"
-            :class="{ 'is-locked': trophy.count === 0 }"
-          >
+          <article v-for="trophy in trophies" :key="trophy.key" class="trophy">
             <span class="trophy-count">×{{ trophy.count }}</span>
             <div class="trophy-slot">
               <img :src="trophy.image" :alt="trophy.name" loading="lazy" draggable="false">
             </div>
             <span class="trophy-name">{{ trophy.name }}</span>
             <span class="trophy-en">{{ trophy.en }}</span>
-            <span class="trophy-plate">{{ trophy.count ? (trophy.latestEventName || '—') : translate('clubhouse.honors.trophyNone') }}</span>
+            <span class="trophy-plate">{{ trophy.latestEventName || '—' }}</span>
           </article>
         </div>
       </div>
@@ -155,7 +150,7 @@ const trophies = computed(() => TROPHY_DEFS.map((def) => {
     count: matched.length,
     latestEventName: latestEventName(matched)
   };
-}));
+}).filter((trophy) => trophy.count > 0));
 
 const groups = computed(() => {
   const map = new Map();
@@ -250,13 +245,16 @@ function positionLabel(position) {
 .trophy-grid {
   position: relative;
   z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
 }
 .trophy {
   position: relative;
   overflow: hidden;
+  flex: 0 1 calc((100% - 32px) / 5);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -277,8 +275,6 @@ function positionLabel(position) {
   background: radial-gradient(ellipse at center, rgba(255, 226, 163, .22), transparent 68%);
   pointer-events: none;
 }
-.trophy.is-locked { opacity: .5; }
-.trophy.is-locked .trophy-slot img { filter: grayscale(1); }
 .trophy-count {
   position: absolute;
   top: 6px;
@@ -366,8 +362,8 @@ function positionLabel(position) {
 .hn-badge.is-lineup { border-color: var(--bs-hairline); }
 
 @media (max-width: 720px) {
-  .trophy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-  .trophy { padding: 7px 5px 6px; }
+  .trophy-grid { gap: 7px; }
+  .trophy { flex-basis: calc((100% - 7px) / 2); padding: 7px 5px 6px; }
   .trophy-case { padding: 10px 8px 9px; border-radius: 13px; }
   .trophy-case-head { padding-bottom: 9px; flex-wrap: wrap; gap: 4px 10px; }
   .trophy-case-title b { font-size: 14px; }

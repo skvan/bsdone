@@ -2981,8 +2981,7 @@
       "trophyKicker": "TROPHY CASE",
       "trophySubtitle": "按獎項類型統計生涯累計 · 全部賽事",
       "detailsTitle": "榮譽詳情",
-      "detailsSubtitle": "按賽事分組",
-      "trophyNone": "未獲得"
+      "detailsSubtitle": "按賽事分組"
     },
     "publicProfile": {
       "title": "個人詳情"
