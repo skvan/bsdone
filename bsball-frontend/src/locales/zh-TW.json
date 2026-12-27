@@ -4158,7 +4158,11 @@
       "retry": "重試",
       "backEvent": "返回賽事頁",
       "backEvents": "返回賽事列表",
-      "footer": "由主辦方認證發布 · BSD棒壘球資料平台"
+      "footer": "由主辦方認證發布 · BSD棒壘球資料平台",
+      "handLeft": "左",
+      "handRight": "右",
+      "handBoth": "左右",
+      "throwBatValue": "{throwHand}投{batHand}打"
     },
     "weighted": {
       "batting": "打擊",

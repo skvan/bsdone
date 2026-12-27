@@ -4158,7 +4158,11 @@
       "retry": "重试",
       "backEvent": "返回赛事页",
       "backEvents": "返回赛事列表",
-      "footer": "由主办方认证发布 · BSD棒垒球数据平台"
+      "footer": "由主办方认证发布 · BSD棒垒球数据平台",
+      "handLeft": "左",
+      "handRight": "右",
+      "handBoth": "左右",
+      "throwBatValue": "{throwHand}投{batHand}打"
     },
     "weighted": {
       "batting": "打击",

@@ -120,7 +120,7 @@ test('赛事一览：仅已公开荣誉的赛事在奖杯图标旁显示荣誉�
   await expect(page).toHaveURL(new RegExp(`/bs-ball/${TENANT}/events/11/honors$`));
   await expect(page.locator('.honors-hero')).toContainText('花城联盟冬季赛');
   await expect(page.locator('.honors-hero')).toContainText('赛事荣誉');
-  await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('陈伟');
+  await expect(page.locator('.honors-feature-card').filter({ hasText: '最有价值球员' })).toContainText('陈伟');
 });
 
 test('赛事一览（移动端）：荣誉入口只显示图标并可跳转', async ({ page }) => {
