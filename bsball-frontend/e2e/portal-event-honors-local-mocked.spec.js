@@ -54,7 +54,7 @@ const PUBLIC_HONORS = {
     {
       awardType: 'MVP', position: '',
       player: {
-        playerId: 1, playerName: '陈伟', number: '7', teamId: 1, teamName: '猎豹',
+        playerId: 4, playerName: '陈伟', number: '7', teamId: 1, teamName: '猎豹',
         score: 1.06, qualified: true,
         avatar: '', throwHand: 'R', batHand: 'R', primaryPosition: 'DH', teamLogo: '',
         stats: {
@@ -175,6 +175,53 @@ test('公开荣誉页：展示赛事荣誉与最佳阵容/奖项，可打开分�
   await expect(page.getByRole('button', { name: '微信好友' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'WhatsApp' })).toBeVisible();
   await expect(page.locator('.sd-poster-row')).toHaveCount(0);
+});
+
+test('公开荣誉页：点击各区域球员球星卡跳转到该球员的个人主页', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockPortal(page);
+  const openHonors = async () => {
+    await page.goto('/bs-ball/bs-ball/events/18/honors');
+    await expect(page.locator('.honors-hero')).toBeVisible();
+  };
+  const expectCardNavigates = async (card, playerId) => {
+    await expect(card).toHaveRole('link');
+    await card.click();
+    await expect(page).toHaveURL(new RegExp(`/bs-ball/bs-ball/players/${playerId}/clubhouse$`));
+  };
+
+  await openHonors();
+  const fieldCard = page.locator('.honors-field .field-card-slot').filter({ hasText: '陈昊' });
+  await expect(fieldCard).toHaveAttribute('aria-label', '查看 陈昊 的个人主页');
+  await expect(page.locator('.honors-field .field-empty a')).toHaveCount(0);
+  await expectCardNavigates(fieldCard, 1);
+
+  await openHonors();
+  const lineupCard = page.locator('.honors-lineup-panel .honors-detail-card')
+    .filter({ hasText: '黄鑫' }).locator('.pcard-link');
+  await expectCardNavigates(lineupCard, 3);
+
+  await openHonors();
+  const mvpCard = page.locator('.honors-feature-card')
+    .filter({ hasText: '最有价值球员' }).locator('.pcard-link');
+  await expectCardNavigates(mvpCard, 4);
+
+  await openHonors();
+  const pitcherCard = page.locator('.honors-feature-card')
+    .filter({ hasText: '最佳投手' }).locator('.pcard-link');
+  await expectCardNavigates(pitcherCard, 2);
+
+  await openHonors();
+  const goldGloveCard = page.locator('.honors-award-group')
+    .filter({ hasText: '金手套' }).locator('.honors-detail-card')
+    .filter({ hasText: '陈昊' }).locator('.pcard-link');
+  await expectCardNavigates(goldGloveCard, 1);
+
+  await openHonors();
+  const silverSluggerCard = page.locator('.honors-award-group')
+    .filter({ hasText: '银棒奖' }).locator('.honors-detail-card')
+    .filter({ hasText: '黄鑫' }).locator('.pcard-link');
+  await expectCardNavigates(silverSluggerCard, 3);
 });
 
 test('公开荣誉页移动端：球场迷你球星卡与详情球星卡正常展示且无横向溢出', async ({ page }) => {

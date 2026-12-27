@@ -54,9 +54,15 @@
             <path class="honors-field-plate" d="M203 300 L217 300 L217 306 L210 311 L203 306 Z" />
           </svg>
           <template v-for="slot in orderedLineupSlots" :key="slot.position">
-            <div v-if="slot.player" class="field-card-slot" :class="`pos-${slot.position}`">
+            <RouterLink
+              v-if="slot.player"
+              class="field-card-slot"
+              :class="`pos-${slot.position}`"
+              :to="playerHomeTo(slot.player)"
+              :aria-label="playerHomeAria(slot.player)"
+            >
               <ClubhousePlayerCard v-bind="playerCardProps(slot.player, slot.position)" :scale="fieldScale" />
-            </div>
+            </RouterLink>
             <div v-else class="field-empty" :class="`pos-${slot.position}`">
               <b>{{ slot.position }}</b>
               <span>{{ t('honors.noPlayer') }}</span>
@@ -72,7 +78,9 @@
           </div>
           <div class="honors-detail-grid">
             <article v-for="slot in lineupDetailSlots" :key="slot.position" class="honors-detail-card">
-              <ClubhousePlayerCard v-bind="playerCardProps(slot.player, slot.position)" :scale="detailScale" />
+              <RouterLink class="pcard-link" :to="playerHomeTo(slot.player)" :aria-label="playerHomeAria(slot.player)">
+                <ClubhousePlayerCard v-bind="playerCardProps(slot.player, slot.position)" :scale="detailScale" />
+              </RouterLink>
               <div class="honors-detail-body">
                 <div class="detail-card-head">
                   <span class="detail-pos">{{ slot.position }}</span>
@@ -103,7 +111,9 @@
             :class="{ 'is-mvp': award.awardType === 'MVP' }"
           >
             <template v-if="award.player">
-              <ClubhousePlayerCard v-bind="awardCardProps(award)" :scale="featureScale" />
+              <RouterLink class="pcard-link" :to="playerHomeTo(award.player)" :aria-label="playerHomeAria(award.player)">
+                <ClubhousePlayerCard v-bind="awardCardProps(award)" :scale="featureScale" />
+              </RouterLink>
               <div class="honors-detail-body">
                 <div class="detail-card-head">
                   <span class="detail-pos">{{ awardCardPosition(award) }}</span>
@@ -140,7 +150,9 @@
           <div class="honors-detail-grid">
             <article v-for="award in group.awards" :key="`${group.key}-${award.position}`" class="honors-detail-card">
               <template v-if="award.player">
-                <ClubhousePlayerCard v-bind="awardCardProps(award)" :scale="detailScale" />
+                <RouterLink class="pcard-link" :to="playerHomeTo(award.player)" :aria-label="playerHomeAria(award.player)">
+                  <ClubhousePlayerCard v-bind="awardCardProps(award)" :scale="detailScale" />
+                </RouterLink>
                 <div class="honors-detail-body">
                   <div class="detail-card-head">
                     <span class="detail-pos">{{ award.position }}</span>
@@ -189,7 +201,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { eventHonorsApi } from '../../api/business';
 import { resolveAssetUrl } from '../../api/request';
@@ -396,6 +408,15 @@ function playerCardProps(player, position) {
     teamLogo: resolveAssetUrl(player.teamLogo || '') || '',
     teamCrest: (player.teamName || '?').slice(0, 2)
   };
+}
+
+// 非空球员必带 playerId（后端球员池过滤空 ID、人工行 player_id NOT NULL），不可返回 null 交给 RouterLink
+function playerHomeTo(player) {
+  return { name: 'PortalClubhouseShare', params: { tenantCode: tenantCode.value, id: String(player.playerId) } };
+}
+
+function playerHomeAria(player) {
+  return t('honors.public.viewPlayerHome', { name: player.playerName || '' });
 }
 
 function awardCardPosition(award) {
@@ -647,7 +668,47 @@ onMounted(load);
   transform: translate(-50%, -50%);
 }
 
-.field-card-slot:hover { z-index: 6; }
+.field-card-slot,
+.pcard-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+.field-card-slot :deep(.pcard),
+.pcard-link :deep(.pcard) {
+  transition: transform var(--bs-motion-fast, 160ms) ease;
+}
+
+.field-card-slot { border-radius: 12px; }
+
+.field-card-slot:hover,
+.field-card-slot:focus-visible {
+  z-index: 6;
+}
+
+.pcard-link {
+  justify-self: start;
+  width: fit-content;
+  border-radius: 16px;
+}
+
+.field-card-slot:hover :deep(.pcard),
+.field-card-slot:focus-visible :deep(.pcard),
+.pcard-link:hover :deep(.pcard),
+.pcard-link:focus-visible :deep(.pcard) {
+  transform: translateY(-2px);
+}
+
+.field-card-slot:focus-visible {
+  outline: 2px solid var(--bs-accent, #c9a45b);
+  outline-offset: -2px;
+}
+
+.pcard-link:focus-visible {
+  outline: 2px solid var(--bs-accent-ink, #7a5a1f);
+  outline-offset: 4px;
+}
 
 .field-empty {
   width: 70px;
