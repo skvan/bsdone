@@ -117,63 +117,23 @@ const defaultWarn = (e) => {
   if (typeof console !== 'undefined' && console.warn) console.warn('[wechatJssdk]', e);
 };
 
-// 临时诊断（仅 test.bsdone.com，定位微信分享问题后移除）：借公开 health 端点写 nginx access log
-function diagEnabled() {
-  return typeof location !== 'undefined' && /^test\./.test(location.hostname || '')
-    && typeof Image !== 'undefined';
-}
-
-function diagReport(stage, extra = {}) {
-  if (!diagEnabled()) return;
-  try {
-    const params = new URLSearchParams({ stage, u: location.href.split('#')[0] });
-    for (const [key, value] of Object.entries(extra)) {
-      if (value != null && value !== '') params.set(key, value);
-    }
-    const img = new Image();
-    img.src = `/bsball-server/health?wxdiag=${encodeURIComponent(params.toString())}`;
-  } catch {
-    // 诊断失败静默忽略，绝不影响分享主流程
-  }
-}
-
-/** 仅测试环境给分享接口挂诊断回调；其它环境不改变调用载荷（便于单测 deepEqual） */
-function diagCallbacks(key) {
-  if (!diagEnabled()) return {};
-  return {
-    success: () => diagReport(`${key}_ok`),
-    fail: (res) => diagReport(`${key}_fail`, { err: res?.errMsg || '' })
-  };
-}
-
 /** 注册自定义分享数据（会话带 desc；朋友圈只带 title/link/imgUrl；imgUrl 缺失以空串兜底） */
 function applyShareData(wx, meta) {
   const desc = meta.desc || '';
   const imgUrl = meta.imgUrl || '';
   if (typeof wx.updateAppMessageShareData === 'function') {
-    wx.updateAppMessageShareData({
-      title: meta.title, desc, link: meta.link, imgUrl, ...diagCallbacks('app')
-    });
-  } else {
-    diagReport('no_app_api');
+    wx.updateAppMessageShareData({ title: meta.title, desc, link: meta.link, imgUrl });
   }
   if (typeof wx.updateTimelineShareData === 'function') {
     // 朋友圈卡片只渲染 title（不支持 desc）：desc 非空时并入标题，避免丢失文字信息
     const timelineTitle = desc ? `${meta.title} · ${desc}` : meta.title;
-    wx.updateTimelineShareData({
-      title: timelineTitle, link: meta.link, imgUrl, ...diagCallbacks('tl')
-    });
-  } else {
-    diagReport('no_tl_api');
+    wx.updateTimelineShareData({ title: timelineTitle, link: meta.link, imgUrl });
   }
 }
 
-function configWechat(wx, conf, url) {
+function configWechat(wx, conf) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      diagReport('cfg_timeout', { url });
-      reject(new Error('wx.config timeout'));
-    }, CONFIG_TIMEOUT);
+    const timer = setTimeout(() => reject(new Error('wx.config timeout')), CONFIG_TIMEOUT);
     const finish = (callback, value) => {
       clearTimeout(timer);
       callback(value);
@@ -186,14 +146,8 @@ function configWechat(wx, conf, url) {
       signature: conf.signature,
       jsApiList: ['updateAppMessageShareData', 'updateTimelineShareData']
     });
-    wx.ready(() => {
-      diagReport('cfg_ready', { url });
-      finish(resolve);
-    });
-    wx.error((err) => {
-      diagReport('cfg_error', { url, err: err?.errMsg || String(err || '') });
-      finish(reject, err || new Error('wx.config failed'));
-    });
+    wx.ready(() => finish(resolve));
+    wx.error((err) => finish(reject, err || new Error('wx.config failed')));
   });
 }
 
@@ -221,11 +175,8 @@ async function configureWithCandidates(wx, d, candidates) {
   for (const url of candidates) {
     try {
       const conf = await d.fetchConfig(url);
-      if (!conf || !conf.signature) {
-        diagReport('fetch_empty', { url });
-        continue;
-      }
-      await configWechat(wx, conf, url);
+      if (!conf || !conf.signature) continue;
+      await configWechat(wx, conf);
       activeConfiguredUrl = url;
       return true;
     } catch (e) {
@@ -265,14 +216,7 @@ export async function initWechatShare(meta, deps = {}) {
     if (!meta || !meta.title || !meta.link) return;
     await d.loadScript();
     const wx = d.getWx();
-    if (!wx || typeof wx.config !== 'function') {
-      diagReport('no_wx', { hasWx: Boolean(wx), cfg: typeof wx?.config });
-      return;
-    }
-    diagReport('wx_obj', {
-      app: typeof wx.updateAppMessageShareData,
-      tl: typeof wx.updateTimelineShareData
-    });
+    if (!wx || typeof wx.config !== 'function') return;
     if (!isPageConfigured(d)) {
       const candidates = buildSignatureUrlCandidates({
         current: d.currentUrl(),
@@ -284,7 +228,6 @@ export async function initWechatShare(meta, deps = {}) {
     }
     applyShareData(wx, meta);
   } catch (e) {
-    diagReport('init_error', { err: e?.message || String(e) });
     d.warn(e);
   }
 }
