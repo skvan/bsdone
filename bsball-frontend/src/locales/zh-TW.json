@@ -4161,7 +4161,8 @@
       "handLeft": "左",
       "handRight": "右",
       "handBoth": "左右",
-      "throwBatValue": "{throwHand}投{batHand}打"
+      "throwBatValue": "{throwHand}投{batHand}打",
+      "viewPlayerHome": "查看 {name} 的個人主頁"
     },
     "weighted": {
       "batting": "打擊",

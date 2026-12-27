@@ -565,7 +565,7 @@ EventService --> EventRepository
 | PUT | /event/{eventId}/honors/share | 保存公开分享开关 | body `{enabled}`（必填布尔，null 400）；已结束赛事 + 管理权；返回最新 `{enabled}` |
 | GET | /event/{eventId}/honors/public | 公开读取赛事荣誉（免登录） | 仅当赛事存在且同请求租户、已结束、非私人赛事且公开开关开启时返回；未公开/不满足条件 403「该赛事荣誉尚未公开」，赛事不存在或跨租户 404「赛事荣誉不存在」；响应带 `Cache-Control: no-store`；已登记 `sys_api` 并授权全部角色（含 guest） |
 
-`GET /event/{eventId}/honors/public` 响应 `Result<EventHonorsPublicDto>`：`eventId/eventName/gameMode` + `slots[{position, player}]` + `awards[{awardType, position, player}]`；`player` 为当前生效球员（同 `EventHonorsPlayerDto`，可为 null），**不下发** `candidates` 与 `participants`。门户公开荣誉页使用 My Home 同款球星卡展示球员：球场各守位 + DH/XF 用缩小版球星卡、最佳阵容明细与各奖项用「左侧竖向球星卡（头像、OVR/等级、守位、投打、队徽）+ 右侧保留数据」卡片；依赖球员对象下发的 `avatar/throwHand/batHand/primaryPosition/teamLogo` 与 `stats.overallScore/overallGrade`。
+`GET /event/{eventId}/honors/public` 响应 `Result<EventHonorsPublicDto>`：`eventId/eventName/gameMode` + `slots[{position, player}]` + `awards[{awardType, position, player}]`；`player` 为当前生效球员（同 `EventHonorsPlayerDto`，可为 null），**不下发** `candidates` 与 `participants`。门户公开荣誉页使用 My Home 同款球星卡展示球员：球场各守位 + DH/XF 用缩小版球星卡、最佳阵容明细与各奖项用「左侧竖向球星卡（头像、OVR/等级、守位、投打、队徽）+ 右侧保留数据」卡片；点击任一球员球星卡跳转到该球员公开只读个人主页（`/:tenantCode/players/:id/clubhouse`，路由名 `PortalClubhouseShare`），空位占位不可点击；依赖球员对象下发的 `avatar/throwHand/batHand/primaryPosition/teamLogo` 与 `stats.overallScore/overallGrade`。
 
 ### 请求体（PUT，`EventHonorsSaveRequest`）
 

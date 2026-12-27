@@ -4160,7 +4160,8 @@
       "handLeft": "L",
       "handRight": "R",
       "handBoth": "S",
-      "throwBatValue": "{throwHand}/{batHand}"
+      "throwBatValue": "{throwHand}/{batHand}",
+      "viewPlayerHome": "View {name}'s profile"
     },
     "weighted": {
       "batting": "Batting",
