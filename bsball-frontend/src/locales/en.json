@@ -2974,8 +2974,7 @@
       "trophyKicker": "CAREER AWARDS",
       "trophySubtitle": "Career totals by award type · all events",
       "detailsTitle": "Honor details",
-      "detailsSubtitle": "Grouped by event",
-      "trophyNone": "Not yet earned"
+      "detailsSubtitle": "Grouped by event"
     },
     "publicProfile": {
       "title": "Player Details"

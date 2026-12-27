@@ -304,7 +304,8 @@ test('/me 与公开主页均展示个人荣誉模块（生涯最佳阵容 + 个�
   await expect(publicPanel).toContainText('最佳阵容 1 · 个人奖项 2');
   await expect(publicPanel.locator('.trophy-case')).toBeVisible();
   await expect(publicPanel.locator('.trophy-case')).toContainText('荣誉奖杯');
-  await expect(publicPanel.locator('.trophy')).toHaveCount(5);
+  await expect(publicPanel.locator('.trophy')).toHaveCount(3);
+  await expect(publicPanel.locator('.trophy-case')).not.toContainText('未获得');
   const mvpTrophy = publicPanel.locator('.trophy').filter({ hasText: 'MVP' });
   await expect(mvpTrophy).toContainText('×1');
   await expect(mvpTrophy).toContainText('2026花城联盟冬季赛');
