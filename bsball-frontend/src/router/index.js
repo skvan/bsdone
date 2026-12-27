@@ -11,6 +11,7 @@ import AccountLogin from '../views/auth/AccountLogin.js';
 import Register from '../views/auth/Register.js';
 import ForgotPassword from '../views/auth/ForgotPassword.js';
 import PlayerClaimInvite from '../views/auth/PlayerClaimInvite.js';
+import WechatCallback from '../views/auth/WechatCallback.vue';
 import Login from '../views/auth/Login.js';
 import Users from '../views/admin/Users.js';
 import Roles from '../views/admin/Roles.js';
@@ -124,6 +125,8 @@ const routes = [
     },
     { path: '/404', name: 'NotFound', ...ph('NotFound') },
     { path: '/service-unavailable', name: 'ServiceUnavailable', ...ph('ServiceUnavailable') },
+    // 微信授权回调页（Issue #848）：顶层稳定地址（不依赖租户码），env 回调地址配 <站点>/wechat/callback
+    { path: '/wechat/callback', name: 'WechatCallback', component: WechatCallback, meta: { titleKey: 'wechatAuth.callbackTitle' } },
     // 旧版 /admin/* 直达路径（编译产物中的正则路由）——原行为待 B2 运行态核验，暂回落 404
     { path: '/admin/:pathMatch(.*)*', name: 'LegacyAdminFallback', redirect: '/404' },
     {

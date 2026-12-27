@@ -1,5 +1,6 @@
 // 账户与认证 API —— 行为与端点移植自编译产物 account chunk（B0 契约）
 import { get, patch, post, put } from './request';
+import { getTenantToken } from './tokenStorage';
 
 // 认证 API（编译产物 authApi：登录/验证码/租户切换/当前用户/改密）
 export const authApi = {
@@ -28,6 +29,23 @@ export const accountApi = {
   sendSms: (data) => post('/api/auth/sms/send', data),
   register: (data) => post('/api/auth/register', data),
   loginByPhone: (data) => post('/api/auth/login-by-phone', data),
+  // 微信注册/登录/绑定（Issue #848）：公开端点不带 Authorization；/account/wechat* 需登录
+  wechatConfig: () => get('/api/auth/wechat/config'),
+  wechatAuthorize: (data) => post('/api/auth/wechat/authorize', data),
+  wechatLogin: (data) => post('/api/auth/wechat/login', data),
+  wechatRegister: (data) => post('/api/auth/wechat/register', data),
+  wechatBindStatus: () => get('/api/account/wechat'),
+  wechatBindAuthorize: (data) => post('/api/account/wechat/bind/authorize', data),
+  // 顶层回调页租户段不可靠：显式传 tenantCode 时同时指定租户头与该租户 token（无 token 时传空串，绝不回落到其他租户）
+  wechatBind: (data, tenantCode) => {
+    if (!tenantCode) return post('/api/account/wechat/bind', data);
+    const token = getTenantToken(tenantCode);
+    return post('/api/account/wechat/bind', data, {
+      'X-Tenant-Code': tenantCode,
+      Authorization: token ? `Bearer ${token}` : ''
+    });
+  },
+  wechatUnbind: () => post('/api/account/wechat/unbind', {}),
   getProfile: () => get('/api/account/profile'),
   // 本人已认领的球员档案（未认领时 data 为 null；404 由调用方兜底）
   getPlayerProfile: () => get('/api/account/player-profile').then((res) => res?.data ?? null),

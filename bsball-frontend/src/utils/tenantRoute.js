@@ -8,7 +8,7 @@ export const DEFAULT_TENANT_CODE = 'bs-ball';
 const RESERVED_CODES = new Set([
   'admin', 'user', 'users', 'default', 'api', 'assets', 'src', 'files', 'www', 'static',
   'public', 'server', 'health', 'sys', 'system', 'favicon.ico', 'root', 'null', 'undefined',
-  'portal', 'docs', 'login', 'logout', 'auth', 'oauth', 'index', '404', 'service-unavailable',
+  'portal', 'docs', 'login', 'logout', 'auth', 'oauth', 'wechat', 'index', '404', 'service-unavailable',
   'welcome', 'intro'
 ]);
 
