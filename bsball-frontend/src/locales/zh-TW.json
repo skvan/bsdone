@@ -626,6 +626,73 @@
     "accountProfile": "個人資料"
   },
   "portal": {
+    "myPage": {
+      "title": "MY PAGE",
+      "back": "我的主場",
+      "checking": "正在確認帳號與球員檔案…",
+      "loadFailed": "MY PAGE 資料載入失敗",
+      "lead": "自己錄入的個人賽後資料紀錄 · 僅本人可見",
+      "privateNote": "私人自錄紀錄：與辦賽方錄入的官方比賽資料完全隔離，不計入官方統計、資料排行、個人主場評價、賽事榮譽與公開主頁，僅本人可見。",
+      "actions": {
+        "add": "新增比賽紀錄",
+        "edit": "編輯",
+        "delete": "刪除"
+      },
+      "tabs": {
+        "batting": "打者資料",
+        "pitching": "投手資料",
+        "fielding": "守備資料"
+      },
+      "fields": {
+        "poa": "牽制企圖（投手向壘上牽制投球，含未果/出局/暴傳；非官方統計）",
+        "decision": "勝/負/救援（三選一，可不填）"
+      },
+      "summary": {
+        "gamesKicker": "GAMES",
+        "games": "自錄場次",
+        "batting": "打擊合計",
+        "pitching": "投球合計",
+        "fielding": "守備合計",
+        "noData": "暫無資料",
+        "wls": "勝/負/救援"
+      },
+      "list": {
+        "title": "比賽紀錄",
+        "desc": "一行代表一場比賽；僅記錄自己的資料，填多少記多少",
+        "gameday": "日期",
+        "opponent": "對手",
+        "score": "比分/結果",
+        "remark": "備註",
+        "actions": "操作"
+      },
+      "empty": {
+        "title": "還沒有自錄比賽紀錄",
+        "desc": "點擊「新增比賽紀錄」，錄入自己的賽後資料（打者 / 投手 / 守備），直接儲存結果。"
+      },
+      "dialog": {
+        "createTitle": "新增比賽紀錄",
+        "editTitle": "編輯比賽紀錄",
+        "gameday": "比賽日期",
+        "gamedayPlaceholder": "選擇比賽日期",
+        "gamedayRequired": "請選擇比賽日期",
+        "opponent": "對手",
+        "opponentPlaceholder": "選填，如：廣州獵豹",
+        "score": "比分/結果",
+        "scorePlaceholder": "選填，如：8:5 勝",
+        "remark": "備註",
+        "remarkPlaceholder": "選填，最多 500 字",
+        "pitchAbHint": "投手 AB 預設按 BF − BB − HBP − SH − SF 自動計算，可手動修改；PA 與 BF 雙向同步。",
+        "save": "儲存",
+        "cancel": "取消",
+        "saved": "已新增紀錄",
+        "updated": "已儲存修改",
+        "saveFailed": "儲存失敗，請稍後重試",
+        "deleteTitle": "刪除確認",
+        "deleteConfirm": "確定刪除 {date} 的這筆自錄紀錄嗎？刪除後不可復原。",
+        "deleteFailed": "刪除失敗，請稍後重試",
+        "deleted": "已刪除紀錄"
+      }
+    },
     "entry": {
       "title": "門戶入口",
       "lead": "選擇進入方式，或登入後管理你的球隊與主場",
@@ -2839,6 +2906,7 @@
   },
   "clubhouse": {
     "header": {
+      "myPage": "My Page",
       "breadcrumbPortal": "門戶",
       "subtitle": "球員個人主頁 · 已關聯球員資料",
       "editLayout": "編輯布局",
@@ -3109,6 +3177,7 @@
       "noRecord": "暫無戰績"
     },
     "quickLinks": {
+      "myPage": "My Page",
       "publicProfile": "公開球員主頁",
       "claims": "我的認領與資料"
     },

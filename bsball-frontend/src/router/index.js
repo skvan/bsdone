@@ -55,6 +55,7 @@ import PortalGameDetail from '../views/portal/PortalGameDetail.js';
 import PortalStadiumDetail from '../views/portal/PortalStadiumDetail.js';
 import PortalAccountProfile from '../views/portal/PortalAccountProfile.js';
 import PortalClubhouse from '../views/portal/PortalClubhouse.vue';
+import PortalMyPage from '../views/portal/PortalMyPage.vue';
 import PortalVisitHitList from '../views/admin/PortalVisitHitList.js';
 import PortalFeedbackList from '../views/admin/PortalFeedbackList.js';
 import IpLocationCache from '../views/admin/IpLocationCache.js';
@@ -161,6 +162,8 @@ const routes = [
         { path: 'stats', name: 'PortalStats', component: PortalStats },
         { path: 'docs/:id', name: 'PortalAnnouncementDoc', component: AnnouncementDoc },
         { path: 'me', name: 'PortalClubhouse', component: PortalClubhouse, meta: { title: '我的主场', requiresPortalAuth: true } },
+        // Issue #856：MY PAGE 个人赛后数据自录（页内要求已关联球员档案；独立存储，与官方数据隔离）
+        { path: 'my-page', name: 'PortalMyPage', component: PortalMyPage, meta: { titleKey: 'portal.myPage.title', requiresPortalAuth: true } },
         // 任务 #39：MY TEAM（资格闸门在页内用 useMyTeamAccess 判定，无资格导 /me）
         { path: 'my-team', name: 'PortalMyTeam', component: PortalMyTeam, meta: { titleKey: 'portal.myTeam.title', requiresPortalAuth: true } },
         // Issue #770：快速记录独立页（门户内，仅我方球队侧私人维度；资格闸门在页内 useMyTeamAccess）

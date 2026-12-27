@@ -271,6 +271,61 @@
 
 恢复默认配置，返回默认 `config`。
 
+## MY PAGE 个人自录记录
+
+个人主场 MY PAGE（Issue #856）用于当前账号自己录入个人赛后数据，一行记录代表一场比赛。数据保存在独立表 `bs_clubhouse_my_page_record`（见 [个人主场自录记录实体(MyPageRecord)](../数据模型设计/核心业务实体/个人主场自录记录实体%28MyPageRecord%29.md)），与办赛方录入的官方比赛数据（`bs_game` / `bs_game_player_stat` / `official` 赛事）及 MY TEAM 私人赛事（`team_private`）完全隔离；不参与官方统计、数据排行、个人主场评价、赛事荣誉、公开主页，任何公开接口都不返回本表数据。
+
+认证与前置条件同 `/api/account/clubhouse`：`Authorization: Bearer <token>`；当前账号必须已关联球员档案，否则 404「当前账号未关联球员档案」。以下端点不登记 `sys_api`：已登录用户可访问，匿名请求由过滤器返回 403。
+
+### GET /api/account/clubhouse/my-page/records
+
+返回当前账号全部未删除自录记录（按 `gameday` 倒序、`id` 倒序）及球员简要信息：
+
+```json
+{
+  "code": 0,
+  "data": {
+    "player": { "id": 55, "name": "朱良富", "number": "27" },
+    "records": [
+      {
+        "id": 1,
+        "gameday": "2026-12-20",
+        "opponent": "广州猎豹",
+        "score": "8:5 胜",
+        "remark": "发挥不错",
+        "stats": { "pa": 4, "ab": 3, "h": 2, "doubles": 1, "ip": 5.1 },
+        "createdAt": "2026-12-27T10:00:00",
+        "updatedAt": "2026-12-27T10:00:00"
+      }
+    ]
+  }
+}
+```
+
+`player` 字段：`id` / `name` / `number`（可空）；`records[].stats` 始终包含完整白名单键（见下）。
+
+### POST /api/account/clubhouse/my-page/records
+
+请求体 `MyPageRecordSaveDTO`：`gameday`（必填，`YYYY-MM-DD`，缺失/格式/日期无效 400）、`opponent`（≤100 字）、`score`（≤50 字）、`remark`（≤500 字）、`stats`（对象，字段白名单见下）。空串文本归 `null`。返回创建后的记录（同 `records` 元素）。
+
+### PUT /api/account/clubhouse/my-page/records/{id}
+
+请求体同 POST；仅能更新本人租户本人未删除记录，否则 404「记录不存在」。返回更新后的记录。
+
+### DELETE /api/account/clubhouse/my-page/records/{id}
+
+软删除本人记录（写 `deleted_at` / `deleted_by`）；非本人或不存在 404「记录不存在」。返回 `Result.ok({})`。
+
+### stats 字段白名单与归一
+
+- 整数 0–999（非数字/负数/超范围 400；小数向下截断；布尔 true/false 视为 1/0；缺省或空串按 0；未知键忽略）：
+  - 打者：`pa, ab, r, h, doubles, triples, hr, insideParkHr, gdp, sh, sf, rbi, bb, ibb, hbp, io, so, sb, cs`
+  - 投手：`pitchR, er, pitchH, pitchDoubles, pitchTriples, pitchSo, pitchHr, pitchInsideParkHr, pitchSh, pitchSf, pitchBb, pitchIbb, pitchHbp, pitchIo, pickoffAttempts, wp, bk, go, fo, gs, w, l, sv, svo, hld, cg, pg, np, pitchPa, pitchBf, pitchAb`
+  - 守备：`fieldingGs, po, a, e, dp, pb, catcherSb, catcherCs`
+- 局数 0–99 一位小数：`ip`（投球局数）、`defInn`（守备局数）；服务端按棒球局数记法归一（出局换算）。
+- 派生率值（AVG / OBP / SLG / OPS / ERA / WHIP / 守备率 / TC）不落库，仅前端按官方统计公式（`StatsService.formatBatting/formatPitching/formatFielding` 同口径）由自录数据实时计算展示。
+- 不做跨字段棒球逻辑校验（填多少记多少）；仅校验类型、非负、上限、日期格式与文本长度。
+
 ## 错误约定
 
 | 场景 | 返回 |
@@ -282,6 +337,9 @@
 | 未知或重复的模块 key、非布尔 enabled | 400 |
 | 模块坐标/尺寸越界、低于最小宽高、超过 1216×1600、负坐标或非整数 | 400 |
 | 里程碑指标超过 6 项、非数组、未知或重复 | 400 |
+| MY PAGE 比赛日期缺失/格式无效/日期无效 | 400 |
+| MY PAGE 记录不存在/非本人记录 | 404（统一文案「记录不存在」） |
+| MY PAGE stats 数值非数字/负数/超范围、文本超长 | 400 |
 | 请求的代表球队/联盟/赛事不属于本人，或赛事不属于所选联盟 | 按约定回落到全部球队/联盟/当前联盟全部赛事，不返回越权数据 |
 
 ## 当前限制

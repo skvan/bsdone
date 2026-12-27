@@ -626,6 +626,73 @@
     "accountProfile": "Account"
   },
   "portal": {
+    "myPage": {
+      "title": "MY PAGE",
+      "back": "My Clubhouse",
+      "checking": "Checking account and player profile...",
+      "loadFailed": "Failed to load MY PAGE data",
+      "lead": "Personal post-game records you enter yourself · visible only to you",
+      "privateNote": "Private self-entered records: kept fully separate from official game data entered by organizers. Not included in official stats, rankings, clubhouse evaluation, event honors, or the public profile. Visible only to you.",
+      "actions": {
+        "add": "Add game record",
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "tabs": {
+        "batting": "Batting",
+        "pitching": "Pitching",
+        "fielding": "Fielding"
+      },
+      "fields": {
+        "poa": "Pickoff attempts (pitcher throws to a base; includes failed, out, or wild throws; unofficial stat)",
+        "decision": "Win/Loss/Save (pick one, optional)"
+      },
+      "summary": {
+        "gamesKicker": "GAMES",
+        "games": "Self-entered games",
+        "batting": "Batting totals",
+        "pitching": "Pitching totals",
+        "fielding": "Fielding totals",
+        "noData": "No data yet",
+        "wls": "W/L/SV"
+      },
+      "list": {
+        "title": "Game records",
+        "desc": "One row per game; record only your own data, whatever you enter is saved",
+        "gameday": "Date",
+        "opponent": "Opponent",
+        "score": "Score / Result",
+        "remark": "Remark",
+        "actions": "Actions"
+      },
+      "empty": {
+        "title": "No self-entered records yet",
+        "desc": "Click \"Add game record\" to enter your post-game stats (batting / pitching / fielding) and save the result directly."
+      },
+      "dialog": {
+        "createTitle": "Add game record",
+        "editTitle": "Edit game record",
+        "gameday": "Game date",
+        "gamedayPlaceholder": "Select game date",
+        "gamedayRequired": "Please select a game date",
+        "opponent": "Opponent",
+        "opponentPlaceholder": "Optional, e.g. Guangzhou Leopards",
+        "score": "Score / Result",
+        "scorePlaceholder": "Optional, e.g. 8:5 W",
+        "remark": "Remark",
+        "remarkPlaceholder": "Optional, up to 500 characters",
+        "pitchAbHint": "Pitcher AB is auto-calculated as BF − BB − HBP − SH − SF and can be edited manually; PA and BF stay in sync.",
+        "save": "Save",
+        "cancel": "Cancel",
+        "saved": "Record added",
+        "updated": "Changes saved",
+        "saveFailed": "Save failed, please try again later",
+        "deleteTitle": "Delete confirmation",
+        "deleteConfirm": "Delete the self-entered record for {date}? This cannot be undone.",
+        "deleteFailed": "Delete failed, please try again later",
+        "deleted": "Record deleted"
+      }
+    },
     "entry": {
       "title": "Portal Entry",
       "lead": "Choose how to enter, or sign in to manage your teams and clubhouse",
@@ -2832,6 +2899,7 @@
   },
   "clubhouse": {
     "header": {
+      "myPage": "My Page",
       "breadcrumbPortal": "Portal",
       "subtitle": "Player profile · Claimed profile",
       "editLayout": "Edit layout",
@@ -3102,6 +3170,7 @@
       "noRecord": "No record yet"
     },
     "quickLinks": {
+      "myPage": "My Page",
       "publicProfile": "Public player profile",
       "claims": "My claims & profile"
     },
