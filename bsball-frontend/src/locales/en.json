@@ -4157,7 +4157,11 @@
       "retry": "Retry",
       "backEvent": "Back to event",
       "backEvents": "Back to events",
-      "footer": "Certified by the organizer · BSD Baseball & Softball Data Platform"
+      "footer": "Certified by the organizer · BSD Baseball & Softball Data Platform",
+      "handLeft": "L",
+      "handRight": "R",
+      "handBoth": "S",
+      "throwBatValue": "{throwHand}/{batHand}"
     },
     "weighted": {
       "batting": "Batting",

@@ -11,6 +11,7 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
         score: 0.95, qualified: true,
+        avatar: '', throwHand: 'R', batHand: 'L', primaryPosition: 'C', teamLogo: '',
         stats: {
           avg: '.320', ops: '.950', hr: 3, rbi: 12,
           overallScore: 88, overallGrade: 'B+',
@@ -24,8 +25,10 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 2, playerName: '林峰', number: '18', teamId: 1, teamName: '猎豹',
         score: 2.1, qualified: true,
+        avatar: '', throwHand: 'R', batHand: 'R', primaryPosition: 'P', teamLogo: '',
         stats: {
           era: '2.10', so: 30, ip: '25.2', whip: '1.05',
+          overallScore: 85, overallGrade: 'B',
           fip: '2.85', k9: '9.5', bb9: '2.1',
           fpct: '0.960', tcPerGame: '2.2', poPerGame: '0.4', aPerGame: '1.1', rangeFactor: '2.4'
         }
@@ -37,8 +40,10 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 3, playerName: '黄鑫', number: '9', teamId: 2, teamName: '飞鹰',
         score: 0.99, qualified: true,
+        avatar: '', throwHand: 'R', batHand: 'R', primaryPosition: 'DH', teamLogo: '',
         stats: {
           avg: '.300', ops: '.990', hr: 5, rbi: 18,
+          overallScore: 84, overallGrade: 'B+',
           woba: '0.430', obp: '0.410', slg: '0.580', rbiPa: '0.160', sbPa: '0.01',
           fpct: '0.950', tcPerGame: '4.1', poPerGame: '2.5', aPerGame: '0.9', rangeFactor: '3.8'
         }
@@ -51,6 +56,7 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 1, playerName: '陈伟', number: '7', teamId: 1, teamName: '猎豹',
         score: 1.06, qualified: true,
+        avatar: '', throwHand: 'R', batHand: 'R', primaryPosition: 'DH', teamLogo: '',
         stats: {
           avg: '.342', ops: '1.060', hr: 8, rbi: 22,
           overallScore: 92, overallGrade: 'A',
@@ -64,8 +70,10 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 2, playerName: '林峰', number: '18', teamId: 1, teamName: '猎豹',
         score: 2.1, qualified: true,
+        avatar: '', throwHand: 'R', batHand: 'R', primaryPosition: 'P', teamLogo: '',
         stats: {
           era: '2.10', so: 30, ip: '25.2', whip: '1.05',
+          overallScore: 89, overallGrade: 'A',
           fip: '2.85', k9: '9.5', bb9: '2.1',
           fpct: '0.960', tcPerGame: '2.2', poPerGame: '0.4', aPerGame: '1.1', rangeFactor: '2.4'
         }
@@ -76,8 +84,10 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 1, playerName: '陈昊', number: '12', teamId: 1, teamName: '猎豹',
         score: 98.5, qualified: true,
+        avatar: '', throwHand: 'R', batHand: 'L', primaryPosition: 'C', teamLogo: '',
         stats: {
           tcPct: 98.5, po: 120, a: 8, e: 1, dp: 2, gp: 8, inn: 40, pb: 0, catcherCs: 1,
+          overallScore: 88, overallGrade: 'B+',
           fpct: '0.985', tcPerGame: '5.2', poPerGame: '3.1', aPerGame: '0.8', rangeFactor: '4.5'
         }
       }
@@ -87,8 +97,10 @@ const PUBLIC_HONORS = {
       player: {
         playerId: 3, playerName: '黄鑫', number: '9', teamId: 2, teamName: '飞鹰',
         score: 0.99, qualified: true,
+        avatar: '', throwHand: 'R', batHand: 'R', primaryPosition: 'DH', teamLogo: '',
         stats: {
           ops: '.990', hr: 5, avg: '.300', obp: '0.410', slg: '0.580', rbi: 18, sb: 1, pa: 20, gp: 8,
+          overallScore: 84, overallGrade: 'B+',
           woba: '0.430', rbiPa: '0.160', sbPa: '0.01'
         }
       }
@@ -130,22 +142,30 @@ test('公开荣誉页：展示赛事荣誉与最佳阵容/奖项，可打开分�
 
   await expect(page.locator('.honors-hero')).toContainText('2026 城市棒球联赛');
   await expect(page.locator('.honors-hero')).toContainText('赛事荣誉');
-  await expect(page.locator('.honors-marker').filter({ hasText: '陈昊' })).toBeVisible();
-  await expect(page.locator('.honors-marker').filter({ hasText: '陈昊' })).toContainText('综合 88');
-  await expect(page.locator('.honors-marker').filter({ hasText: '林峰' })).toBeVisible();
-  await expect(page.locator('.honors-extra')).toContainText('黄鑫');
-  await expect(page.locator('.honors-extra')).toContainText('wOBA');
-  await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('陈伟');
-  await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('综合 92');
-  await expect(page.locator('.honors-headline-card').filter({ hasText: '最有价值球员' })).toContainText('0.452');
-  await expect(page.locator('.honors-headline-card').filter({ hasText: '最佳投手' })).toContainText('FIP');
+  const fieldCards = page.locator('.honors-field .field-card-slot');
+  await expect(fieldCards).toHaveCount(3);
+  await expect(fieldCards.filter({ hasText: '陈昊' })).toContainText('88');
+  await expect(fieldCards.filter({ hasText: '林峰' })).toBeVisible();
+  await expect(page.locator('.honors-field .field-empty')).toHaveCount(7);
+  const lineupDetail = page.locator('.honors-lineup-panel .honors-detail-card').filter({ hasText: '陈昊' });
+  await expect(lineupDetail).toContainText('综合 88');
+  await expect(lineupDetail.locator('.pcard')).toBeVisible();
+  const dhDetail = page.locator('.honors-lineup-panel .honors-detail-card').filter({ hasText: '黄鑫' });
+  await expect(dhDetail).toContainText('wOBA');
+  const mvpFeature = page.locator('.honors-feature-card').filter({ hasText: '最有价值球员' });
+  await expect(mvpFeature).toContainText('陈伟');
+  await expect(mvpFeature).toContainText('综合 92');
+  await expect(mvpFeature).toContainText('0.452');
+  const pitcherFeature = page.locator('.honors-feature-card').filter({ hasText: '最佳投手' });
+  await expect(pitcherFeature).toContainText('FIP');
+  await expect(pitcherFeature.locator('.pcard')).toBeVisible();
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('陈昊');
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('TC/G');
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).toContainText('5.2');
   await expect(page.locator('.honors-award-group').filter({ hasText: '金手套' })).not.toContainText('综合分');
   await expect(page.locator('.honors-award-group').filter({ hasText: '银棒奖' })).toContainText('黄鑫');
   await expect(page.locator('.honors-award-group').filter({ hasText: '银棒奖' })).toContainText('wOBA');
-  await page.locator('.honors-extra .honors-weighted-metric').filter({ hasText: 'wOBA' }).first().hover();
+  await page.locator('.honors-lineup-panel .honors-weighted-metric').filter({ hasText: 'wOBA' }).first().hover();
   await expect(page.locator('.honors-stat-glossary-tip').filter({ hasText: '加权上垒率' }).last()).toBeVisible();
 
   await page.locator('.honors-share-btn').click();
@@ -155,6 +175,27 @@ test('公开荣誉页：展示赛事荣誉与最佳阵容/奖项，可打开分�
   await expect(page.getByRole('button', { name: '微信好友' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'WhatsApp' })).toBeVisible();
   await expect(page.locator('.sd-poster-row')).toHaveCount(0);
+});
+
+test('公开荣誉页移动端：球场迷你球星卡与详情球星卡正常展示且无横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPortal(page);
+  await page.goto('/bs-ball/bs-ball/events/18/honors');
+
+  await expect(page.locator('.honors-field .field-card-slot .pcard')).toHaveCount(3);
+  const firstDetail = page.locator('.honors-lineup-panel .honors-detail-card').first();
+  await expect(firstDetail.locator('.pcard')).toBeVisible();
+  const layout = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    fieldCard: (() => {
+      const r = document.querySelector('.honors-field .field-card-slot .pcard').getBoundingClientRect();
+      const f = document.querySelector('.honors-field').getBoundingClientRect();
+      return { inside: r.left >= f.left - 1 && r.right <= f.right + 1 && r.top >= f.top - 1 && r.bottom <= f.bottom + 1 };
+    })()
+  }));
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.innerWidth + 1);
+  expect(layout.fieldCard.inside).toBe(true);
 });
 
 test('公开荣誉页：未开启公开分享（403）展示「荣誉尚未公开」', async ({ page }) => {

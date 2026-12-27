@@ -677,8 +677,75 @@ class EventHonorsServiceTest {
         assertEquals(90, participant.stats().get("overallScore"));
     }
 
-    // ---------- 金手套 ----------
+    @Test
+    @DisplayName("球员卡资料：最佳阵容与各奖项球员附带头像、投打、档案守位、队徽及综合评分等级")
+    void get_playersCarryCardProfileAndOverallScore() {
+        Event event = this.stubEvent("ended", "BASEBALL", TENANT_ID, 10);
+        Team team = new Team();
+        team.setId(TEAM_A);
+        team.setName(TEAM_A_NAME);
+        team.setLogo("/uploads/team-logo.png");
+        lenient().when(this.teamRepository.findAllById(any())).thenReturn(List.of(team));
+        Player player = new Player();
+        player.setId(1L);
+        player.setName("捕手");
+        player.setNumber("12");
+        player.setTeamId(TEAM_A);
+        player.setAvatar("/uploads/avatar.png");
+        player.setThrowHand("R");
+        player.setBatHand("L");
+        player.setProfilePositionsList(List.of("C", "1B"));
+        lenient().when(this.playerRepository.findAllById(any())).thenReturn(List.of(player));
+        lenient().when(this.playerRepository.findById(1L)).thenReturn(Optional.of(player));
+        Player manualPlayer = new Player();
+        manualPlayer.setId(77L);
+        manualPlayer.setName("人工替补");
+        manualPlayer.setTeamId(TEAM_A);
+        manualPlayer.setAvatar("/uploads/avatar77.png");
+        manualPlayer.setThrowHand("L");
+        manualPlayer.setBatHand("B");
+        manualPlayer.setPositionsList(List.of("SS", "2B"));
+        lenient().when(this.playerRepository.findById(77L)).thenReturn(Optional.of(manualPlayer));
+        lenient().when(this.slotRepository.findByEventId(EVENT_ID))
+                .thenReturn(List.of(this.lineupRow("P", 77L, TEAM_A)));
+        this.stubBattingPool(event, List.of(this.batting(1L, "捕手", 20, 0.40, 0.60)));
+        this.stubEligibility(event, new Object[]{1L, "C"});
+        this.stubPositionFielding(event, position -> "C".equals(position)
+                ? List.of(this.fieldingMap(1L, "捕手", 120, 40, 10, 2, 96.2)) : List.of());
+        Map<String, Object> weighted = Map.of("woba", "0.412");
+        this.stubOverallScoreEntries(Map.of(1L, new ClubhouseEvaluationService.EventOverallScore(90, "A+", 0.8,
+                "POSITION_PLAYER", 92, 91, weighted)));
 
+        EventHonorsDto dto = this.service.get(EVENT_ID);
+
+        EventHonorsPlayerDto slotRec = this.slot(dto, "C").recommended();
+        EventHonorsPlayerDto ggRec = this.award(dto, "GOLD_GLOVE", "C").recommended();
+        EventHonorsPlayerDto ssRec = this.award(dto, "SILVER_SLUGGER", "C").recommended();
+        EventHonorsPlayerDto mvpRec = this.award(dto, "MVP", "").recommended();
+        assertNotNull(slotRec, "slot recommended");
+        assertNotNull(ggRec, "gold glove recommended");
+        assertNotNull(ssRec, "silver recommended");
+        assertNotNull(mvpRec, "mvp recommended");
+        for (EventHonorsPlayerDto playerDto : List.of(slotRec, ggRec, ssRec, mvpRec)) {
+            assertEquals("/uploads/avatar.png", playerDto.avatar());
+            assertEquals("R", playerDto.throwHand());
+            assertEquals("L", playerDto.batHand());
+            assertEquals("C", playerDto.primaryPosition());
+            assertEquals("/uploads/team-logo.png", playerDto.teamLogo());
+            assertEquals(90, playerDto.stats().get("overallScore"));
+            assertEquals("A+", playerDto.stats().get("overallGrade"));
+        }
+        EventHonorsPlayerDto manualSelected = this.slot(dto, "P").selected();
+        assertEquals(77L, manualSelected.playerId());
+        assertEquals("/uploads/avatar77.png", manualSelected.avatar());
+        assertEquals("L", manualSelected.throwHand());
+        assertEquals("B", manualSelected.batHand());
+        assertEquals("SS", manualSelected.primaryPosition());
+        assertEquals("/uploads/team-logo.png", manualSelected.teamLogo());
+        assertNull(manualSelected.stats());
+    }
+
+    // ---------- 金手套 ----------
     @Test
     @DisplayName("金手套：取守备出局数达标的第一个球员（场次×9 出局）")
     void get_goldGloveUsesOutsThreshold() {

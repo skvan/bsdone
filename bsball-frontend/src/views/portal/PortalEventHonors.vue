@@ -28,108 +28,150 @@
         </button>
       </section>
 
-      <div class="honors-grid">
-        <section class="honors-panel">
-          <div class="honors-panel-head">
-            <span class="honors-panel-label">{{ t('honors.tabs.lineup') }}</span>
-            <span class="honors-panel-meta">{{ modeLabel }}</span>
-          </div>
-          <div class="honors-field">
-            <svg class="honors-field-svg" viewBox="0 0 420 330" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-              <defs>
-                <linearGradient id="honors-public-grass" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#2f7d5c" />
-                  <stop offset="1" stop-color="#1d5a42" />
-                </linearGradient>
-                <linearGradient id="honors-public-dirt" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0" stop-color="#c99565" />
-                  <stop offset="1" stop-color="#a9744a" />
-                </linearGradient>
-              </defs>
-              <path d="M210 20 C302 28 390 118 398 252 L22 252 C30 118 118 28 210 20 Z" fill="url(#honors-public-grass)" />
-              <path class="honors-field-foul" d="M210 302 L40 118 M210 302 L380 118" />
-              <path d="M210 148 L312 232 L210 318 L108 232 Z" fill="url(#honors-public-dirt)" />
-              <path class="honors-field-grass" d="M210 174 L286 232 L210 292 L134 232 Z" />
-              <path class="honors-field-bases" d="M210 150 L216 156 L210 162 L204 156 Z M306 232 L312 238 L306 244 L300 238 Z M210 306 L216 312 L210 318 L204 312 Z M114 232 L120 238 L114 244 L108 238 Z" />
-              <circle class="honors-field-mound" cx="210" cy="238" r="15" />
-              <path class="honors-field-plate" d="M203 300 L217 300 L217 306 L210 311 L203 306 Z" />
-            </svg>
-            <div
-              v-for="slot in fieldSlots"
-              :key="slot.position"
-              class="honors-marker"
-              :class="{ 'is-empty': !slot.player }"
-              :style="FIELD_MARKERS[slot.position]"
-            >
-              <span class="honors-marker-badge">{{ slot.position }}</span>
-              <span class="honors-marker-name">{{ playerName(slot.player) }}</span>
-              <span v-if="slot.player" class="honors-marker-metric">
-                <template v-for="(token, index) in markerMetricTokens(slot)" :key="token.key">
-                  <span v-if="index" class="honors-sep"> · </span>
-                  <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
-                </template>
-              </span>
+      <section class="honors-panel honors-lineup-panel">
+        <div class="honors-panel-head">
+          <span class="honors-panel-label">{{ t('honors.tabs.lineup') }}</span>
+          <span class="honors-panel-meta">{{ modeLabel }}</span>
+        </div>
+        <div class="honors-field">
+          <svg class="honors-field-svg" viewBox="0 0 420 330" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+            <defs>
+              <linearGradient id="honors-public-grass" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2f7d5c" />
+                <stop offset="1" stop-color="#1d5a42" />
+              </linearGradient>
+              <linearGradient id="honors-public-dirt" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#c99565" />
+                <stop offset="1" stop-color="#a9744a" />
+              </linearGradient>
+            </defs>
+            <path d="M210 20 C302 28 390 118 398 252 L22 252 C30 118 118 28 210 20 Z" fill="url(#honors-public-grass)" />
+            <path class="honors-field-foul" d="M210 302 L40 118 M210 302 L380 118" />
+            <path d="M210 148 L312 232 L210 318 L108 232 Z" fill="url(#honors-public-dirt)" />
+            <path class="honors-field-grass" d="M210 174 L286 232 L210 292 L134 232 Z" />
+            <path class="honors-field-bases" d="M210 150 L216 156 L210 162 L204 156 Z M306 232 L312 238 L306 244 L300 238 Z M210 306 L216 312 L210 318 L204 312 Z M114 232 L120 238 L114 244 L108 238 Z" />
+            <circle class="honors-field-mound" cx="210" cy="238" r="15" />
+            <path class="honors-field-plate" d="M203 300 L217 300 L217 306 L210 311 L203 306 Z" />
+          </svg>
+          <template v-for="slot in orderedLineupSlots" :key="slot.position">
+            <div v-if="slot.player" class="field-card-slot" :class="`pos-${slot.position}`">
+              <ClubhousePlayerCard v-bind="playerCardProps(slot.player, slot.position)" :scale="fieldScale" />
             </div>
+            <div v-else class="field-empty" :class="`pos-${slot.position}`">
+              <b>{{ slot.position }}</b>
+              <span>{{ t('honors.noPlayer') }}</span>
+            </div>
+          </template>
+        </div>
+
+        <template v-if="lineupDetailSlots.length">
+          <div class="detail-section-head">
+            <span class="detail-bar" />
+            <b>{{ t('honors.positionsTitle') }}</b>
+            <span class="detail-sub">{{ t('honors.positionsHint', { total: slots.length }) }}</span>
           </div>
-          <div v-if="lineupDetailSlots.length" class="honors-extra">
-            <div v-for="slot in lineupDetailSlots" :key="slot.position" class="honors-lineup-item">
-              <div class="honors-lineup-head">
-                <span class="honors-extra-badge">{{ slot.position }}</span>
-                <div class="honors-lineup-title">
-                  <b>{{ playerName(slot.player) }}</b>
-                  <span>{{ positionLabel(slot.position) }}<template v-if="playerSub(slot.player)"> · {{ playerSub(slot.player) }}</template></span>
+          <div class="honors-detail-grid">
+            <article v-for="slot in lineupDetailSlots" :key="slot.position" class="honors-detail-card">
+              <ClubhousePlayerCard v-bind="playerCardProps(slot.player, slot.position)" :scale="detailScale" />
+              <div class="honors-detail-body">
+                <div class="detail-card-head">
+                  <span class="detail-pos">{{ slot.position }}</span>
+                  <span class="detail-title">{{ positionLabel(slot.position) }} · {{ t('honors.tabs.lineup') }}</span>
                 </div>
-                <span class="honors-lineup-meta">
+                <div class="detail-meta-line">
                   <template v-for="(token, index) in markerMetricTokens(slot)" :key="token.key">
                     <span v-if="index" class="honors-sep"> · </span>
                     <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
                   </template>
-                </span>
+                </div>
+                <HonorsWeightedMetrics :groups="lineupWeightedGroups(slot)" />
               </div>
-              <HonorsWeightedMetrics :groups="lineupWeightedGroups(slot)" />
-            </div>
+            </article>
           </div>
-        </section>
+        </template>
+      </section>
 
-        <section class="honors-panel">
-          <div class="honors-panel-head">
-            <span class="honors-panel-label">{{ t('honors.tabs.awards') }}</span>
-          </div>
-          <div class="honors-headline">
-            <div v-for="award in headlineAwards" :key="award.awardType" class="honors-headline-card">
-              <span class="honors-headline-name">{{ awardTitle(award) }}</span>
-              <b class="honors-headline-player">{{ playerName(award.player) }}</b>
-              <span v-if="award.player" class="honors-headline-sub">{{ playerSub(award.player) }}</span>
-              <span v-if="award.player" class="honors-headline-meta">
-                <template v-for="(token, index) in awardMetaTokens(award)" :key="token.key">
-                  <span v-if="index" class="honors-sep"> · </span>
-                  <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
-                </template>
-              </span>
-              <HonorsWeightedMetrics v-if="award.player" :groups="awardWeightedGroups(award)" />
-            </div>
-          </div>
-
-          <div v-for="group in positionAwardGroups" :key="group.key" class="honors-award-group">
-            <span class="honors-award-title">{{ group.title }}</span>
-            <ul>
-              <li v-for="award in group.awards" :key="`${group.key}-${award.position}`">
-                <span class="honors-award-pos">{{ positionLabel(award.position) }}（{{ award.position }}）</span>
-                <b>{{ playerName(award.player) }}</b>
-                <span v-if="award.player" class="honors-award-meta">
+      <section class="honors-panel honors-awards-panel">
+        <div class="honors-panel-head">
+          <span class="honors-panel-label">{{ t('honors.tabs.awards') }}</span>
+        </div>
+        <div class="honors-feature-grid">
+          <article
+            v-for="award in headlineAwards"
+            :key="award.awardType"
+            class="honors-detail-card honors-feature-card"
+            :class="{ 'is-mvp': award.awardType === 'MVP' }"
+          >
+            <template v-if="award.player">
+              <ClubhousePlayerCard v-bind="awardCardProps(award)" :scale="featureScale" />
+              <div class="honors-detail-body">
+                <div class="detail-card-head">
+                  <span class="detail-pos">{{ awardCardPosition(award) }}</span>
+                  <span class="detail-title">{{ awardTitle(award) }}</span>
+                </div>
+                <div class="detail-meta-line">
                   <template v-for="(token, index) in awardMetaTokens(award)" :key="token.key">
                     <span v-if="index" class="honors-sep"> · </span>
                     <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
                   </template>
-                </span>
-                <div v-if="award.player" class="honors-award-weighted">
+                </div>
+                <HonorsWeightedMetrics :groups="awardWeightedGroups(award)" />
+              </div>
+            </template>
+            <template v-else>
+              <div class="detail-card-placeholder is-feature">
+                <span>{{ awardTitle(award) }}</span>
+              </div>
+              <div class="honors-detail-body">
+                <div class="detail-card-head">
+                  <span class="detail-title">{{ awardTitle(award) }}</span>
+                </div>
+                <span class="detail-empty">{{ t('honors.noPlayer') }}</span>
+              </div>
+            </template>
+          </article>
+        </div>
+
+        <div v-for="group in positionAwardGroups" :key="group.key" class="honors-award-group">
+          <div class="detail-section-head">
+            <span class="detail-bar" />
+            <b>{{ group.title }}</b>
+          </div>
+          <div class="honors-detail-grid">
+            <article v-for="award in group.awards" :key="`${group.key}-${award.position}`" class="honors-detail-card">
+              <template v-if="award.player">
+                <ClubhousePlayerCard v-bind="awardCardProps(award)" :scale="detailScale" />
+                <div class="honors-detail-body">
+                  <div class="detail-card-head">
+                    <span class="detail-pos">{{ award.position }}</span>
+                    <span class="detail-title">{{ group.title }} · {{ positionLabel(award.position) }}</span>
+                  </div>
+                  <div class="detail-meta-line">
+                    <template v-for="(token, index) in awardMetaTokens(award)" :key="token.key">
+                      <span v-if="index" class="honors-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey" :text="token.tip || ''">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
                   <HonorsWeightedMetrics :groups="awardWeightedGroups(award)" />
                 </div>
-              </li>
-            </ul>
+              </template>
+              <template v-else>
+                <div class="detail-card-placeholder">
+                  <b>{{ award.position }}</b>
+                  <span>{{ positionLabel(award.position) }}</span>
+                </div>
+                <div class="honors-detail-body">
+                  <div class="detail-card-head">
+                    <span class="detail-pos">{{ award.position }}</span>
+                    <span class="detail-title">{{ group.title }} · {{ positionLabel(award.position) }}</span>
+                  </div>
+                  <span class="detail-empty">{{ t('honors.noPlayer') }}</span>
+                </div>
+              </template>
+            </article>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
       <p class="honors-foot">{{ t('honors.public.footer') }}</p>
 
@@ -150,11 +192,14 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { eventHonorsApi } from '../../api/business';
+import { resolveAssetUrl } from '../../api/request';
+import ClubhousePlayerCard from '../../components/portal/ClubhousePlayerCard.vue';
 import ShareDialog from '../../components/portal/ShareDialog.vue';
 import HonorsWeightedMetrics from '../../components/common/HonorsWeightedMetrics.vue';
 import StatGlossaryTip from '../../components/common/StatGlossaryTip.vue';
 import { mvpFallbackKind, playerStatsKind, weightedMetricGroups } from '../../utils/honorsMetrics';
 import { buildEventHonorsShareMeta, buildEventHonorsShareUrl } from '../../composables/useEventHonorsShare';
+import { useMediaQuery } from '../../composables/useMediaQuery';
 import { useWechatShare } from '../../composables/useWechatShare';
 import {
   goldGlovePositions,
@@ -162,18 +207,6 @@ import {
   normalizeGameMode,
   silverSluggerPositions
 } from '../../utils/honorsOptions';
-
-const FIELD_MARKERS = {
-  LF: { left: '20%', top: '29%' },
-  CF: { left: '50%', top: '17%' },
-  RF: { left: '80%', top: '29%' },
-  '3B': { left: '33%', top: '69%' },
-  SS: { left: '42%', top: '58%' },
-  '2B': { left: '58%', top: '58%' },
-  '1B': { left: '67%', top: '69%' },
-  P: { left: '50%', top: '74%' },
-  C: { left: '50%', top: '90%' }
-};
 
 const AWARD_TITLE_KEYS = {
   MVP: 'awards.mvp',
@@ -213,6 +246,7 @@ const loading = ref(true);
 const data = ref(null);
 const status = ref('');
 const shareOpen = ref(false);
+const isMobileViewport = useMediaQuery('(max-width: 760px)');
 
 const gameMode = computed(() => normalizeGameMode(data.value?.gameMode));
 const modeLabel = computed(() => t(gameMode.value === 'SOFTBALL' ? 'honors.modeSoftball' : 'honors.modeBaseball'));
@@ -224,7 +258,6 @@ const orderedLineupSlots = computed(() => {
   return lineupPositions(gameMode.value)
     .map((position) => byPosition.get(position) ?? { position, player: null });
 });
-const fieldSlots = computed(() => orderedLineupSlots.value.filter((slot) => FIELD_MARKERS[slot.position]));
 const lineupDetailSlots = computed(() => orderedLineupSlots.value.filter((slot) => slot.player));
 const headlineAwards = computed(() =>
   ['MVP', 'BEST_PITCHER'].map((type) => findAward(type, '') ?? { awardType: type, position: '', player: null })
@@ -241,6 +274,10 @@ const positionAwardGroups = computed(() => [
     awards: orderedPositionAwards('SILVER_SLUGGER', silverSluggerPositions(gameMode.value))
   }
 ]);
+
+const fieldScale = computed(() => (isMobileViewport.value ? 0.21 : 0.34));
+const detailScale = computed(() => (isMobileViewport.value ? 0.48 : 0.62));
+const featureScale = computed(() => (isMobileViewport.value ? 0.54 : 0.72));
 
 const emptyCopy = computed(() => EMPTY_COPY[status.value] ?? EMPTY_COPY.error);
 const emptyTitle = computed(() => t(emptyCopy.value.titleKey));
@@ -329,14 +366,46 @@ function positionLabel(position) {
   return t(`honors.pos.${position}`);
 }
 
-function playerName(player) {
-  return player?.playerName || t('honors.noPlayer');
+function handSideText(raw) {
+  const side = String(raw || '').replace(/[投打]$/, '').trim().toUpperCase();
+  if (side === 'L') return t('honors.public.handLeft');
+  if (side === 'R') return t('honors.public.handRight');
+  if (side === 'B') return t('honors.public.handBoth');
+  return side || '-';
 }
 
-function playerSub(player) {
-  if (!player) return '';
-  const number = player.number ? `#${player.number}` : '';
-  return [number, player.teamName].filter(Boolean).join(' · ');
+function throwBatText(throwHand, batHand) {
+  if (!throwHand && !batHand) return '—';
+  return t('honors.public.throwBatValue', {
+    throwHand: handSideText(throwHand),
+    batHand: handSideText(batHand)
+  });
+}
+
+function playerCardProps(player, position) {
+  if (!player) return null;
+  const overall = player.stats?.overallScore;
+  const numericScore = overall == null || overall === '' ? null : Number(overall);
+  return {
+    player: { name: player.playerName || '', avatar: player.avatar || '' },
+    grade: player.stats?.overallGrade || '',
+    score: Number.isFinite(numericScore) ? numericScore : null,
+    positionLabel: position || player.primaryPosition || '—',
+    throwBatLabel: throwBatText(player.throwHand, player.batHand),
+    teamName: player.teamName || '',
+    teamLogo: resolveAssetUrl(player.teamLogo || '') || '',
+    teamCrest: (player.teamName || '?').slice(0, 2)
+  };
+}
+
+function awardCardPosition(award) {
+  if (award.awardType === 'MVP') return award.player?.primaryPosition || 'DH';
+  if (award.awardType === 'BEST_PITCHER') return 'P';
+  return award.position || award.player?.primaryPosition || '—';
+}
+
+function awardCardProps(award) {
+  return playerCardProps(award?.player, awardCardPosition(award));
 }
 
 function statToken(key, value) {
@@ -355,7 +424,7 @@ function overallToken(overall, tip) {
 function markerMetricTokens(slot) {
   const player = slot?.player;
   if (!player) return [];
-  const overall = player?.stats?.overallScore;
+  const overall = player.stats?.overallScore;
   if (overall != null) {
     return [overallToken(overall, t('honors.ruleLineupScore'))];
   }
@@ -487,16 +556,9 @@ onMounted(load);
   background: rgba(201, 164, 91, 0.24);
 }
 
-.honors-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
-  gap: 16px;
-  margin-top: 16px;
-  align-items: start;
-}
-
 .honors-panel {
-  padding: 16px;
+  margin-top: 14px;
+  padding: 18px 20px 16px;
   border: 1px solid var(--bs-hairline);
   border-radius: var(--bs-radius-lg, 12px);
   background: var(--bs-surface);
@@ -523,20 +585,32 @@ onMounted(load);
   color: var(--bs-text-muted);
 }
 
+/* 球场：9 守位 + DH/XF 迷你球星卡 */
 .honors-field {
   position: relative;
-  width: 100%;
-  max-width: 560px;
-  margin: 0 auto;
+  width: min(860px, 100%);
   aspect-ratio: 420 / 330;
-  border-radius: 10px;
+  margin: 0 auto;
+  border-radius: 14px;
   overflow: hidden;
   background: #1d5a42;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 0 60px rgba(0, 0, 0, 0.22);
+}
+
+.honors-field::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(420px 260px at 50% 24%, rgba(255, 255, 255, 0.1), transparent 70%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 58px);
 }
 
 .honors-field-svg {
   position: absolute;
   inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
 }
@@ -547,232 +621,191 @@ onMounted(load);
   fill: none;
 }
 
-.honors-field-grass {
-  fill: #2f7d5c;
-}
+.honors-field-grass { fill: #2f7d5c; }
+.honors-field-bases { fill: #fff; }
+.honors-field-mound { fill: #d7a875; stroke: rgba(255, 255, 255, 0.4); }
+.honors-field-plate { fill: #fff; }
 
-.honors-field-bases {
-  fill: #fff;
-}
+.pos-LF { --x: 17%; --y: 30%; }
+.pos-CF { --x: 50%; --y: 14%; }
+.pos-RF { --x: 83%; --y: 30%; }
+.pos-3B { --x: 28%; --y: 67%; }
+.pos-SS { --x: 40%; --y: 54%; }
+.pos-2B { --x: 60%; --y: 54%; }
+.pos-1B { --x: 72%; --y: 67%; }
+.pos-P { --x: 50%; --y: 73%; }
+.pos-C { --x: 50%; --y: 91%; }
+.pos-DH { --x: 87%; --y: 91%; }
+.pos-XF { --x: 50%; --y: 38%; }
 
-.honors-field-mound {
-  fill: #d7a875;
-  stroke: rgba(255, 255, 255, 0.4);
-}
-
-.honors-field-plate {
-  fill: #fff;
-}
-
-.honors-marker {
+.field-card-slot,
+.field-empty {
   position: absolute;
+  left: var(--x);
+  top: var(--y);
+  z-index: 4;
   transform: translate(-50%, -50%);
+}
+
+.field-card-slot:hover { z-index: 6; }
+
+.field-empty {
+  width: 70px;
+  padding: 10px 4px;
+  border-radius: 9px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.42);
+  background: rgba(7, 22, 43, 0.5);
+  color: rgba(255, 255, 255, 0.8);
+  text-align: center;
+  line-height: 1.35;
+}
+
+.field-empty b {
+  display: block;
+  color: var(--bs-accent, #c9a45b);
+  font-size: 12px;
+}
+
+.field-empty span { font-size: 8px; }
+
+.detail-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 2px 9px;
+}
+
+.detail-bar {
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--bs-accent, #c9a45b);
+}
+
+.detail-section-head b {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--bs-ink);
+}
+
+.detail-sub {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--bs-text-faint, var(--bs-text-muted));
+}
+
+/* 球星卡详情卡：竖向球星卡在左，数据保留在右 */
+.honors-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.honors-detail-card {
+  --card-scale: 0.62;
+  display: grid;
+  grid-template-columns: calc(204px * var(--card-scale)) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--bs-hairline);
+  border-radius: 14px;
+  background: var(--bs-surface-soft);
+  box-shadow: 0 5px 16px rgba(7, 26, 51, 0.06);
+}
+
+.honors-feature-card { --card-scale: 0.72; gap: 12px; padding: 12px; }
+.honors-feature-card.is-mvp {
+  border-color: var(--bs-accent);
+  background: linear-gradient(135deg, var(--bs-surface) 0%, var(--bs-accent-soft) 100%);
+}
+
+.honors-detail-body {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.detail-card-head {
+  display: flex;
   align-items: center;
-  gap: 1px;
-  min-width: 58px;
-  padding: 3px 6px 4px;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  border-radius: 6px;
-  background: rgba(22, 38, 63, 0.88);
-  color: #fff;
-  line-height: 1.2;
+  gap: 6px;
+  min-width: 0;
 }
 
-.honors-marker.is-empty {
-  background: rgba(22, 38, 63, 0.55);
+.detail-pos {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--bs-ink);
+  color: var(--bs-surface);
+  font: 750 10px/1 var(--bs-font-num, sans-serif);
+  letter-spacing: 0.02em;
 }
 
-.honors-marker-badge {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--bs-accent, #c9a45b);
-}
-
-.honors-marker-name {
-  max-width: 84px;
+.detail-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.honors-marker-metric {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.74);
-  white-space: nowrap;
-}
-
-.honors-sep {
-  opacity: 0.7;
-}
-
-.honors-extra {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.honors-lineup-item {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--bs-hairline);
-  border-radius: 10px;
-  background: var(--bs-surface-soft);
-}
-
-.honors-lineup-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.honors-lineup-title {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.honors-lineup-title b {
   font-size: 12px;
+  font-weight: 700;
   color: var(--bs-ink);
 }
 
-.honors-lineup-title span {
-  font-size: 10px;
-  color: var(--bs-text-muted);
-}
-
-.honors-lineup-meta {
-  display: inline-flex;
+.detail-meta-line {
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 2px;
-  flex: 0 0 auto;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--bs-text);
 }
 
-.honors-extra-badge {
-  display: inline-flex;
+.honors-sep { opacity: 0.7; }
+
+.detail-card-placeholder {
+  width: calc(204px * var(--card-scale));
+  height: calc(286px * var(--card-scale));
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--bs-ink);
-  color: var(--bs-surface);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.honors-headline {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.honors-headline-card {
-  display: grid;
-  gap: 2px;
-  padding: 12px 14px;
-  border: 1px solid var(--bs-accent);
-  border-radius: 10px;
-  background: var(--bs-accent-soft);
-}
-
-.honors-headline-name {
+  gap: 4px;
+  border: 1px dashed var(--bs-hairline);
+  border-radius: 12px;
+  background: var(--bs-surface);
+  color: var(--bs-text-muted);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  text-align: center;
+}
+
+.detail-card-placeholder b {
+  font: italic 800 18px/1 var(--bs-font-num, sans-serif);
   color: var(--bs-accent-ink);
 }
 
-.honors-headline-player {
-  margin-top: 2px;
-  font-size: 17px;
-  color: var(--bs-ink);
-}
+.detail-card-placeholder.is-feature span { font-size: 13px; font-weight: 700; }
 
-.honors-headline-sub {
+.detail-empty {
   font-size: 11px;
   color: var(--bs-text-muted);
+  padding: 4px 0;
 }
 
-.honors-headline-meta {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--bs-text);
-}
-
-.honors-award-group {
-  margin-top: 14px;
-}
-
-.honors-award-title {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--bs-ink);
-}
-
-.honors-award-group ul {
+.honors-feature-grid {
   display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
 }
 
-.honors-award-group li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 7px 10px;
-  border: 1px solid var(--bs-hairline-soft);
-  border-radius: 8px;
-  background: var(--bs-surface-soft);
-  font-size: 12px;
-}
-
-.honors-award-pos {
-  min-width: 96px;
-  color: var(--bs-text-muted);
-}
-
-.honors-award-group li b {
-  color: var(--bs-ink);
-}
-
-.honors-award-meta {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-  flex-wrap: wrap;
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--bs-text-muted);
-}
-
-.honors-award-weighted {
-  flex-basis: 100%;
-  min-width: 0;
-}
+.honors-award-group { margin-top: 16px; }
 
 .honors-foot {
   margin: 16px 0 0;
@@ -849,13 +882,40 @@ onMounted(load);
   font-weight: 500;
 }
 
-@media (max-width: 900px) {
-  .honors-grid {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 1020px) {
+  .honors-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .honors-feature-grid { grid-template-columns: 1fr; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
+  .honors-field {
+    aspect-ratio: 420 / 380;
+    border-radius: 10px;
+  }
+
+  .pos-LF { --x: 16%; --y: 27%; }
+  .pos-CF { --x: 50%; --y: 13%; }
+  .pos-RF { --x: 84%; --y: 27%; }
+  .pos-3B { --x: 25%; --y: 65%; }
+  .pos-SS { --x: 39%; --y: 48%; }
+  .pos-2B { --x: 61%; --y: 48%; }
+  .pos-1B { --x: 75%; --y: 65%; }
+  .pos-P { --x: 50%; --y: 68%; }
+  .pos-C { --x: 50%; --y: 90%; }
+  .pos-DH { --x: 86%; --y: 90%; }
+  .pos-XF { --x: 50%; --y: 36%; }
+
+  .field-empty { width: 48px; padding: 6px 2px; border-radius: 6px; }
+  .field-empty b { font-size: 9px; }
+  .field-empty span { font-size: 6px; }
+
+  .honors-detail-grid { grid-template-columns: 1fr; gap: 10px; }
+  .honors-feature-grid { gap: 10px; }
+  .honors-detail-card { --card-scale: 0.48; gap: 9px; padding: 8px; border-radius: 12px; }
+  .honors-feature-card { --card-scale: 0.54; gap: 10px; padding: 10px; }
+  .detail-title { font-size: 11px; }
+  .detail-card-placeholder { border-radius: 10px; }
+
   .honors-hero {
     flex-direction: column;
     align-items: flex-start;
@@ -863,33 +923,7 @@ onMounted(load);
     border-radius: var(--bs-radius-lg, 12px);
   }
 
-  .honors-hero h1 {
-    font-size: 22px;
-  }
-
-  .honors-panel {
-    padding: 12px;
-  }
-
-  .honors-headline {
-    grid-template-columns: 1fr;
-  }
-
-  .honors-award-meta {
-    margin-left: 0;
-  }
-
-  .honors-extra {
-    grid-template-columns: 1fr;
-  }
-
-  .honors-lineup-head {
-    flex-wrap: wrap;
-  }
-
-  .honors-lineup-meta {
-    flex-basis: 100%;
-    padding-left: 36px;
-  }
+  .honors-hero h1 { font-size: 22px; }
+  .honors-panel { padding: 12px; border-radius: 10px; }
 }
 </style>

@@ -873,21 +873,19 @@ public class EventHonorsService {
         return best;
     }
 
-    /** 最佳阵容球员 DTO：按位置口径附带打击/投球数据，并补充综合评分与等级。 */
+    /** 最佳阵容球员 DTO：按位置口径附带打击/投球数据（含综合评分、权重指标与球员卡资料）。 */
     private EventHonorsPlayerDto toLineupPlayer(HonorsContext context, LineupCandidate candidate) {
         LineupData data = context.lineupData();
         Long playerId = candidate.playerId();
         if (candidate.pitcherSlot()) {
             PitchingLeaderDTO row = data.pitchingByPlayer().get(playerId);
             if (row != null) {
-                return this.withOverall(data, playerId,
-                        this.toPitchingPlayer(row, context, candidate.qualified()));
+                return this.toPitchingPlayer(row, context, candidate.qualified());
             }
         } else {
             BattingLeaderDTO row = data.battingByPlayer().get(playerId);
             if (row != null) {
-                return this.withOverall(data, playerId,
-                        this.toBattingPlayer(row, context, candidate.qualified()));
+                return this.toBattingPlayer(row, context, candidate.qualified());
             }
         }
         return this.fallbackLineupPlayer(context, playerId, candidate.qualified());
@@ -929,11 +927,6 @@ public class EventHonorsService {
         return copyPlayer(base, stats);
     }
 
-    private EventHonorsPlayerDto withWeightedStats(HonorsContext context, Long playerId,
-            EventHonorsPlayerDto base) {
-        return this.withWeightedStats(overallOf(context == null ? null : context.lineupData(), playerId), base);
-    }
-
     private static EventOverallScore overallOf(LineupData data, Long playerId) {
         return data == null || playerId == null ? null : data.overallScores().get(playerId);
     }
@@ -948,7 +941,75 @@ public class EventHonorsService {
 
     private static EventHonorsPlayerDto copyPlayer(EventHonorsPlayerDto base, Map<String, Object> stats) {
         return new EventHonorsPlayerDto(base.playerId(), base.playerName(), base.number(), base.teamId(),
-                base.teamName(), base.score(), base.qualified(), stats);
+                base.teamName(), base.score(), base.qualified(), stats,
+                base.avatar(), base.throwHand(), base.batHand(), base.primaryPosition(), base.teamLogo());
+    }
+
+    /** 附加综合评分/等级、权重指标与球员卡资料（头像、投打、档案守位、归属队队徽）。 */
+    private EventHonorsPlayerDto enrich(HonorsContext context, Long playerId, Long teamId,
+            EventHonorsPlayerDto base) {
+        if (base == null) {
+            return null;
+        }
+        EventHonorsPlayerDto withStats = this.withOverall(
+                context == null ? null : context.lineupData(), playerId, base);
+        return this.withProfile(context, playerId, teamId, withStats);
+    }
+
+    private EventHonorsPlayerDto withProfile(HonorsContext context, Long playerId, Long teamId,
+            EventHonorsPlayerDto base) {
+        Player player = this.findPlayer(context, playerId);
+        Team team = teamId == null || context == null ? null : context.teams().get(teamId);
+        return new EventHonorsPlayerDto(base.playerId(), base.playerName(), base.number(), base.teamId(),
+                base.teamName(), base.score(), base.qualified(), base.stats(),
+                player == null ? base.avatar() : player.getAvatar(),
+                player == null ? base.throwHand() : player.getThrowHand(),
+                player == null ? base.batHand() : player.getBatHand(),
+                player == null ? base.primaryPosition() : primaryPositionOf(player),
+                team == null ? base.teamLogo() : team.getLogo());
+    }
+
+    private Player findPlayer(HonorsContext context, Long playerId) {
+        if (playerId == null) {
+            return null;
+        }
+        Player cached = context == null ? null : context.lineupData().players().get(playerId);
+        return cached != null ? cached : this.playerRepository.findById(playerId).orElse(null);
+    }
+
+    private static String primaryPositionOf(Player player) {
+        String position = firstPositionOf(player.getProfilePositionsList());
+        if (position == null) {
+            position = firstPositionOf(player.getPositionsList());
+        }
+        if (position == null) {
+            position = firstPositionToken(player.getProfilePositions());
+        }
+        return position != null ? position : firstPositionToken(player.getPositions());
+    }
+
+    private static String firstPositionOf(List<String> positions) {
+        if (positions == null) {
+            return null;
+        }
+        for (String position : positions) {
+            if (position != null && !position.isBlank()) {
+                return position.trim();
+            }
+        }
+        return null;
+    }
+
+    private static String firstPositionToken(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        for (String token : raw.replace("\"", "").replace("[", "").replace("]", "").split("[、,，\\s]+")) {
+            if (!token.isBlank()) {
+                return token.trim();
+            }
+        }
+        return null;
     }
 
     private EventHonorsPlayerDto fallbackLineupPlayer(HonorsContext context, Long playerId, boolean qualified) {
@@ -964,7 +1025,7 @@ public class EventHonorsService {
         EventHonorsPlayerDto base = new EventHonorsPlayerDto(playerId, name, number, teamId,
                 this.resolveTeamName(teamId, fielding == null ? null : fielding.getTeamName(), context), null,
                 Boolean.valueOf(qualified), stats);
-        return this.withOverall(data, playerId, base);
+        return this.enrich(context, playerId, teamId, base);
     }
 
     /** 位置稀缺度：达标候选数（无达标时按可出赛人数），数值越小越先占位。 */
@@ -1002,7 +1063,6 @@ public class EventHonorsService {
         if (manual) {
             selected = this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
                     candidates, POSITION_PITCHER.equals(position));
-            selected = this.withOverall(context.lineupData(), manualRow.getPlayerId(), selected);
         }
         return new EventHonorsSlotDto(position, recommended, selected, Boolean.valueOf(manual),
                 qualifiedFlag(recommended), candidates);
@@ -1129,9 +1189,6 @@ public class EventHonorsService {
                             view.candidates())
                     : this.resolveManual(context, manualRow.getPlayerId(), manualRow.getTeamId(),
                             view.candidates(), preferPitching);
-            if (AWARD_MVP.equals(awardType)) {
-                selected = this.withOverall(context.lineupData(), manualRow.getPlayerId(), selected);
-            }
         }
         return new EventHonorsAwardDto(awardType, position, view.recommended(), selected,
                 Boolean.valueOf(manual), qualifiedFlag(view.recommended()), view.candidates());
@@ -1165,23 +1222,23 @@ public class EventHonorsService {
         return candidates;
     }
 
-    /** MVP 球员 DTO：投手角色优先投球数据，其余优先打击数据，均无时回落出场池/球员档案，并附带综合评分。 */
+    /** MVP 球员 DTO：投手角色优先投球数据，其余优先打击数据，均无时回落出场池/球员档案。 */
     private EventHonorsPlayerDto toMvpPlayer(HonorsContext context, MvpCandidate candidate) {
         LineupData data = context.lineupData();
         Long playerId = candidate.playerId();
         if ("PITCHER".equalsIgnoreCase(candidate.role())) {
             PitchingLeaderDTO pitching = data.pitchingByPlayer().get(playerId);
             if (pitching != null) {
-                return this.withOverall(data, playerId, this.toPitchingPlayer(pitching, context, true));
+                return this.toPitchingPlayer(pitching, context, true);
             }
         }
         BattingLeaderDTO batting = data.battingByPlayer().get(playerId);
         if (batting != null) {
-            return this.withOverall(data, playerId, this.toBattingPlayer(batting, context, true));
+            return this.toBattingPlayer(batting, context, true);
         }
         PitchingLeaderDTO pitching = data.pitchingByPlayer().get(playerId);
         if (pitching != null) {
-            return this.withOverall(data, playerId, this.toPitchingPlayer(pitching, context, true));
+            return this.toPitchingPlayer(pitching, context, true);
         }
         return this.fallbackLineupPlayer(context, playerId, true);
     }
@@ -1362,7 +1419,7 @@ public class EventHonorsService {
             result = new EventHonorsPlayerDto(base.playerId(), base.playerName(), base.number(), teamId,
                     teamName, base.score(), base.qualified(), base.stats());
         }
-        return this.withWeightedStats(context, playerId, result);
+        return this.enrich(context, playerId, teamId, result);
     }
 
     /** 出场池取球员：优先指定口径（投手位优先投球数据），其次另一口径，最后球员级守备数据。 */
@@ -1503,7 +1560,7 @@ public class EventHonorsService {
         EventHonorsPlayerDto dto = new EventHonorsPlayerDto(row.getPlayerId(), row.getPlayerName(),
                 row.getNumber(), teamId, this.resolveTeamName(teamId, row.getTeamName(), context),
                 Double.valueOf(round(ops, 3)), Boolean.valueOf(qualified), stats);
-        return this.withWeightedStats(context, row.getPlayerId(), dto);
+        return this.enrich(context, row.getPlayerId(), teamId, dto);
     }
 
     /** 投手 DTO：score=ERA（2 位小数），stats 含投球关键数据（ip 为 12.2 形式数字）。 */
@@ -1518,7 +1575,7 @@ public class EventHonorsService {
                 row.getNumber(), teamId, this.resolveTeamName(teamId, row.getTeamName(), context),
                 Double.valueOf(round(doubleValue(row.getEra()), 2)), Boolean.valueOf(qualified),
                 this.pitchingStats(row));
-        return this.withWeightedStats(context, row.getPlayerId(), dto);
+        return this.enrich(context, row.getPlayerId(), teamId, dto);
     }
 
     /** 守备 DTO：score=守备率（百分数，1 位小数），stats 含各项守备数据（不下发守备综合评分）。 */
@@ -1541,7 +1598,7 @@ public class EventHonorsService {
         EventHonorsPlayerDto dto = new EventHonorsPlayerDto(candidate.playerId(), candidate.playerName(),
                 number, teamId, this.resolveTeamName(teamId, candidate.teamName(), context),
                 Double.valueOf(round(candidate.tcPct(), 1)), Boolean.valueOf(qualified), stats);
-        return this.withWeightedStats(context, candidate.playerId(), dto);
+        return this.enrich(context, candidate.playerId(), teamId, dto);
     }
 
     private Map<String, Object> battingStats(BattingLeaderDTO row) {
