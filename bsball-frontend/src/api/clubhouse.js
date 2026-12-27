@@ -1,5 +1,5 @@
 // 个人驾驶舱 API —— 模块化布局 v3-modular（桌面端可调宽高）
-import { get, post, put } from './request';
+import { get, post, put, del } from './request';
 
 function queryString(params) {
   const query = new URLSearchParams();
@@ -40,6 +40,14 @@ export const clubhouseApi = {
   },
   saveConfig: (config) => put('/api/account/clubhouse/config', config).then((res) => res?.data ?? null),
   resetConfig: () => post('/api/account/clubhouse/config/reset', {}).then((res) => res?.data ?? null)
+};
+
+// 个人主场 MY PAGE：本人自录赛后数据（独立表，与官方数据/team_private 隔离；仅本人可读写）。
+export const myPageApi = {
+  list: () => get('/api/account/clubhouse/my-page/records').then((res) => res?.data ?? null),
+  create: (payload) => post('/api/account/clubhouse/my-page/records', payload).then((res) => res?.data ?? null),
+  update: (id, payload) => put(`/api/account/clubhouse/my-page/records/${id}`, payload).then((res) => res?.data ?? null),
+  remove: (id) => del(`/api/account/clubhouse/my-page/records/${id}`)
 };
 
 // 公开个人主页：免登录只读，按球员 ID 取数；范围参数与 /account/clubhouse 一致。

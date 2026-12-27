@@ -14,6 +14,7 @@
           </template>
           <template v-else>
             <el-button v-if="canEditLayout && freeBoard && !layoutEditing && renderableModules.length" ref="layoutEditEntryEl" class="layout-edit-entry" :disabled="layoutSaving" @click="enterLayoutEditing">{{ translate('clubhouse.header.editLayout') }}</el-button>
+            <el-button link type="primary" class="my-page-entry" :disabled="layoutEditing || layoutSaving" @click="goMyPage">{{ translate('clubhouse.header.myPage') }}</el-button>
             <el-button link type="primary" class="clubhouse-share-entry" :disabled="layoutEditing || layoutSaving" @click="openSharePanel">{{ translate('clubhouse.share.entry') }}</el-button>
             <el-button link type="primary" class="profile-edit-entry" :disabled="layoutEditing || layoutSaving" @click="openProfileEditor">{{ translate('clubhouse.profileEdit.entry') }}</el-button>
             <el-button link type="primary" :disabled="layoutEditing || layoutSaving" @click="openSettings">{{ translate('clubhouse.settings.title') }}</el-button>
@@ -756,6 +757,7 @@
           >
             <div class="panel-head"><div><span class="kicker">QUICK LINKS</span><h3>{{ translate('clubhouse.modules.quickLinks.label') }}</h3></div></div>
             <div class="shortcut-list">
+              <el-button link type="primary" class="shortcut" @click="goMyPage">{{ translate('clubhouse.quickLinks.myPage') }}</el-button>
               <el-button link type="primary" class="shortcut" @click="goPublicProfile">{{ translate('clubhouse.quickLinks.publicProfile') }}</el-button>
               <el-button link type="primary" class="shortcut" @click="goAccount">{{ translate('clubhouse.quickLinks.claims') }}</el-button>
               <el-button link type="primary" class="shortcut" @click="openSettings">{{ translate('clubhouse.settings.title') }}</el-button>
@@ -3541,6 +3543,9 @@ function goPortal() {
 }
 function goAccount() {
   router.push({ name: 'PortalAccountProfile', params: { tenantCode: tenantCode.value } });
+}
+function goMyPage() {
+  router.push({ name: 'PortalMyPage', params: { tenantCode: tenantCode.value } });
 }
 function goPublicProfile() {
   if (player.value.id) router.push({ name: 'PortalClubhouseShare', params: { tenantCode: tenantCode.value, id: player.value.id } });

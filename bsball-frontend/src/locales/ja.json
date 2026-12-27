@@ -600,6 +600,73 @@
     "feedback": "ご意見・フィードバック"
   },
   "portal": {
+    "myPage": {
+      "title": "MY PAGE",
+      "back": "マイホームへ",
+      "checking": "アカウントと選手プロフィールを確認しています…",
+      "loadFailed": "MY PAGE データの読み込みに失敗しました",
+      "lead": "自分で入力する個人の試合後データ記録 · 本人のみ閲覧可能",
+      "privateNote": "個人の自己入力記録：主催者が入力した公式試合データとは完全に分離され、公式統計・データランキング・マイホーム評価・大会栄誉・公開プロフィールには含まれません。本人のみ閲覧できます。",
+      "actions": {
+        "add": "試合記録を追加",
+        "edit": "編集",
+        "delete": "削除"
+      },
+      "tabs": {
+        "batting": "打者データ",
+        "pitching": "投手データ",
+        "fielding": "守備データ"
+      },
+      "fields": {
+        "poa": "牽制企図（投手が塁へ牽制投球。未遂/アウト/暴投を含む。非公式記録）",
+        "decision": "勝/負/セーブ（いずれか1つ、任意）"
+      },
+      "summary": {
+        "gamesKicker": "GAMES",
+        "games": "自己入力試合数",
+        "batting": "打撃合計",
+        "pitching": "投球合計",
+        "fielding": "守備合計",
+        "noData": "データなし",
+        "wls": "勝/負/SV"
+      },
+      "list": {
+        "title": "試合記録",
+        "desc": "1行が1試合を表します。自分のデータのみを記録し、入力した内容がそのまま保存されます",
+        "gameday": "日付",
+        "opponent": "対戦相手",
+        "score": "スコア/結果",
+        "remark": "備考",
+        "actions": "操作"
+      },
+      "empty": {
+        "title": "自己入力の試合記録はまだありません",
+        "desc": "「試合記録を追加」をクリックし、試合後のデータ（打者 / 投手 / 守備）を入力して結果を直接保存します。"
+      },
+      "dialog": {
+        "createTitle": "試合記録を追加",
+        "editTitle": "試合記録を編集",
+        "gameday": "試合日",
+        "gamedayPlaceholder": "試合日を選択",
+        "gamedayRequired": "試合日を選択してください",
+        "opponent": "対戦相手",
+        "opponentPlaceholder": "任意（例：広州レオパーズ）",
+        "score": "スコア/結果",
+        "scorePlaceholder": "任意（例：8:5 勝）",
+        "remark": "備考",
+        "remarkPlaceholder": "任意、最大500文字",
+        "pitchAbHint": "投手の AB は BF − BB − HBP − SH − SF で自動計算され、手動でも変更できます。PA と BF は双方向に同期します。",
+        "save": "保存",
+        "cancel": "キャンセル",
+        "saved": "記録を追加しました",
+        "updated": "変更を保存しました",
+        "saveFailed": "保存に失敗しました。後でもう一度お試しください",
+        "deleteTitle": "削除確認",
+        "deleteConfirm": "{date} のこの自己入力記録を削除しますか？削除後は復元できません。",
+        "deleteFailed": "削除に失敗しました。後でもう一度お試しください",
+        "deleted": "記録を削除しました"
+      }
+    },
     "entry": {
       "title": "ポータル入口",
       "lead": "入り方を選ぶか、ログインしてチームとマイホームを管理",

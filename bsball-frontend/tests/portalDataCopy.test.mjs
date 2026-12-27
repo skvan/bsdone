@@ -131,7 +131,8 @@ test('驾驶舱 clubhouse.* 三语齐全、源码引用与词条一一对应', (
   const zhFlat = flat(locales['zh-CN']);
   const zhKeys = Object.keys(zhFlat).filter((key) => key.startsWith('clubhouse.'));
   const zhKeySet = new Set(zhKeys);
-  assert.equal(zhKeys.length, 261, '驾驶舱词条数量应为 261');
+  // Issue #856：新增 clubhouse.header.myPage / clubhouse.quickLinks.myPage 两个 MY PAGE 入口词条（261 → 263）
+  assert.equal(zhKeys.length, 263, '驾驶舱词条数量应为 263');
   assert.deepEqual(referenced, zhKeySet, '驾驶舱词条应与源码引用一一对应');
   for (const locale of ['zh-CN', 'zh-TW', 'en']) {
     const localeFlat = flat(locales[locale]);
