@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.bsball.core.CurrentUserHolder;
 import com.bsball.mapper.ClubhouseAbilityMapper;
 import com.bsball.model.dto.ClubhouseAbilityStatRow;
+import com.bsball.utils.StatsFormatUtil;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -113,6 +114,210 @@ class ClubhouseEvaluationServiceTest {
                 List.of(), List.of(), "x");
         assertEquals(false, noSnapshot.get("available"));
         assertTrue(noSnapshot.containsKey("overall"));
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：一次加载本赛事全部球员行，按球员分组使用赛事联盟桶快照计算综合分")
+    void evaluateEventOverallScoresGroupsPlayersWithEventScopeSnapshot() {
+        List<ClubhouseAbilityStatRow> rows = new ArrayList<>();
+        rows.add(battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0));
+        rows.add(battingRow(8L, 2L, "2026-04-02", 2L, 30.0, 25.0, 10.0));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null)).thenReturn(rows);
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(snapshot());
+
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> scores =
+                service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL");
+
+        assertEquals(2, scores.size());
+        assertNotNull(scores.get(7L));
+        assertNotNull(scores.get(7L).score());
+        assertNotNull(scores.get(7L).grade());
+        assertNotNull(scores.get(7L).reliability());
+        assertEquals("POSITION_PLAYER", scores.get(7L).role());
+        assertNotNull(scores.get(7L).battingScore());
+        assertNull(scores.get(7L).fieldingScore());
+        assertNotNull(scores.get(8L));
+        assertNotNull(scores.get(8L).score());
+        verify(abilityMapper).selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null);
+        verify(snapshotService).getOrCreateSnapshot(1L, "BASEBALL", 2L);
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：同时提取本次赛事打击/守备领域分（与个人主页该赛事卡片分一致）")
+    void evaluateEventOverallScoresExtractsDomainScores() {
+        ClubhouseAbilityStatRow row = battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0);
+        row.setPosition("C");
+        row.setDefInn(30.0);
+        row.setTc(20.0);
+        row.setPo(15.0);
+        row.setA(4.0);
+        row.setE(1.0);
+        row.setDp(1.0);
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null))
+                .thenReturn(List.of(row));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", 7L, null, List.of(11L), null))
+                .thenReturn(List.of(row));
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(snapshot());
+
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> batch =
+                service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL");
+        Map<String, Object> scoped = service.buildScoped(7L, "BASEBALL", Map.of(), "C",
+                List.of(11L), List.of(), "本次赛事");
+
+        ClubhouseEvaluationService.EventOverallScore score = batch.get(7L);
+        assertNotNull(score);
+        assertNotNull(score.battingScore());
+        assertNotNull(score.fieldingScore());
+        assertEquals(domainScore(scoped, "batting"), score.battingScore());
+        assertEquals(domainScore(scoped, "fielding"), score.fieldingScore());
+        Map<String, Object> weighted = score.weightedStats();
+        assertNotNull(weighted);
+        assertEquals(metaFormatted(scoped, "batting", "woba", 3), weighted.get("woba"));
+        assertEquals(axisValue(scoped, "batting", "obp"), weighted.get("obp"));
+        assertEquals(axisValue(scoped, "batting", "slg"), weighted.get("slg"));
+        assertEquals(metaFormatted(scoped, "batting", "rbiPa", 3), weighted.get("rbiPa"));
+        assertEquals(metaFormatted(scoped, "batting", "sbPa", 3), weighted.get("sbPa"));
+        assertEquals(axisValue(scoped, "fielding", "fpct"), weighted.get("fpct"));
+        assertEquals(axisValue(scoped, "fielding", "tcPerGame"), weighted.get("tcPerGame"));
+        assertEquals(axisValue(scoped, "fielding", "poPerGame"), weighted.get("poPerGame"));
+        assertEquals(axisValue(scoped, "fielding", "aPerGame"), weighted.get("aPerGame"));
+        assertEquals(axisValue(scoped, "fielding", "rangeFactor"), weighted.get("rangeFactor"));
+        assertNull(weighted.get("fip"));
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：投手卡片的 FIP/K9/BB9/WHIP 权重指标同样提取")
+    void evaluateEventOverallScoresExtractsPitchingWeightedStats() {
+        ClubhouseAbilityStatRow first = battingRow(7L, 1L, "2026-04-01", 2L, 0.0, 0.0, 0.0);
+        first.setIsPitcher(1);
+        first.setIp(2.0);
+        first.setOutsRecorded(6.0);
+        first.setPitchH(4.0);
+        first.setPitchBb(1.0);
+        first.setPitchSo(3.0);
+        first.setEr(1.0);
+        ClubhouseAbilityStatRow second = battingRow(7L, 2L, "2026-04-02", 2L, 0.0, 0.0, 0.0);
+        second.setIsPitcher(1);
+        second.setIp(2.0);
+        second.setOutsRecorded(6.0);
+        second.setPitchH(3.0);
+        second.setPitchBb(1.0);
+        second.setPitchSo(4.0);
+        second.setEr(1.0);
+        List<ClubhouseAbilityStatRow> rows = new ArrayList<>();
+        rows.add(first);
+        rows.add(second);
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null)).thenReturn(rows);
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", 7L, null, List.of(11L), null)).thenReturn(rows);
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(snapshot());
+
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> batch =
+                service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL");
+        Map<String, Object> scoped = service.buildScoped(7L, "BASEBALL", Map.of(), null,
+                List.of(11L), List.of(), "本次赛事");
+
+        Map<String, Object> weighted = batch.get(7L).weightedStats();
+        assertNotNull(weighted);
+        assertEquals(metaFormatted(scoped, "pitching", "fip", 2), weighted.get("fip"));
+        assertEquals(axisValue(scoped, "pitching", "k9"), weighted.get("k9"));
+        assertEquals(axisValue(scoped, "pitching", "bb9"), weighted.get("bb9"));
+        assertEquals(axisValue(scoped, "pitching", "whip"), weighted.get("whip"));
+        assertNull(weighted.get("woba"));
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：无比赛行直接返回空，不读取/生成快照")
+    void evaluateEventOverallScoresWithoutRowsReturnsEmpty() {
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null))
+                .thenReturn(List.of());
+
+        assertTrue(service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL").isEmpty());
+        verify(snapshotService, never()).getOrCreateSnapshot(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：快照缺失返回空")
+    void evaluateEventOverallScoresWithoutSnapshotReturnsEmpty() {
+        List<ClubhouseAbilityStatRow> rows = List.of(
+                battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null)).thenReturn(rows);
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(null);
+
+        assertTrue(service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL").isEmpty());
+    }
+
+    @Test
+    @DisplayName("赛事批量评分：与个人主页筛选该赛事 buildScoped 的总体评分/等级口径一致")
+    void evaluateEventOverallScoresMatchesBuildScoped() {
+        List<ClubhouseAbilityStatRow> rows = new ArrayList<>();
+        rows.add(battingRow(7L, 1L, "2026-04-01", 2L, 30.0, 25.0, 8.0));
+        rows.add(battingRow(8L, 2L, "2026-04-02", 2L, 30.0, 25.0, 10.0));
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", null, null, List.of(11L), null)).thenReturn(rows);
+        when(abilityMapper.selectStatRows(1L, "BASEBALL", 7L, null, List.of(11L), null))
+                .thenReturn(List.of(rows.get(0)));
+        when(snapshotService.getOrCreateSnapshot(1L, "BASEBALL", 2L)).thenReturn(snapshot());
+
+        Map<Long, ClubhouseEvaluationService.EventOverallScore> batch =
+                service.evaluateEventOverallScores(1L, 11L, 2L, "BASEBALL");
+        Map<String, Object> scoped = service.buildScoped(7L, "BASEBALL", Map.of(), null,
+                List.of(11L), List.of(), "本次赛事");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> overall = (Map<String, Object>) scoped.get("overall");
+        assertNotNull(overall.get("score"));
+        assertEquals(overall.get("score"), batch.get(7L).score());
+        assertEquals(overall.get("grade"), batch.get(7L).grade());
+        assertEquals(overall.get("reliability"), batch.get(7L).reliability());
+        assertEquals(overall.get("role"), batch.get(7L).role());
+        assertEquals(domainScore(scoped, "batting"), batch.get(7L).battingScore());
+        assertNull(batch.get(7L).fieldingScore());
+    }
+
+    private static Object domainScore(Map<String, Object> evaluation, String domain) {
+        if (evaluation == null || !(evaluation.get("cards") instanceof List<?> cards)) {
+            return null;
+        }
+        for (Object item : cards) {
+            if (item instanceof Map<?, ?> card && domain.equals(card.get("domain"))) {
+                return card.get("score");
+            }
+        }
+        return null;
+    }
+
+    private static Object axisValue(Map<String, Object> evaluation, String domain, String key) {
+        if (evaluation == null || !(evaluation.get("cards") instanceof List<?> cards)) {
+            return null;
+        }
+        for (Object item : cards) {
+            if (!(item instanceof Map<?, ?> card) || !domain.equals(card.get("domain"))) {
+                continue;
+            }
+            if (card.get("axes") instanceof List<?> axes) {
+                for (Object axis : axes) {
+                    if (axis instanceof Map<?, ?> entry && key.equals(entry.get("key"))) {
+                        return entry.get("value");
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String metaFormatted(Map<String, Object> evaluation, String domain, String key,
+            int decimals) {
+        if (evaluation == null || !(evaluation.get("cards") instanceof List<?> cards)) {
+            return null;
+        }
+        for (Object item : cards) {
+            if (!(item instanceof Map<?, ?> card) || !domain.equals(card.get("domain"))) {
+                continue;
+            }
+            if (card.get("meta") instanceof Map<?, ?> meta && meta.get(key) instanceof Number number) {
+                return StatsFormatUtil.fmtDecimal(number.doubleValue(), decimals);
+            }
+        }
+        return null;
     }
 
     private static ClubhouseAbilityStatRow battingRow(Long pid, long gameId, String day, Long leagueId,

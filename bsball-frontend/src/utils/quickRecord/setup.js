@@ -1,11 +1,11 @@
 // 快速记录·赛前设置流（#770 task4）。
 // 职责：把「无快照」的赛前准备从占位卡升级为三步设置流（主队名单 → 客队名单 → 确认开赛）的
-// 全部纯逻辑：背号解析/去重、客队仅号码建档驱动（可注入 I/O，node 可直接冒烟）、
+// 全部纯逻辑：背号解析/去重、两侧输入建档驱动（可注入 I/O，node 可直接冒烟）、
 // 秩序册名单合并提交（受限赛事门①前置）、lineup-snapshot 门① payload 组装。
 // 组件（QrSetupFlow.vue 及子组件）只做编排与展示，规则全部落在本文件。
 //
 // ═══ 后端契约（已按代码核对，2026-12）═══
-// 1) POST /api/player/create 传 {teamId, number}（姓名可空 → PlayerService.create 置 null；
+// 1) POST /api/player/create 传 {teamId, number[, name]}（姓名空白 → PlayerService.create 置 null；
 //    展示回落「#号码」）→ Result.ok(Map.of("id", …))，前端 post() 解包后 id 在 res.data.id。
 //    受限身份由 ResourceGuard.assertCanCreateUnclaimedPlayer 守卫：业务码 403。
 // 2) PUT /api/event/{eventId}/teams/{teamId}/roster（eventRegistrationApi.submitRoster）：
@@ -51,38 +51,46 @@ export function playerDisplayText(row) {
 }
 
 // ── 背号解析 ────────────────────────────────
-// 全角数字归一（手机贴 上常见）；每行一个；0-3 位纯数字视为有效（后端 normalizeNumber 仅 trim，
-// 保留「07」原样）。dedup 以归一后的字符串为准。
-function normalizeDigitInput(line) {
+// 全角数字归一（手机贴 上常见）；每行一条；0-3 位纯数字视为有效背号（后端 normalizeNumber 仅 trim，
+// 保留「07」原样）。dedup 以归一后的背号字符串为准。每行可带姓名：「背号 姓名」（空格分隔，
+// 姓名可空；仅背号行完全兼容旧行为）。归一规则导出共享（#770 C 换人浮层临时加人同口径）。
+export function normalizeDigitInput(line) {
   return line.replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).trim();
 }
 
 /**
- * textarea 一行一号解析。
- * @returns {{numbers: string[], duplicates: string[], invalid: string[]}}
- *   numbers 去重后按输入顺序；duplicates/invalid 保留原样供行级提示。
+ * textarea 行解析（每行「背号 姓名」；姓名可空）。
+ * @returns {{entries:{number:string,name:string}[], numbers:string[], duplicates:string[],
+ *            invalid:{line:string,lineNo:number}[]}}
+ *   entries 去重后按输入顺序（同号重复时取首个，姓名不覆盖）；numbers 派生列表（兼容旧消费方）；
+ *   invalid 保留原样并带 1 起始行号供行级提示。
  */
 export function parseNumberLines(text, { max = 12 } = {}) {
-  const numbers = [];
+  const entries = [];
   const seen = new Set();
   const duplicates = [];
   const invalid = [];
-  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
-    const line = normalizeDigitInput(rawLine);
+  const lines = String(text ?? '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = normalizeDigitInput(lines[i]);
     if (!line) continue;
-    if (!/^\d{1,3}$/.test(line)) {
-      invalid.push(line);
+    const m = /^(\d{1,3})(?:\s+(\S.*))?$/.exec(line);
+    if (!m) {
+      invalid.push({ line, lineNo: i + 1 });
       continue;
     }
-    if (seen.has(line)) {
-      if (!duplicates.includes(line)) duplicates.push(line);
+    const [, number, rawName] = m;
+    if (seen.has(number)) {
+      if (!duplicates.includes(number)) duplicates.push(number);
       continue;
     }
-    seen.add(line);
-    numbers.push(line);
+    seen.add(number);
+    // 姓名段：背号后首个空白起整段（内部空格保留为单空格；空段视为无姓名）
+    const name = (rawName ?? '').replace(/\s+/g, ' ').trim();
+    entries.push({ number, name });
   }
-  if (numbers.length > max) numbers.length = max;
-  return { numbers, duplicates, invalid };
+  if (entries.length > max) entries.length = max;
+  return { entries, numbers: entries.map((e) => e.number), duplicates, invalid };
 }
 
 // 错误分类：代建守卫 403 / 门① 名单校验 400（含「秩序册」文案的兜底识别）
@@ -95,41 +103,45 @@ export function isRosterGateError(e) {
   return Number(e?.apiCode) === 400 && (msg.includes('秩序册') || msg.includes('名单'));
 }
 
-// ── 客队仅号码建档 ──────────────────────────────
+// ── 两侧输入建档（客队号码模式 / 主队输入模式共用）────────────────
 /**
- * 逐个 POST player/create（注入 createPlayer 便于 node 冒烟/组件重试）。
+ * 逐条 POST player/create（注入 createPlayer 便于 node 冒烟/组件重试）。
+ * payload：name 非空才携带 name 键（仅背号行与旧形状 {teamId,number} 逐字一致）。
  * 首个 403 即停（后续只会再撞守卫）；单条失败不阻塞其余，失败清单交组件做重试。
- * @param {{teamId:number, numbers:string[], createPlayer:(data)=>Promise}} input
- * @returns {Promise<{created:{number:string,playerId:number}[], failures:{number:string,message:string,forbidden:boolean}[], forbidden:boolean}>}
+ * @param {{teamId:number, entries:{number:string,name:string}[], createPlayer:(data)=>Promise}} input
+ * @returns {Promise<{created:{number:string,name:string,playerId:number}[], failures:{number:string,name:string,message:string,forbidden:boolean}[], forbidden:boolean}>}
  */
-export async function createPlayersByNumbers({ teamId, numbers, createPlayer }) {
+export async function createPlayersByNumbers({ teamId, entries, createPlayer }) {
   const created = [];
   const failures = [];
   let forbidden = false;
-  for (const number of numbers) {
+  for (const entry of entries) {
+    const number = entry?.number;
+    const name = String(entry?.name ?? '').trim();
+    const payload = name ? { teamId, number, name } : { teamId, number };
     if (forbidden) {
-      failures.push({ number, message: '', forbidden: true });
+      failures.push({ number, name, message: '', forbidden: true });
       continue;
     }
     try {
-      const res = await createPlayer({ teamId, number });
+      const res = await createPlayer(payload);
       const playerId = Number(res?.data?.id);
       if (!Number.isFinite(playerId) || playerId <= 0) throw new Error('create returned no id');
-      created.push({ number, playerId });
+      created.push({ number, name, playerId });
     } catch (e) {
       const isForbidden = isForbiddenError(e);
       if (isForbidden) forbidden = true;
-      failures.push({ number, message: e?.message ?? String(e), forbidden: isForbidden });
+      failures.push({ number, name, message: e?.message ?? String(e), forbidden: isForbidden });
     }
   }
   return { created, failures, forbidden };
 }
 
-// 建档结果 → 打序行（客队打序 = 背号输入顺序；姓名空 → 组件层展示「#号码」）
-export function buildAwayRowsFromCreated(created, teamId) {
+// 建档结果 → 打序行（两侧打序 = 输入顺序；姓名空 → 组件层展示「#号码」）
+export function buildRowsFromCreated(created, teamId) {
   return (created ?? []).map((c) => ({
     id: Number(c.playerId),
-    name: '',
+    name: String(c.name ?? '').trim(),
     number: c.number ?? '',
     teamId,
     position: ''

@@ -27,6 +27,7 @@ import com.bsball.common.PageResult;
 import com.bsball.common.Result;
 import com.bsball.model.dto.SaveGameResultDTO;
 import com.bsball.model.entity.Event;
+import com.bsball.service.EventHonorsService;
 import com.bsball.service.EventService;
 import com.bsball.service.GameService;
 import jakarta.validation.Valid;
@@ -47,10 +48,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class EventApi {
     private final EventService eventService;
     private final GameService gameService;
+    private final EventHonorsService eventHonorsService;
 
     @GetMapping(value={"/list"})
     public Result<PageResult<Event>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) String eventScope) {
-        PageResult data = this.eventService.list(page, pageSize, sortProp, sortOrder, eventScope);
+        PageResult<Event> data = this.eventService.list(page, pageSize, sortProp, sortOrder, eventScope);
+        this.eventHonorsService.fillHonorsPublic(data.getList());
         return Result.ok(data);
     }
 
@@ -88,9 +91,10 @@ public class EventApi {
     }
 
     @Generated
-    public EventApi(EventService eventService, GameService gameService) {
+    public EventApi(EventService eventService, GameService gameService, EventHonorsService eventHonorsService) {
         this.eventService = eventService;
         this.gameService = gameService;
+        this.eventHonorsService = eventHonorsService;
     }
 }
 

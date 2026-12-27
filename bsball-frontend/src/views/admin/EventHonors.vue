@@ -9,6 +9,27 @@
         <el-tag v-if="data" size="small" :type="canEdit ? 'success' : 'info'" effect="light">{{ statusLabel }}</el-tag>
         <span v-if="dirty" class="dirty-hint">{{ t('honors.dirtyHint') }}</span>
         <div class="head-actions">
+          <div v-if="data" class="share-switch" :title="t('honors.share.switchHint')">
+            <span class="share-switch-label">{{ t('honors.share.switchLabel') }}</span>
+            <el-switch
+              :model-value="shareEnabled"
+              :loading="shareSaving"
+              :disabled="shareSaving || !canEdit"
+              :aria-label="t('honors.share.switchLabel')"
+              data-testid="honors-share-switch"
+              @change="onToggleShare"
+            />
+            <el-button
+              v-if="shareEnabled"
+              link
+              type="primary"
+              class="share-copy-btn"
+              data-testid="honors-share-copy"
+              @click="copyShareLink"
+            >
+              {{ t('honors.share.copyLink') }}
+            </el-button>
+          </div>
           <el-button :disabled="loading || !data" @click="refreshRecommend">{{ t('honors.refresh') }}</el-button>
           <el-button type="primary" :loading="submitting" :disabled="!dirty || !canEdit" @click="save">
             {{ t('honors.save') }}
@@ -36,7 +57,7 @@
               <span v-if="data.maxTeamScheduledGames" class="rule-item">
                 {{ t('honors.ruleGames', { n: data.maxTeamScheduledGames }) }}
               </span>
-              <span class="rule-item">{{ t('honors.ruleBatting', { minPa: data.minPa ?? 0 }) }}</span>
+              <span class="rule-item">{{ t('honors.ruleLineupScore') }}</span>
               <span class="rule-item">{{ t('honors.rulePitching', { minIp: data.minIp ?? 0 }) }}</span>
               <span class="rule-item">{{ t('honors.ruleLineupScope') }}</span>
             </div>
@@ -75,7 +96,11 @@
                   >
                     <span class="marker-badge">{{ slot.position }}</span>
                     <span class="marker-name">{{ slotPlayer(slot)?.playerName || t('honors.noPlayer') }}</span>
-                    <span class="marker-metric">{{ markerMetric(slot) }}</span>
+                    <span class="marker-metric">
+                      <StatGlossaryTip v-if="slotPlayer(slot)" :glossary-key="markerMetricInfo(slot).glossaryKey">
+                        {{ markerMetricInfo(slot).text }}
+                      </StatGlossaryTip>
+                    </span>
                   </button>
                 </div>
               </div>
@@ -107,7 +132,11 @@
                   </div>
                   <div class="dh-body">
                     <span class="dh-name">{{ slotPlayer(dhSlot)?.playerName || t('honors.noPlayer') }}</span>
-                    <span class="dh-metric">{{ markerMetric(dhSlot) }}</span>
+                    <span class="dh-metric">
+                      <StatGlossaryTip v-if="slotPlayer(dhSlot)" :glossary-key="markerMetricInfo(dhSlot).glossaryKey">
+                        {{ markerMetricInfo(dhSlot).text }}
+                      </StatGlossaryTip>
+                    </span>
                   </div>
                   <span class="link-text">{{ t('honors.replace') }}</span>
                 </button>
@@ -161,11 +190,19 @@
                       class="stat-cell"
                       :class="{ emphasis: item.emphasis }"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine(slotStatsKind(slot), slotStats(slot)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in slotLineTokens(slot)" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="lineupWeightedGroups(slot)" />
                 </template>
 
                 <footer class="card-actions">
@@ -181,7 +218,7 @@
               <span class="rule-title">{{ t('honors.ruleTitle') }}</span>
               <span class="rule-item">{{ t('honors.ruleAwards') }}</span>
               <span class="rule-item">{{ t('honors.ruleGoldGlove', { minInnings: goldGloveInningFloor, minGames: data.goldGloveMinGames ?? 0 }) }}</span>
-              <span class="rule-item">{{ t('honors.ruleSilver') }}</span>
+              <span class="rule-item">{{ t('honors.ruleSilver', { minPa: data.minPa ?? 0 }) }}</span>
             </div>
 
             <div class="award-heroes">
@@ -208,16 +245,24 @@
                   </div>
                   <div class="stat-grid on-dark">
                     <div
-                      v-for="item in statBlocks('batting', awardStats(mvpAward))"
+                      v-for="item in statBlocks(mvpStatsKind, mvpStats)"
                       :key="item.key"
                       class="stat-cell"
                       :class="{ emphasis: item.emphasis }"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('batting', awardStats(mvpAward)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(mvpPlayer, mvpStatsKind, mvpStats, true)" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="mvpWeightedGroups()" dark />
                 </template>
                 <div v-else class="empty-player on-dark">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -260,11 +305,19 @@
                       :key="item.key"
                       class="stat-cell"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('pitching', awardStats(pitcherAward)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(pitcherPlayer, 'pitching', awardStats(pitcherAward))" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="awardWeightedGroups(pitcherAward)" />
                 </template>
                 <div v-else class="empty-player">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -307,8 +360,10 @@
                     </span>
                   </div>
                   <div class="rate-line">
-                    <span class="rate-value">{{ formatValue(awardStats(award)?.tcPct) }}</span>
-                    <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+                    <StatGlossaryTip glossary-key="tcPct">
+                      <span class="rate-value">{{ formatValue(awardStats(award)?.tcPct) }}</span>
+                      <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+                    </StatGlossaryTip>
                   </div>
                   <div class="stat-grid">
                     <div
@@ -316,11 +371,19 @@
                       :key="item.key"
                       class="stat-cell"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('fielding', awardStats(award)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(awardPlayer(award), 'fielding', awardStats(award))" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="awardWeightedGroups(award)" />
                 </template>
                 <div v-else class="empty-player">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -367,11 +430,19 @@
                       class="stat-cell"
                       :class="{ emphasis: item.emphasis }"
                     >
-                      <span class="stat-label">{{ item.label }}</span>
-                      <span class="stat-value">{{ item.value }}</span>
+                      <StatGlossaryTip :glossary-key="item.glossaryKey">
+                        <span class="stat-label">{{ item.label }}</span>
+                        <span class="stat-value">{{ item.value }}</span>
+                      </StatGlossaryTip>
                     </div>
                   </div>
-                  <div class="extra-line">{{ extraLine('batting', awardStats(award)) }}</div>
+                  <div class="extra-line">
+                    <template v-for="(token, index) in statLineTokens(awardPlayer(award), 'batting', awardStats(award))" :key="token.key">
+                      <span v-if="index" class="line-sep"> · </span>
+                      <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+                    </template>
+                  </div>
+                  <HonorsWeightedMetrics :groups="awardWeightedGroups(award)" />
                 </template>
                 <div v-else class="empty-player">{{ t('honors.noPlayer') }}</div>
                 <footer class="card-actions">
@@ -435,8 +506,10 @@
           </el-tag>
         </div>
         <div v-if="dialogRate" class="rate-line compact">
-          <span class="rate-value">{{ dialogRate }}</span>
-          <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+          <StatGlossaryTip glossary-key="tcPct">
+            <span class="rate-value">{{ dialogRate }}</span>
+            <span class="rate-label">{{ t('awards.fieldingRate') }}</span>
+          </StatGlossaryTip>
         </div>
         <div class="stat-grid">
           <div
@@ -445,11 +518,19 @@
             class="stat-cell"
             :class="{ emphasis: item.emphasis }"
           >
-            <span class="stat-label">{{ item.label }}</span>
-            <span class="stat-value">{{ item.value }}</span>
+            <StatGlossaryTip :glossary-key="item.glossaryKey">
+              <span class="stat-label">{{ item.label }}</span>
+              <span class="stat-value">{{ item.value }}</span>
+            </StatGlossaryTip>
           </div>
         </div>
-        <div v-if="dialogExtra" class="extra-line">{{ dialogExtra }}</div>
+        <div v-if="dialogTokens.length" class="extra-line">
+          <template v-for="(token, index) in dialogTokens" :key="token.key">
+            <span v-if="index" class="line-sep"> · </span>
+            <StatGlossaryTip :glossary-key="token.glossaryKey">{{ token.text }}</StatGlossaryTip>
+          </template>
+        </div>
+        <HonorsWeightedMetrics v-if="dialogPreview" :groups="dialogWeightedGroupList" />
         <div v-if="dialogAppearance" class="dialog-appearance">{{ dialogAppearance }}</div>
       </div>
       <div v-else class="dialog-empty">{{ t('honors.dialog.empty') }}</div>
@@ -473,8 +554,12 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { eventHonorsApi } from '../../api/business';
+import { buildEventHonorsShareUrl } from '../../composables/useEventHonorsShare';
 import { useSubmitLock } from '../../composables/useSubmitLock';
 import { confirmAction } from '../../utils/confirmAction';
+import HonorsWeightedMetrics from '../../components/common/HonorsWeightedMetrics.vue';
+import StatGlossaryTip from '../../components/common/StatGlossaryTip.vue';
+import { playerStatsKind, statGlossaryKey, weightedMetricGroups } from '../../utils/honorsMetrics';
 import {
   awardKey,
   buildHonorsPayload,
@@ -508,6 +593,13 @@ const FIELD_MARKERS = {
   C: { left: '50%', top: '90%' }
 };
 
+const AWARD_CATEGORY = {
+  [AWARD_MVP]: 'mvp',
+  [AWARD_BEST_PITCHER]: 'bestPitcher',
+  [AWARD_GOLD_GLOVE]: 'goldGlove',
+  [AWARD_SILVER_SLUGGER]: 'silverSlugger'
+};
+
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
@@ -518,6 +610,8 @@ const loading = ref(false);
 const loadError = ref(false);
 const notEnded = ref(false);
 const data = ref(null);
+const shareEnabled = ref(false);
+const shareSaving = ref(false);
 const activeTab = ref('lineup');
 const lineupDraft = ref({});
 const awardDraft = ref({});
@@ -571,6 +665,8 @@ const dhSlot = computed(() => slots.value.find((slot) => slot.position === 'DH')
 const mvpAward = computed(() => findAward(AWARD_MVP, ''));
 const pitcherAward = computed(() => findAward(AWARD_BEST_PITCHER, ''));
 const mvpPlayer = computed(() => awardPlayer(mvpAward.value));
+const mvpStatsKind = computed(() => playerStatsKind(mvpPlayer.value));
+const mvpStats = computed(() => statsOf(mvpPlayer.value, mvpStatsKind.value));
 const pitcherPlayer = computed(() => awardPlayer(pitcherAward.value));
 const goldGloveAwards = computed(() => orderedAwards(AWARD_GOLD_GLOVE, goldGlovePositions(gameMode.value)));
 const silverAwards = computed(() => orderedAwards(AWARD_SILVER_SLUGGER, silverSluggerPositions(gameMode.value)));
@@ -584,13 +680,30 @@ const dialogTitle = computed(() => {
   }
   return t('honors.dialog.titleAward', { name: awardTitle(target.source) });
 });
+const dialogIsMvp = computed(() => {
+  const target = dialogTarget.value;
+  return target?.kind === 'award' && target.source?.awardType === AWARD_MVP;
+});
 const dialogGroupLabel = computed(() => {
   const target = dialogTarget.value;
+  if (target?.kind === 'slot') {
+    const position = target.source?.position;
+    if (['LF', 'CF', 'RF', 'XF'].includes(position)) return t('honors.dialog.groupLineupOutfield');
+    if (position === 'P') return t('honors.dialog.groupLineupPitcher');
+    if (position === 'DH') return t('honors.dialog.groupLineupDh');
+    return t('honors.dialog.groupLineupPosition');
+  }
   if (target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE) {
     return t('honors.dialog.groupAwardGoldGlove');
   }
+  if (target?.kind === 'award' && target.source?.awardType === AWARD_SILVER_SLUGGER) {
+    return t('honors.dialog.groupAwardSilver');
+  }
+  if (dialogIsMvp.value) {
+    return t('honors.dialog.groupAwardMvp');
+  }
   const metric = t(`honors.stats.${dialogMetricKey.value}`);
-  return t(target?.kind === 'slot' ? 'honors.dialog.groupPosition' : 'honors.dialog.groupAward', { metric });
+  return t('honors.dialog.groupAward', { metric });
 });
 const dialogMetricKey = computed(() => metricKeyOf(dialogTarget.value?.source, dialogTarget.value?.kind));
 const dialogPreview = computed(() => {
@@ -613,13 +726,21 @@ const dialogIsSystem = computed(() => {
   return id != null && recommendedId != null && String(id) === String(recommendedId) && !isTargetManual(target);
 });
 const dialogBlocks = computed(() =>
-  statBlocks(statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind), dialogStats.value)
+  statBlocks(dialogStatsKind.value, dialogStats.value)
 );
-const dialogExtra = computed(() =>
-  extraLine(statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind), dialogStats.value)
+const dialogShowsOverall = computed(() =>
+  dialogTarget.value?.kind === 'slot' || dialogIsMvp.value
 );
+const dialogTokens = computed(() =>
+  statLineTokens(dialogPreview.value, dialogStatsKind.value, dialogStats.value, dialogShowsOverall.value)
+);
+const dialogWeightedGroupList = computed(() => {
+  const target = dialogTarget.value;
+  const category = target?.kind === 'slot' ? 'lineup' : awardCategory(target?.source?.awardType);
+  return weightedMetricGroups(category, dialogStatsKind.value, dialogPreview.value?.stats);
+});
 const dialogRate = computed(() =>
-  statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind) === 'fielding'
+  dialogStatsKind.value === 'fielding'
     ? formatValue(dialogStats.value?.tcPct)
     : ''
 );
@@ -636,8 +757,15 @@ const dialogAppearance = computed(() => {
   }
   return games == null ? player.teamName || '' : `${t('honors.stats.gp')} ${formatValue(games)}`;
 });
+const dialogStatsKind = computed(() => {
+  if (dialogIsMvp.value) {
+    return playerStatsKind(dialogPreview.value);
+  }
+  const target = dialogTarget.value;
+  return statsKindOf(target?.source, target?.kind);
+});
 const dialogStats = computed(() =>
-  statsOf(dialogPreview.value, statsKindOf(dialogTarget.value?.source, dialogTarget.value?.kind))
+  statsOf(dialogPreview.value, dialogStatsKind.value)
 );
 
 onMounted(() => {
@@ -670,6 +798,7 @@ async function load() {
     }
     data.value = result;
     resetDrafts();
+    await loadShare();
     return true;
   } catch (e) {
     data.value = null;
@@ -682,6 +811,58 @@ async function load() {
     return false;
   } finally {
     loading.value = false;
+  }
+}
+
+const honorsPublicUrl = computed(() =>
+  buildEventHonorsShareUrl(router, eventId.value, 'share', route.params.tenantCode)
+);
+
+async function loadShare() {
+  shareEnabled.value = false;
+  if (data.value?.status !== 'ended') return;
+  try {
+    const result = await eventHonorsApi.getShare(eventId.value);
+    shareEnabled.value = Boolean(result?.enabled);
+  } catch {
+    shareEnabled.value = false;
+  }
+}
+
+async function onToggleShare(value) {
+  if (shareSaving.value) return;
+  shareSaving.value = true;
+  try {
+    const result = await eventHonorsApi.saveShare(eventId.value, Boolean(value));
+    shareEnabled.value = Boolean(result?.enabled ?? value);
+    ElMessage.success(shareEnabled.value ? t('honors.share.enabled') : t('honors.share.disabled'));
+  } catch (e) {
+    ElMessage.error(e?.message || t('honors.share.saveFailed'));
+  } finally {
+    shareSaving.value = false;
+  }
+}
+
+async function copyShareLink() {
+  const link = honorsPublicUrl.value;
+  if (!link) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(link);
+    } else {
+      const textarea = document.createElement('textarea');
+      textarea.value = link;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const copied = document.execCommand('copy');
+      textarea.remove();
+      if (!copied) throw new Error('copy failed');
+    }
+    ElMessage.success(t('honors.share.copySuccess'));
+  } catch {
+    ElMessage.error(t('honors.share.copyFail'));
   }
 }
 
@@ -829,6 +1010,17 @@ function statsOf(player, kind) {
   return stats;
 }
 
+function overallScoreOf(player) {
+  return player?.stats?.overallScore ?? null;
+}
+
+function overallSummaryOf(player) {
+  const score = overallScoreOf(player);
+  if (score == null) return '';
+  const grade = player?.stats?.overallGrade ?? '';
+  return `${t('honors.stats.overallScore')} ${formatValue(score)}${grade ? `（${grade}）` : ''}`;
+}
+
 function slotStats(slot) {
   return statsOf(slotPlayer(slot), slotStatsKind(slot));
 }
@@ -849,20 +1041,59 @@ function statBlocks(kind, stats) {
     key,
     label: t(`honors.stats.${key}`),
     value: formatValue(stats?.[key]),
-    emphasis: key === 'ops'
+    emphasis: key === 'ops',
+    glossaryKey: statGlossaryKey(key)
   }));
 }
 
-function extraLine(kind, stats) {
-  if (!stats) return '';
+function statToken(key, value) {
+  return { key, text: `${t(`honors.stats.${key}`)} ${formatValue(value)}`, glossaryKey: statGlossaryKey(key) };
+}
+
+function extraTokens(kind, stats) {
+  if (!stats) return [];
   if (kind === 'pitching') {
-    return `${t('honors.stats.record')} ${formatValue(stats.w)}-${formatValue(stats.l)} · ${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.sv')} ${formatValue(stats.sv)}`;
+    return [
+      { key: 'record', text: `${t('honors.stats.record')} ${formatValue(stats.w)}-${formatValue(stats.l)}` },
+      statToken('gp', stats.gp),
+      statToken('sv', stats.sv)
+    ];
   }
   if (kind === 'fielding') {
-    const base = `${t('honors.stats.gp')} ${formatValue(stats.gp)} · ${t('honors.stats.inn')} ${formatValue(stats.inn)} · ${t('honors.stats.pb')} ${formatValue(stats.pb)}`;
-    return stats.ggScore == null ? base : `${base} · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`;
+    return [statToken('gp', stats.gp), statToken('inn', stats.inn), statToken('pb', stats.pb)];
   }
-  return `${t('honors.stats.hr')} ${formatValue(stats.hr)} · ${t('honors.stats.rbi')} ${formatValue(stats.rbi)} · ${t('honors.stats.sb')} ${formatValue(stats.sb)} · ${t('honors.stats.pa')} ${formatValue(stats.pa)}`;
+  return [statToken('hr', stats.hr), statToken('rbi', stats.rbi), statToken('sb', stats.sb), statToken('pa', stats.pa)];
+}
+
+function statLineTokens(player, kind, stats, includeOverall = false) {
+  const tokens = [];
+  if (includeOverall) {
+    const summary = overallSummaryOf(player);
+    if (summary) tokens.push({ key: 'overall', text: summary });
+  }
+  tokens.push(...extraTokens(kind, stats));
+  return tokens;
+}
+
+function slotLineTokens(slot) {
+  return statLineTokens(slotPlayer(slot), slotStatsKind(slot), slotStats(slot), true);
+}
+
+function awardCategory(awardType) {
+  return AWARD_CATEGORY[awardType] ?? 'silverSlugger';
+}
+
+function awardWeightedGroups(award) {
+  return weightedMetricGroups(awardCategory(award?.awardType), statsKindOf(award, 'award'),
+    awardPlayer(award)?.stats);
+}
+
+function lineupWeightedGroups(slot) {
+  return weightedMetricGroups('lineup', slotStatsKind(slot), slotPlayer(slot)?.stats);
+}
+
+function mvpWeightedGroups() {
+  return weightedMetricGroups('mvp', mvpStatsKind.value, mvpPlayer.value?.stats);
 }
 
 function formatValue(value) {
@@ -879,11 +1110,17 @@ function fieldMarkerStyle(position) {
   return FIELD_MARKERS[position] ?? {};
 }
 
-function markerMetric(slot) {
+function markerMetricInfo(slot) {
   const player = slotPlayer(slot);
-  if (!player) return '';
-  if (slot.position === 'P') return `${t('honors.stats.era')} ${formatValue(statsOf(player, 'pitching')?.era)}`;
-  return `${t('honors.stats.ops')} ${formatValue(statsOf(player, 'batting')?.ops)}`;
+  if (!player) return { text: '', glossaryKey: '' };
+  const overall = overallScoreOf(player);
+  if (overall != null) {
+    return { text: `${t('honors.stats.overallShort')} ${formatValue(overall)}`, glossaryKey: '' };
+  }
+  if (slot.position === 'P') {
+    return { text: `${t('honors.stats.era')} ${formatValue(statsOf(player, 'pitching')?.era)}`, glossaryKey: 'era' };
+  }
+  return { text: `${t('honors.stats.ops')} ${formatValue(statsOf(player, 'batting')?.ops)}`, glossaryKey: 'ops' };
 }
 
 function positionLabel(position) {
@@ -905,18 +1142,25 @@ function metricKeyOf(source, kind) {
 }
 
 function optionLabel(player) {
-  const metric = dialogMetricKey.value;
   const target = dialogTarget.value;
-  const stats = statsOf(player, statsKindOf(target?.source, target?.kind));
-  const value = formatValue(stats?.[metric] ?? player?.score);
   const base = [player?.playerName || '-', player?.number ? `#${player.number}` : '', player?.teamName || '']
     .filter(Boolean)
     .join(' · ');
-  const composite =
-    target?.kind === 'award' && target.source?.awardType === AWARD_GOLD_GLOVE && stats?.ggScore != null
-      ? ` · ${t('honors.stats.ggScore')} ${formatValue(stats.ggScore)}`
-      : '';
-  return `${base} · ${t(`honors.stats.${metric}`)} ${value}${composite}${conflictSuffix(player)}`;
+  const isMvp = dialogIsMvp.value;
+  if (target?.kind === 'slot' || isMvp) {
+    const overall = overallScoreOf(player);
+    const fallbackKind = isMvp ? playerStatsKind(player) : slotStatsKind(target.source);
+    const fallbackMetric = fallbackKind === 'pitching' ? 'era' : fallbackKind === 'fielding' ? 'tcPct' : 'ops';
+    const fallbackStats = statsOf(player, fallbackKind);
+    const value = overall != null
+      ? `${t('honors.stats.overallScore')} ${formatValue(overall)}`
+      : `${t(`honors.stats.${fallbackMetric}`)} ${formatValue(fallbackStats?.[fallbackMetric] ?? player?.score)}`;
+    return `${base} · ${value}${conflictSuffix(player)}`;
+  }
+  const metric = dialogMetricKey.value;
+  const stats = statsOf(player, statsKindOf(target?.source, target?.kind));
+  const value = formatValue(stats?.[metric] ?? player?.score);
+  return `${base} · ${t(`honors.stats.${metric}`)} ${value}${conflictSuffix(player)}`;
 }
 
 function conflictPositionOf(playerId) {
@@ -1033,7 +1277,25 @@ function normalizeSelection(value) {
 .head-actions {
   margin-left: auto;
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.share-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+
+.share-switch-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+
+.share-copy-btn {
+  padding: 0 2px;
 }
 
 .load-error {
@@ -1470,6 +1732,27 @@ function normalizeSelection(value) {
 .extra-line {
   font-size: 11px;
   color: var(--honors-text-muted);
+}
+
+.stat-cell :deep(.honors-stat-trigger) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.extra-line :deep(.honors-stat-trigger) {
+  gap: 4px;
+}
+
+.rate-line :deep(.honors-stat-trigger) {
+  gap: 8px;
+}
+
+.marker-metric :deep(.honors-stat-trigger),
+.dh-metric :deep(.honors-stat-trigger) {
+  gap: 0;
 }
 
 .card-actions {

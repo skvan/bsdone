@@ -69,7 +69,7 @@
     - `sampleSize`：对比池人数；`ownSample` / `sampleUnit`：本人加权有效样本量（n_eff，打击 PA、投球/守备十进制局数，保留 1 位）与单位 `PA` / `IP` / `INN`。
     - `reliability` / `confidenceLabel`：0–1 收缩可靠性（n_eff/K）与文案；前端隐藏。
     - `axes[]`：`key`、`label`、`abbr`、`value`、`percentile`（0–100 联盟桶内百分位；前端不展示数字，雷达与强项/提升排序使用）。
-    - `note` / `meta`：打击 `参考 wOBA` + `{woba}`；投球 `参考 FIP` + `{fip, fipConstant}`；守备回退全体时 `未按守位分组`。
+    - `note` / `meta`：打击 `参考 wOBA` + `{woba, rbiPa, sbPa}`；投球 `参考 FIP` + `{fip, fipConstant}`；守备回退全体时 `未按守位分组`。
   - 打击轴：`AVG`、`OBP`、`SLG`、`OPS`、`RBI`、`SB`；质量权重 wOBA 0.50 / OBP 0.20 / SLG 0.15 / RBI/PA 0.10 / SB/PA 0.05。
   - 守备轴（统一 5 轴，内外野通用）：`FPCT`、`TC/G`、`PO/G`、`A/G`、`RF/9`；不含 DP/G，也不计分 DP/G（DP/TP 防守贡献已由 PO/A/TC/FPCT/RF/9 体现）；质量权重 FPCT 0.30 / TC/G 0.15 / PO/G 0.15 / A/G 0.15 / RF/9 0.15（合计 0.90 按可用轴归一化）。同守位组有效球员不足 5 人回退全体并标注 `未按守位分组`；对比池门槛 6 守备局。
   - 投球轴：`ERA`、`WHIP`、`K/9`、`BB/9`、`HR/9`、`IP`；质量权重 FIP 0.50 / K/9 0.20 / BB/9 0.15 / WHIP 0.15；对比池门槛 3 IP。
@@ -83,7 +83,7 @@
   - 选了球队只查该队；全部球队时查全部代表球队。
   - 选了联盟未选赛事时保留该联盟全部赛事；选了具体赛事只保留该赛事；逐场返回实际代表球队。
   - 赛事的运动类型必须与当前 `gameMode` 一致。
-- `recentGames[]`：当前球队/联盟/赛事范围内最近 3 场个人比赛记录（先过滤再取 3 场），逐场返回实际代表球队；不受「仅计入排行的比赛」限制。
+- `recentGames[]`：当前球队/联盟/赛事范围内最近 3 场个人比赛记录（先过滤再取 3 场），逐场返回实际代表球队；不受「仅计入排行的比赛」限制（Issue #770 起与 gameLog 同一口径：仅 official 赛事，恒排除 `team_private` 私人赛事）。
 
 数据口径：
 
@@ -98,7 +98,7 @@
 9. 总体评价：按新口径（能力评估 + 季度快照）计算。本人统计取当前范围比赛行，按场次权重 w=d^k（d 按联盟赛季场次自动计算）加权；对比池与阈值按「租户 + 运动类型 + 联盟桶」季度快照冻结，不现场重算；只有本人新比赛或统计修订才更新本人评分，其他人比赛不影响你。分项按加权百分位与有效样本量 n_eff 向联盟中位 50 收缩；角色按最近 10 场出场判定（投手≥2 场登板且≥3 局，二刀流另需≥25 PA）；守备雷达统一 5 轴（FPCT、TC/G、PO/G、A/G、RF/9），不含 DP/G；橄榄型目标分布 D 5% / C 15% / C+ 25% / B 25% / B+ 15% / A 10% / A+ 4% / S 1%。
 11. 打击落点：按当前范围（球队/联盟/赛事集合、运动类型、仅计入排行的比赛）取 `bs_hit_spray` 记录；外野按落点相对本垒的极角分 7 条扇带，内野单列一区，详见独立接口。
 10. 生涯里程碑：前端仅在 `milestones` 模块启用时按需请求独立接口；全租户生涯，跨全部赛事与代表球队；只汇总计入排行且赛事类型为 `official` 的比赛日志（`event_scope`，与生涯合计同口径；PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑），且不按棒球/垒球模式过滤。累计与时间线使用同一份日志；时间线从系统记录的最早比赛开始，不能补齐系统外历史。
-12. 数据统计：本人统计与范围解析同顶部范围（`teamId`/`leagueId`/`eventId`/`gameMode`）；生涯合计、按赛季与钻取仅汇总计入排行的比赛（`include_stats_in_ranking`）且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计），范围比赛日志与旧个人详情页一致包含全部有统计行的比赛（先按球队/赛事集合过滤再取最近 30 场）。按赛季与钻取使用同一范围过滤（球队维度只统计该队，联盟/赛事展开为赛事集合）；钻取 `domain` 只接受 `batting` / `pitching` / `fielding`，指标名沿用 `/api/player/{id}/stats/drill-down/*` 的 `metric` 白名单。
+12. 数据统计：本人统计与范围解析同顶部范围（`teamId`/`leagueId`/`eventId`/`gameMode`）；生涯合计、按赛季与钻取仅汇总计入排行的比赛（`include_stats_in_ranking`）且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计），范围比赛日志与旧个人详情页一致包含全部有统计行的比赛（先按球队/赛事集合过滤再取最近 30 场；Issue #770 口径收口：恒排除 `team_private` 私人赛事、仅 official 口径，仍保留 D2「不计入排行仍展示」豁免——不过滤 `include_stats_in_ranking`；私人赛事逐场日志改走 MY TEAM 专属端点 `GET /team/{teamId}/private-player-game-log`）。按赛季与钻取使用同一范围过滤（球队维度只统计该队，联盟/赛事展开为赛事集合）；钻取 `domain` 只接受 `batting` / `pitching` / `fielding`，指标名沿用 `/api/player/{id}/stats/drill-down/*` 的 `metric` 白名单。
 
 ## GET /api/account/clubhouse/milestones
 
@@ -156,6 +156,7 @@
   - `category`：`best_lineup`（入选最佳阵容）或 `award`（个人奖项）。
   - `awardType`：奖项类型 `MVP` / `BEST_PITCHER` / `GOLD_GLOVE` / `SILVER_SLUGGER`；`category=best_lineup` 时为 `null`。
   - `position`：守位代码；最佳阵容为入选守位，金手套/银棒奖为位置类奖项守位，MVP/最佳投手为空串。同一赛事可同时返回最佳阵容与多项个人奖项。
+- **个人荣誉模块展示（`ClubhouseHonors.vue`）**：有荣誉时在模块上方展示 MLB 风格「荣誉奖杯」陈列柜：按已获得奖项类型展示奖杯（MVP / 最佳投手 / 金手套 / 银棒奖 / 最佳阵容，仅显示 `count > 0` 的奖杯，未获得的奖项不显示），显示 `×N` 累计次数与该类型最近一次获奖赛事名；下方保留「荣誉详情」按赛事分组并放大显示赛事名与荣誉徽章；公开主页与 `/me` 共用该组件与同一套 clubhouse 词条（zh-CN / zh-TW / en；ja、ko 无驾驶舱词条块）。
 
 ## GET /api/account/clubhouse/player-stats
 
@@ -163,7 +164,7 @@
 
 - `stats`：当前范围 `batting` / `pitching` / `fielding` 的生涯合计 Map（与驾驶舱聚合 `stats` 同构，字段同 `/api/player/{id}/stats`）。
 - `bySeason[]`：当前范围按赛季/赛事分组的列表，结构与 `/api/player/{id}/stats/by-season` 一致（`eventId`、`eventName`、`season`、`teamNames`、`batting` / `pitching` / `fielding`）；`teamNames` 按所选球队过滤。
-- `gameLog[]`：当前范围最近 30 场有统计行的比赛日志，结构与 `/api/player/{id}/stats/game-log` 一致（含 `batting` / `pitching` / `fielding` 分场数据）。
+- `gameLog[]`：当前范围最近 30 场有统计行的比赛日志，结构与 `/api/player/{id}/stats/game-log` 一致（含 `batting` / `pitching` / `fielding` 分场数据）；Issue #770 口径收口：仅 official 赛事（恒排除 `team_private` 私人赛事），仍保留 D2「不计入排行仍展示」豁免（不过滤 `include_stats_in_ranking`）；私人数据走 MY TEAM 专属端点/页面（`GET /team/{teamId}/private-player-game-log`，见 比赛管理API.md）。
 
 ## GET /api/account/clubhouse/player-stats/drill-down/{domain}
 

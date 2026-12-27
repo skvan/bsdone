@@ -391,19 +391,22 @@ class ClubhouseServiceTest {
     }
 
     @Test
-    @DisplayName("选中联盟时范围展开为该联盟全部赛事，评分对比池同步使用该赛事集合")
+    @DisplayName("选中联盟时范围展开为该联盟全部赛事，评分对比池同步使用该赛事集合（GAP-3：排除 team_private 私人赛事）")
     void leagueScopeExpandsAllLeagueEvents() {
         stubSingleTeam("BASEBALL");
         when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of(
                 eventSummary(11L, "冬季赛A", "BASEBALL", 21L, "花城联盟"),
                 eventSummary(12L, "冬季赛B", "BASEBALL", 21L, "花城联盟"),
                 eventSummary(13L, "其他联盟赛", "BASEBALL", 22L, "其他联盟")));
+        Event privateLeagueEvent = leagueEvent(16L, "隐藏私人赛", "BASEBALL", 21L);
+        privateLeagueEvent.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         when(eventRepository.findByTenantIdAndLeagueIdInAndDeletedAtIsNull(1L, List.of(21L)))
                 .thenReturn(List.of(
                         leagueEvent(11L, "冬季赛A", "BASEBALL", 21L),
                         leagueEvent(12L, "冬季赛B", "BASEBALL", 21L),
                         leagueEvent(14L, "联盟未参赛站", "BASEBALL", 21L),
-                        leagueEvent(15L, "联盟垒球站", "SOFTBALL", 21L)));
+                        leagueEvent(15L, "联盟垒球站", "SOFTBALL", 21L),
+                        privateLeagueEvent));
         Map<String, Object> scopedStats = emptyStats();
         when(statsService.getPlayerStatsByScope(10L, null, List.of(11L, 12L, 14L), "BASEBALL"))
                 .thenReturn(scopedStats);
@@ -439,17 +442,20 @@ class ClubhouseServiceTest {
     }
 
     @Test
-    @DisplayName("联盟筛选下打击落点使用该联盟全部赛事")
+    @DisplayName("联盟筛选下打击落点使用该联盟全部赛事（GAP-3：排除 team_private 私人赛事）")
     void leagueSpraysUseAllLeagueEvents() {
         stubSingleTeam("BASEBALL");
         when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of(
                 eventSummary(11L, "冬季赛A", "BASEBALL", 21L, "花城联盟"),
                 eventSummary(12L, "冬季赛B", "BASEBALL", 21L, "花城联盟")));
+        Event privateLeagueEvent = leagueEvent(16L, "隐藏私人赛", "BASEBALL", 21L);
+        privateLeagueEvent.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         when(eventRepository.findByTenantIdAndLeagueIdInAndDeletedAtIsNull(1L, List.of(21L)))
                 .thenReturn(List.of(
                         leagueEvent(11L, "冬季赛A", "BASEBALL", 21L),
                         leagueEvent(12L, "冬季赛B", "BASEBALL", 21L),
-                        leagueEvent(14L, "联盟未参赛站", "BASEBALL", 21L)));
+                        leagueEvent(14L, "联盟未参赛站", "BASEBALL", 21L),
+                        privateLeagueEvent));
         when(statsService.getPlayerHitSprays(10L, 1L, null, List.of(11L, 12L, 14L), "BASEBALL"))
                 .thenReturn(List.of(hitSpray(240d, 300d, "H1", "CF")));
 

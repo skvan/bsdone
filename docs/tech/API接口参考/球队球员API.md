@@ -125,7 +125,7 @@ class Team {
   - GET /player/{id}：详情（含 teamEntries 球队经历）
   - GET /player/{id}/stats：综合统计（可按比赛模式过滤）
   - GET /player/{id}/stats/by-season：按赛季统计
-  - GET /player/{id}/stats/game-log：比赛日志（默认最近30条）
+  - GET /player/{id}/stats/game-log：比赛日志（默认最近30条）；Issue #770 口径收口：恒排除 `team_private` 私人赛事（仅 official 口径），仍保留 D2「不计入排行仍展示」豁免——`rankingOnly=false` 仅豁免 `include_stats_in_ranking`；私人赛事逐场日志改走 `GET /team/{teamId}/private-player-game-log`（见 比赛管理API.md「球队私人赛事与私人比赛通道」）
   - GET /player/{id}/stats/drill-down/batting|pitching|fielding：击球/投球/防守钻取（支持分页、赛事、赛季、比赛模式）
   - POST /player/create：创建（请求体可携带 teamEntries）
   - PUT /player/update/{id}：更新（请求体可携带 teamEntries）
@@ -325,6 +325,7 @@ class TeamManager {
     - 返回行：`playerId/playerName/uniformNo/position/isCurrent/teamId/teamName` + 打击列（`battingGp/pa/ab/r/rbi/h/singles/doubles/triples/hr/insideParkHr/tb/so/sb/gdp/sh/sf/bb/ibb/hbp/io/cs/avg/obp/slg/ops/sbPct`）+ 投球列（`pitchingGp/gs/svo/cg/pg/w/l/sv/hld/ip/whip/era/pitchPa/pitchBf/np/pitchH/pitchDoubles/pitchTriples/pitchHr/pitchInsideParkHr/pitchSh/pitchSf/pitchBb/pitchIbb/pitchHbp/pitchIo/pitchSo/wp/bk/pitchR/er/unearnedR/pendingR/go/fo/goFo`）+ 守备列（任务 #806：`fieldingGp/fieldingGs/inn/tc/po/a/e/dp/pb/catcherCs/catcherSb/tcPct`——gp 用守备资格行 COUNT(DISTINCT game_id) 分口径；资格行＝position 非 DH/PH/EP 且任一守备栏 > 0，投手行仅在该球员无带守备数据的可计入球员行时补计；tc 缺值回退 `po+a+e`；`inn` 由 `def_inn` 三分制换算；`tcPct`＝(TC−E)/TC 守备率，百分比字串（任务 #815 评审：mapper 0-1 率值 ×100 后 `fmtPct` 输出如 `95.5%`，与 `/stats/leaders/fielding`、`team-fielding`、球员主页同名字段口径一致），无守备数据时 `0`）。
     - 范围口径：`X-Scope-Context: manage` 管理上下文窄读（目标球队不在可见域返回空页）；门户上下文宽读（球队统计属公开数据）；总数 0 时返回 `code=1000, msg=no_data` 与空分页。
     - 赛事范围分流（任务 #67 数据边界一期；任务 #806 升三态）：管理上下文默认看全部（含 `team_private` 私人赛事与未纳入排行的比赛——球队内部数据与排行口径解耦，查询不再过滤 `include_stats_in_ranking`）；门户上下文仅正式赛事（`event_scope='official'` 且计入排行）。上下文判定以 `X-Scope-Context: manage` 头为准（不受限 admin 的管理上下文同为宽读，仍按全部口径）。任务 #806：可显式 `statsScope=official`（含管理上下文，仅正式赛事）或 `statsScope=private`（仅管理上下文，仅私人赛事）覆盖默认分流。响应 `meta.statsScope` 升三态：`private`（显式 private）/ `all`（管理默认）/ `official`（显式 official 或门户），供 MY TEAM 数据页显示来源说明（scopeNote 三态文案）。
+  - `GET /team/{teamId}/private-player-game-log`（Issue #770）：MY TEAM 私人纪录逐场日志（仅 `team_private` 赛事、不过滤 `include_stats_in_ranking`）；参数 `playerId`（必填）、`limit`（默认 30，上限 100）、`gameMode`；返回数组元素同 `/player/{id}/stats/game-log`（`PlayerGameLogEntryDTO`）。守卫/参数/口径/返回字段详见 比赛管理API.md「球队私人赛事与私人比赛通道」同名段落。
 - 关键行为
   - `/team/my-managed` 的唯一权威是 `bs_team_manager`（`tenant_id + user_id + status='active'` 且未软删）；排除已解散与跨租户球队，按关系行顺序去重返回，绝不以球队列表/下拉可见范围推断归属。
   - `/team/:teamId/player-stats` 已登记 `sys_api`（member/team_manager/league_organizer/tenant_admin 基线绑定），不再依赖「未登记端点默认放行」。

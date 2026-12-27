@@ -32,27 +32,75 @@
         </li>
       </ol>
 
-      <!-- 步骤 1：主队名单 -->
+      <!-- 步骤 1：主队名单（双模式 tab：名册选择 / 输入建档） -->
       <section v-if="step === 1" class="qsf__panel" aria-labelledby="qsf-step1-title">
         <h3 id="qsf-step1-title" class="qsf__panel-title">
           {{ t('admin.quickRecord.setup.stepHome') }}<span v-if="names.home" class="qsf__panel-team">· {{ names.home }}</span>
         </h3>
+        <p v-if="sides.home.restricted === true" class="qsf__restricted">
+          {{ t('admin.quickRecord.setup.restrictedNote') }}
+        </p>
         <p class="qsf__hint">
           {{ t('admin.quickRecord.setup.homeHint', { n: baseCount }) }}
         </p>
-        <QrSetupLineupEditor
-          v-model="homeOrder"
-          v-model:pitcher-id="homePitcherId"
-          :pool="sides.home.pool"
-          :pool-state="sides.home.poolState"
-          :allow-outside-pitcher="true"
-          :max-rows="maxRows"
-        />
+
+        <div class="qsf__tabs" role="tablist">
+          <button
+            type="button"
+            class="qsf__tab"
+            :class="{ 'qsf__tab--on': homeMode === 'roster' }"
+            role="tab"
+            :aria-selected="homeMode === 'roster'"
+            @click="homeMode = 'roster'"
+          >
+            {{ t('admin.quickRecord.setup.tabRoster') }}
+          </button>
+          <button
+            type="button"
+            class="qsf__tab"
+            :class="{ 'qsf__tab--on': homeMode === 'numbers' }"
+            role="tab"
+            :aria-selected="homeMode === 'numbers'"
+            @click="homeMode = 'numbers'"
+          >
+            {{ t('admin.quickRecord.setup.tabNumbers') }}
+          </button>
+        </div>
+
+        <!-- 从名册选择 -->
+        <div v-if="homeMode === 'roster'" role="tabpanel">
+          <QrSetupLineupEditor
+            v-model="homeOrder"
+            v-model:pitcher-id="homePitcherId"
+            :pool="sides.home.pool"
+            :pool-state="sides.home.poolState"
+            :allow-outside-pitcher="true"
+            :max-rows="maxRows"
+          />
+        </div>
+
+        <!-- 输入建档（复用客队建档链：为本队建档后行直接进入打序） -->
+        <div v-else role="tabpanel">
+          <QrSetupNumbers
+            :team-id="teamIds.home"
+            :create-player="createPlayer"
+            :max="maxRows"
+            @created="onHomeCreated"
+            @forbidden="showGuidance('createForbidden')"
+            @error="(msg) => (stepError = msg)"
+          />
+        </div>
+
+        <p v-if="rosterSyncing" class="qsf__hint" role="status">
+          {{ t('admin.quickRecord.setup.rosterSubmitting') }}
+        </p>
+        <p v-if="stepError" class="qsf__hint qsf__hint--danger" aria-live="polite">{{ stepError }}</p>
+
         <div class="qsf__nav">
           <button
             type="button"
             class="qsf__btn qsf__btn--primary qsf__nav-next"
-            :disabled="!homeReady"
+            :disabled="!homeReady || rosterSyncing"
             @click="goStep(2)"
           >
             {{ t('admin.quickRecord.setup.next') }}
@@ -220,7 +268,7 @@
 
 <script setup>
 // #770 快速记录·赛前设置流（task4）：无快照时把「赛前准备未完成」占位升级为
-// 三步设置：①主队名单（名册点选 9 棒+先发投手）→ ②客队名单（仅号码快速建档 / 名册选择）
+// 三步设置：①主队名单（名册点选 / 输入建档）→ ②客队名单（仅号码快速建档 / 名册选择）
 // → ③确认开赛（组装门① payload → POST lineup-snapshot → 页面重新 bootstrap 进录制）。
 // 规则与 I/O 契约在 utils/quickRecord/setup.js；本组件负责编排、进度与引导。
 // 后端契约（已核对）：player/create {teamId,number}→data.id；submitRoster 全量替换须并上既有名单；
@@ -232,7 +280,7 @@ import {
   fetchRosterPlayers, playerApi, teamApi, eventRegistrationApi, gameApi
 } from '../../../api/business.js';
 import {
-  baseLineupCount, maxLineupRows, buildAwayRowsFromCreated, buildSetupLineupPayload,
+  baseLineupCount, maxLineupRows, buildRowsFromCreated, buildSetupLineupPayload,
   ensureRosterSubmitted, playerDisplayText
 } from '../../../utils/quickRecord/setup.js';
 import QrSetupLineupEditor from './QrSetupLineupEditor.vue';
@@ -262,12 +310,14 @@ const names = reactive({ home: '', away: '' });
 
 // ── 步骤与各侧状态 ─────────────────────────────
 const step = ref(1);
+const homeMode = ref('roster'); // 'roster' | 'numbers'（主队名册通常在册，默认名册选择）
 const awayMode = ref('numbers'); // 'numbers' | 'roster'
 const homeOrder = ref([]);
 const homePitcherId = ref(null);
 const awayOrder = ref([]);
 const awayPitcherId = ref(null);
-const awayCreated = ref(false); // 号码模式建档完成标记
+const homeCreated = ref(false); // 主队输入模式建档完成标记
+const awayCreated = ref(false); // 客队号码模式建档完成标记
 const rosterSyncing = ref(false);
 const submitting = ref(false);
 const stepError = ref('');
@@ -285,24 +335,30 @@ const stepDefs = computed(() => [
   { key: 'confirm', label: t('admin.quickRecord.setup.stepConfirm') }
 ]);
 
-// 投手「仅守备」候选：名册池中未进打序者（步骤3下拉用）
+// 投手「仅守备」候选：名册池中未进打序者（步骤3下拉用）；输入模式投手只能来自已建档打序
 const homeOutsidePitchers = computed(() =>
-  sides.home.pool.filter((p) => !homeOrder.value.some((r) => Number(r.id) === Number(p.id)))
+  homeMode.value === 'numbers'
+    ? []
+    : sides.home.pool.filter((p) => !homeOrder.value.some((r) => Number(r.id) === Number(p.id)))
 );
 const awayOutsidePitchers = computed(() =>
   awayMode.value === 'numbers'
-    ? [] // 号码模式投手只能来自已建档打序
+    ? []
     : sides.away.pool.filter((p) => !awayOrder.value.some((r) => Number(r.id) === Number(p.id)))
 );
 
 // ── 步骤门控 ────────────────────────────────
-const homeReady = computed(() => homeOrder.value.length > 0 && homePitcherId.value != null);
+const homeReady = computed(() => {
+  const hasOrder = homeMode.value === 'numbers' ? homeCreated.value : homeOrder.value.length > 0;
+  return hasOrder && homePitcherId.value != null;
+});
 const awayReady = computed(() => {
   const hasOrder = awayMode.value === 'numbers' ? awayCreated.value : awayOrder.value.length > 0;
   return hasOrder && awayPitcherId.value != null;
 });
 const homeBlockReason = computed(() => {
-  if (!homeOrder.value.length) return t('admin.quickRecord.setup.orderTooFew', { n: 1 });
+  const hasOrder = homeMode.value === 'numbers' ? homeCreated.value : homeOrder.value.length > 0;
+  if (!hasOrder) return t('admin.quickRecord.setup.orderTooFew', { n: 1 });
   if (homePitcherId.value == null) return t('admin.quickRecord.setup.noPitcherWarn');
   return '';
 });
@@ -370,22 +426,27 @@ async function loadPool(side) {
   s.poolState = s.pool.length ? 'ready' : 'empty';
 }
 
-// ── 客队号码建档回调 ────────────────────────────
+// ── 输入建档回调（主队输入模式 / 客队号码模式共用 createPlayer）─────────
 const createPlayer = (data) => playerApi.create(data);
 
-/** 建档全部成功：客队打序=号码输入顺序；先发投手默认 1 号；受限赛事并单提交名单 */
-async function onAwayCreated(created) {
-  awayOrder.value = buildAwayRowsFromCreated(created, Number(props.teamIds?.away) || null);
-  awayPitcherId.value = Number(created?.[0]?.playerId) || null; // 默认 1 号（可改）
-  awayCreated.value = true;
-  if (sides.away.restricted === true) {
+/** 建档全部成功公共路径（主/客同构，仅 side 与 goStep 目标不同）：打序=输入顺序；
+ *  先发投手默认 1 号（可改）；受限赛事并单提交名单（ensureRosterSubmitted 单提交）；
+ *  成功后置位 created 标记并跳 nextStep（置位先于跳步，403 引导卡路径逐字保留） */
+async function onSideCreated(side, created, nextStep) {
+  const order = side === 'home' ? homeOrder : awayOrder;
+  const pitcherId = side === 'home' ? homePitcherId : awayPitcherId;
+  const createdFlag = side === 'home' ? homeCreated : awayCreated;
+  order.value = buildRowsFromCreated(created, Number(props.teamIds?.[side]) || null);
+  pitcherId.value = Number(created?.[0]?.playerId) || null; // 默认 1 号（可改）
+  createdFlag.value = true;
+  if (sides[side].restricted === true) {
     rosterSyncing.value = true;
     const result = await ensureRosterSubmitted({
       eventId: props.eventId,
-      teamId: Number(props.teamIds?.away),
+      teamId: Number(props.teamIds?.[side]),
       createdIds: (created ?? []).map((c) => c.playerId),
       restricted: true,
-      fetchRosterRows: () => eventRegistrationApi.roster(props.eventId, Number(props.teamIds?.away)),
+      fetchRosterRows: () => eventRegistrationApi.roster(props.eventId, Number(props.teamIds?.[side])),
       submitRoster: eventRegistrationApi.submitRoster
     });
     rosterSyncing.value = false;
@@ -394,7 +455,17 @@ async function onAwayCreated(created) {
       return;
     }
   }
-  goStep(3);
+  goStep(nextStep);
+}
+
+/** 建档全部成功（主队输入模式）：打序=输入顺序 → 步骤 2 */
+function onHomeCreated(created) {
+  return onSideCreated('home', created, 2);
+}
+
+/** 建档全部成功（客队号码模式）：打序=号码输入顺序 → 步骤 3 */
+function onAwayCreated(created) {
+  return onSideCreated('away', created, 3);
 }
 
 // ── 步骤 3：确认开赛 → 门① payload → 重新 bootstrap ──

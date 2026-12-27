@@ -22,6 +22,8 @@ import { useScheduleViewMode as Tt } from '../../components/portal/PortalSchedul
 import { default as xt } from '../../components/portal/PortalScheduleFilterBar.js';
 import EventRosterDownloadButton from '../../components/portal/EventRosterDownloadButton.vue';
 import EventTournamentLinkButton from '../../components/portal/EventTournamentLinkButton.vue';
+// #832 补充：门户赛事一览公开荣誉入口（勿手改文件的登记性偏离；仅 honorsPublic 为 true 时在奖杯图标旁展示）
+import EventHonorsLinkButton from '../../components/portal/EventHonorsLinkButton.vue';
 import { useEventGames as Ct } from '../../composables/useEventGames';
 import { computeEventGroups as Nt } from '../../composables/useEventGames';
 import { getEventYear as Ft } from '../../composables/useEventGames';
@@ -591,7 +593,10 @@ var Vt={
         ),i(EventTournamentLinkButton,{
           eventId:n.id,iconOnly:l(Z)
         }
-        )])):M("",!0)]),_:2
+        ),n.honorsPublic?(o(),H(EventHonorsLinkButton,{
+          key:0,eventId:n.id,iconOnly:l(Z)
+        }
+        )):M("",!0)])):M("",!0)]),_:2
       }
       ,1032,["title","status-label","status-type","date-text","open","stuck","sticky-data-id","aria-label","onToggle","onSpace"]),at(E("div",$t,[n.games.length===0?(o(),c("div",Ht,[E("div",Ot,C(l(r)("events.noGames")),1)])):l(d)==="list"?(o(),H(kt,{
         key:1,games:n.games,"team-name":K,"game-link":ge,"table-title":l(r)("events.scheduleTable")

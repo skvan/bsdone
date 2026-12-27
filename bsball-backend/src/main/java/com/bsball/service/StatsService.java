@@ -385,7 +385,8 @@ public class StatsService {
      * 驾驶舱表现/战报用：先按球队/赛事集合过滤再取最近 {@code limit} 场。
      * <p>{@code teamId}/{@code eventIds} 为空表示不限制该维度（全部球队/生涯）；
      * {@code rankingOnly=true} 只取计入排行的比赛且仅正式赛事（event_scope=official），与生涯合计
-     * 同口径（PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑）；false 为展示口径（D2 豁免）不过滤。</p>
+     * 同口径（PR #812 评审 Major 1：私人比赛不计入公开生涯里程碑）；false 为展示口径（D2 豁免：
+     * 仅跳过 include_stats_in_ranking 过滤，Issue #770 起仍恒排除 team_private、仅 official 赛事）。</p>
      */
     public List<PlayerGameLogEntryDTO> getPlayerGameLogForScope(Long playerId, Long teamId,
             List<Long> eventIds, int limit, String gameMode, boolean rankingOnly) {
@@ -423,6 +424,35 @@ public class StatsService {
         }
         catch (Exception e) {
             LoggerFactory.getLogger(StatsService.class).error("getPlayerGameLog failed for playerId={}", (Object)playerId, (Object)e);
+            return List.of();
+        }
+    }
+
+    /**
+     * Issue #770：MY TEAM 私人纪录专属日志——只取 team_private 赛事中该球员代表该队的比赛，
+     * 不过滤 include_stats_in_ranking（私人快录比赛默认不计排行仍须展示）。
+     * <p>{@code limit} 非 null 时 &lt;=0 直接返回空列表（照 {@link #loadGameLog} 风格）、上限 100
+     * （缺省值由调用方归一）；异常照 {@link #loadGameLog} 风格返回空列表。</p>
+     */
+    public List<PlayerGameLogEntryDTO> getTeamPrivatePlayerGameLog(Long tenantId, Long teamId,
+            Long playerId, Integer limit, String gameMode) {
+        if (tenantId == null || teamId == null || playerId == null) {
+            return List.of();
+        }
+        if (limit != null && limit <= 0) {
+            return List.of();
+        }
+        try {
+            String gm = StatsService.normalizeGameMode(gameMode);
+            Integer queryLimit = limit == null ? null : Integer.valueOf(Math.min(limit, 100));
+            List<Map<String, Object>> rows = this.playerStatsMapper.selectPrivatePlayerGameLog(
+                    tenantId, teamId, playerId, queryLimit, gm);
+            return this.toGameLogEntries(rows);
+        }
+        catch (Exception e) {
+            LoggerFactory.getLogger(StatsService.class).error(
+                    "getTeamPrivatePlayerGameLog failed for tenantId={}, teamId={}, playerId={}",
+                    tenantId, teamId, playerId, e);
             return List.of();
         }
     }

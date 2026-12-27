@@ -134,13 +134,11 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { ElMessage } from 'element-plus';
 import MyTeamRosterPanel from '../../components/portal/myteam/MyTeamRosterPanel.vue';
 import MyTeamStatsPanel from '../../components/portal/myteam/MyTeamStatsPanel.vue';
 import PlayerDetailContent from '../../components/admin/PlayerDetailContent.js';
 import { myManagedTeams, playerApi, teamApi, leagueApi } from '../../api/business';
 import { useMyTeamAccess } from '../../composables/useMyTeamAccess';
-import { useAuthStore } from '../../stores/auth';
 import { useTenantRouter } from '../../composables/useTenantRouter';
 import { DEFAULT_AVATAR_SVG_PATH } from '../../utils/placeholderAssets';
 import '../../styles/my-team.css';
@@ -148,9 +146,8 @@ import '../../styles/my-team.css';
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
-const { portalPath, adminPath } = useTenantRouter();
+const { portalPath } = useTenantRouter();
 const { eligible, refresh } = useMyTeamAccess();
-const auth = useAuthStore();
 
 const defaultAvatar = DEFAULT_AVATAR_SVG_PATH;
 const checking = ref(true);
@@ -213,15 +210,13 @@ function selectTeam(id) {
 function goClubhouse() {
   router.push(portalPath('me'));
 }
-// 快速记录入口：落管理域赛事列表（/admin/events，比赛行的「快速记录」动作在赛事域内）
-// #45 Minor 5：teamIds 非空但无 team_manager 角色码的 persona 可能未获 /admin/events 菜单，
-// 直接 push 会被路由守卫 canAccess 拦下（入口可见但目标不可达的死路）；先预判并提示，不再导航。
+// 快速记录入口（Issue #770）：进入门户内独立快速记录页（只展示我方球队侧私人口径），
+// 不再跳管理端赛事列表、不再依赖 admin events 菜单权限；资格闸门沿用 MY TEAM 同口径。
 function goQuickRecord() {
-  if (!auth.canAccess(adminPath('events'))) {
-    ElMessage.warning('当前账号未获赛事菜单权限，无法进入快速记录入口');
-    return;
-  }
-  router.push(adminPath('events'));
+  router.push({
+    path: portalPath('my-team/quick-record'),
+    query: route.query.teamId ? { teamId: route.query.teamId } : {}
+  });
 }
 
 function onRosterChanged() {

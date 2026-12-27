@@ -235,28 +235,29 @@ EventService --> EventRepository
 - GET /event/list?page=&pageSize=&sortProp=&sortOrder=&eventScope=
   - 作用：分页查询赛事列表
   - 赛事类型（任务 #67 数据边界一期）：可选 `eventScope` 参数过滤（值域 `official` 正式赛事 / `team_private` 球队私人；非法值按不过滤处理）。上下文行为：门户上下文（无 `X-Scope-Context: manage` 头）强制仅返回 `official`，私人赛事不公开展示；管理上下文（manage 头，含不受限 admin 与窄读球队负责人）全量可见、可按参数筛选，admin 保留编辑纠偏控制权。门户赛事列表（PortalEvents）与管理端共用本端点，靠上下文头分流。
-  - 参考：`EventApi.java:51-55`
+  - 响应字段 `honorsPublic`（瞬态，仅 true 时下发，其余省略；Issue #832 补充）：本页赛事中「已结束、非 `team_private` 且主办方已开启赛事荣誉公开分享」的赛事置 `true`；由 `EventApi.list` 调 `EventHonorsService.fillHonorsPublic` 单次 IN 查询批量装配（无 N+1）。门户赛事一览据此在赛事卡片头部「小奖杯」图标旁展示「赛事荣誉」入口图标（`EventHonorsLinkButton`，跳 `PortalEventHonors`）。
+  - 参考：`EventApi.java:53-58`
 - GET /event/{id}
   - 作用：获取单个赛事详情
   - 响应：附带 `specialRules` 字段（`{extraBatter, forceHalf, ohtaniRule}` 联赛特殊规则生效值；未挂联赛 / 无记录按默认兜底；Issue #275/#525，见文末专题）
   - 门户 404（任务 #70 数据边界二期 D1）：非管理上下文请求 `event_scope=team_private` 的私人赛事返回 404（文案「赛事不存在或已删除」），与不存在口径一致不泄露存在性；管理上下文（manage 头）不受限可见，admin 保留控制权。契约细节见文末专题「球队私人赛事与私人比赛通道」。
-  - 参考：`EventApi.java:57-64`
+  - 参考：`EventApi.java:60-67`
 - POST /event/create
   - 作用：创建赛事
   - 赛事类型（任务 #67）：请求体新增 `eventScope`（值域 `official`/`team_private`），缺省 `official`；白名单校验，非法值返回 400（文案「不支持的赛事类型：xxx」）。私人赛事由系统自动维护（二期）但 admin 保留控制权。
-  - 参考：`EventApi.java:66-70`
+  - 参考：`EventApi.java:69-73`
 - PUT /event/update/{id}
   - 作用：更新赛事
   - 赛事类型（任务 #67）：请求体 `eventScope` 缺省时沿用存量值（防旧客户端把 `team_private` 翻回 `official`）；显式传值走白名单校验，非法值 400。
-  - 参考：`EventApi.java:78-82`
+  - 参考：`EventApi.java:81-85`
 - DELETE /event/delete/{id}
   - 作用：删除赛事（软删除）
-  - 参考：`EventApi.java:84-88`
+  - 参考：`EventApi.java:87-91`
 - POST /event/{eventId}/import-game-result
   - 作用：导入比赛结果（含比赛与统计）
   - 把关：投手行若同时送来 R/ER/UER/PENDING 四栏，必须满足 `R = ER + UER + PENDING` 且 `ER ≤ R`，否则整份导入返回 400；缺任一栏即跳过判定（旧导入端兼容）。口径见《数据模型设计/统计实体》「单一写方」段。
   - 范围：本次只阻断导入链路；`save-result` 仍沿用 §11 结算警告（非阻断），既有保存行为不变。
-  - 参考：`EventApi.java:72-76`
+  - 参考：`EventApi.java:75-79`
 
 ### 比赛（Game）
 - GET /game/list?page=&pageSize=&sortProp=&sortOrder=&eventId=&eventIds=&years=&teamId=&region=&provinceAdcode=
@@ -543,7 +544,7 @@ EventService --> EventRepository
 
 ## 赛事荣誉：最佳阵容 + 个人奖项（Issue #307）
 
-赛事状态为 `ended` 后，管理台「赛事管理」列表显示「荣誉评选」入口（权限点 `business:event:games`）。页面（标题「赛事荣誉」）含「最佳阵容」与「个人奖项」两个 Tab：系统按赛事整体数据实时推荐，主办方可人工替换后保存；**仅保存人工调整行，无行=系统推荐**。
+赛事状态为 `ended` 后，管理台「赛事管理」列表显示「荣誉评选」入口（权限点 `business:event:games`）。页面（标题「赛事荣誉」）含「最佳阵容」与「个人奖项」两个 Tab：系统实时推荐，主办方可人工替换后保存；**仅保存人工调整行，无行=系统推荐**。最佳阵容与 MVP 均按「本次赛事范围内个人主场综合评分」评选（2026-12-25 新口径，复用个人主页评分公式与联盟桶季度快照）；金手套按本次赛事个人主场「守备综合评分」、银棒奖按本次赛事个人主场「进攻综合评分」排序（均保留各自入围门槛），最佳投手按赛事整体 ERA 评选。
 
 个人奖项四类：`MVP`（赛事最有价值球员）、`BEST_PITCHER`（最佳投手）、`GOLD_GLOVE`（金手套，按守位各一项）、`SILVER_SLUGGER`（银棒奖，除投手外按守位各一项）。最佳阵容（系统推荐与人工保存）不允许同一球员占据多个守位；个人奖项按类型内去重：金手套各守位、银棒奖各守位各自不允许同一球员占两个守位（人工行先占位，其余守位按候选稀缺度依次选人，推荐排除已选球员），不同奖项类型之间仍可兼得（如 MVP + 金手套 + 银棒奖可同人）。
 
@@ -553,6 +554,18 @@ EventService --> EventRepository
 |---|---|---|---|
 | GET | /event/{eventId}/honors | 读取赛事荣誉 | 系统推荐叠加人工调整；赛事未结束 400；响应含 `version`（人工行状态指纹） |
 | PUT | /event/{eventId}/honors | 保存人工调整 | body `{selections:[...], awards:[...], expectedVersion}`，按类别全量替换；`playerId=null` 表示恢复推荐；版本不一致 409 |
+
+### 公开分享与公开读取（Issue #832）
+
+赛事已结束且主办方开启「公开分享」后，门户公开只读荣誉页（`/:tenantCode/events/:eventId/honors`）可免登录查看；管理端「赛事荣誉」页头部提供公开分享开关与复制链接入口。门户赛事一览（`PortalEvents`）在已公开赛事卡片头部「小奖杯」图标旁展示「赛事荣誉」入口图标（`EventHonorsLinkButton`，Medal 图标，跳转公开荣誉页），未公开不展示；数据来自 `GET /event/list` 的 `honorsPublic` 字段。
+
+| 方法 | 路径 | 用途 | 说明 |
+|---|---|---|---|
+| GET | /event/{eventId}/honors/share | 读取公开分享开关 | 管理权门禁同荣誉读取（已结束赛事）；返回 `{enabled}`，无设置行视为 false |
+| PUT | /event/{eventId}/honors/share | 保存公开分享开关 | body `{enabled}`（必填布尔，null 400）；已结束赛事 + 管理权；返回最新 `{enabled}` |
+| GET | /event/{eventId}/honors/public | 公开读取赛事荣誉（免登录） | 仅当赛事存在且同请求租户、已结束、非私人赛事且公开开关开启时返回；未公开/不满足条件 403「该赛事荣誉尚未公开」，赛事不存在或跨租户 404「赛事荣誉不存在」；响应带 `Cache-Control: no-store`；已登记 `sys_api` 并授权全部角色（含 guest） |
+
+`GET /event/{eventId}/honors/public` 响应 `Result<EventHonorsPublicDto>`：`eventId/eventName/gameMode` + `slots[{position, player}]` + `awards[{awardType, position, player}]`；`player` 为当前生效球员（同 `EventHonorsPlayerDto`，可为 null），**不下发** `candidates` 与 `participants`。门户公开荣誉页使用 My Home 同款球星卡展示球员：球场各守位 + DH/XF 用缩小版球星卡、最佳阵容明细与各奖项用「左侧竖向球星卡（头像、OVR/等级、守位、投打、队徽）+ 右侧保留数据」卡片；依赖球员对象下发的 `avatar/throwHand/batHand/primaryPosition/teamLogo` 与 `stats.overallScore/overallGrade`。
 
 ### 请求体（PUT，`EventHonorsSaveRequest`）
 
@@ -581,23 +594,24 @@ EventService --> EventRepository
 ### 响应（`Result<EventHonorsDto>`）
 
 - `eventId/eventName/gameMode/status`：赛事信息。
-- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts/goldGloveMinGames`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`，`minIp = 最多应赛场次 × 1`，`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局），`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`（金手套出场场次门槛）。
+- `maxTeamScheduledGames/minPa/minIp/goldGloveMinOuts/goldGloveMinGames`：评选门槛；`minPa = ceil(最多应赛场次 × 1.3)`（银棒奖保留；最佳阵容与 MVP 无打席门槛），`minIp = 最多应赛场次 × 1`（最佳阵容 P 位与最佳投手共用），`goldGloveMinOuts = 最多应赛场次 × 9`（= 场次 × 3 局 × 3 出局），`goldGloveMinGames = ceil(最多应赛场次 ÷ 2)`（金手套出场场次门槛）。
 - `slots[]`：最佳阵容，按运动类型固定位置顺序返回；每项 `position/recommended/selected/manual/qualified/candidates[]`：
-  - `recommended`：系统推荐球员（无球员为 null）；`selected`：当前生效球员（有人工行时为人工球员，否则等于 `recommended`）；`manual`：是否存在人工调整；`qualified`：系统推荐是否达到门槛；`candidates[]`：该位置资格球员（整体 OPS 降序 / 投手 ERA 升序，最多 30 人）。
-- `awards[]`：四项个人奖项展开后的逐项视图，字段与 `slots` 相同（`awardType` + `position`，非位置类奖项 `position` 为空串）。
-- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct,ggScore`（`ggScore` 为金手套综合分）。
-- `participants[]`：本赛事全部出场球员（整体打击榜 ∪ 投球榜 ∪ 守备榜按球员去重），`stats` 为 `{batting,pitching,fielding}` 分组（无数据的组为 null），供替换对话框使用。
+  - `recommended`：系统推荐球员（无球员为 null）；`selected`：当前生效球员（有人工行时为人工球员，否则等于 `recommended`）；`manual`：是否存在人工调整；`qualified`：系统推荐是否达标（最佳阵容击球员/捕手/外野/DH 与 MVP 有综合评分即 true，最佳阵容投手为有综合评分且 IP ≥ `minIp`；回落推荐为 false）；`candidates[]`：该位置资格球员，按本次赛事范围个人主场综合评分降序（投手为 IP 达标优先再按综合评分降序；外野为合并外野池；最多 30 人）。
+- `awards[]`：四项个人奖项展开后的逐项视图，字段与 `slots` 相同（`awardType` + `position`，非位置类奖项 `position` 为空串）；MVP 候选按本次赛事个人主场综合评分降序（同分按可靠性降序、球员 ID 升序）取前 30，全部有综合评分的球员同池；最佳投手按整体投球榜 ERA 升序（推荐取首个 IP 达标者）；金手套候选按「达标者守备综合评分降序在前、未达标者同排序在后」（同分依次守备率→守备局数→出场场次→球员 ID）；银棒奖候选按「打席达标者进攻综合评分降序在前、未达标者同排序在后」（同分回退原打击榜 OPS 顺序→球员 ID）；位置类奖项最多 30 人。
+- 球员对象：`playerId/playerName/number/teamId/teamName/score/qualified/stats`，以及球星卡展示资料 `avatar/throwHand/batHand/primaryPosition/teamLogo`（头像地址、投球手、击球手、档案守位首项/缺失时回退守备位置 positions、归属队队徽地址）；`teamId/teamName` 为球员赛事归属队（按出场场次最多，并列取球队 ID 小者；人工行优先使用保存快照）；`score` 击球员为 OPS、投手为 ERA、守备为守备率（展示兼容字段，金手套排序不按 `score`）；`stats` 键：击球员 `gp,pa,ab,h,hr,rbi,sb,avg,obp,slg,ops`，投手 `gp,gs,w,l,sv,hld,ip,era,whip,so`，守备 `gp,gs,inn,po,a,e,dp,pb,catcherCs,tcPct`（**不下发守备综合评分**）。所有荣誉球员（最佳阵容、个人奖项、候选与人工行兜底）额外并入本次赛事个人主场评价的高权重指标（已有同键统计不覆盖）：打击 `woba,obp,slg,rbiPa,sbPa`、投球 `fip,k9,bb9,whip`、守备 `fpct,tcPerGame,poPerGame,aPerGame,rangeFactor`（无该领域数据时缺省；`participants[]` 各分组 stats 内按领域并入对应键）。页面展示口径：金手套=防守（TC/G、PO/G、A/G、RF/9，FPCT 沿用守备率），银棒奖=打击（wOBA、RBI/PA、SB/PA），最佳投手=投球（FIP、K/9、BB/9），最佳阵容/MVP=综合（按角色/可用领域展示打击+守备+投球高权重指标组，主数据块已展示的同键指标不重复）；所有指标支持悬浮显示 `glossary.term` 术语全称与定义。所有荣誉平铺球员对象（最佳阵容、各奖项、候选与人工行）均附带 `stats.overallScore`（本次赛事范围个人主场综合评分 60–100）与 `stats.overallGrade`（等级；无评分时不下发），`participants[]` 顶层同样附带；MVP 球员展示统计按综合评分角色取数：`PITCHER` 优先投球数据，其余优先打击数据，其次投球/守备数据。
+- `participants[]`：本赛事全部出场球员（整体打击榜 ∪ 投球榜 ∪ 守备榜按球员去重），`stats` 为 `{batting,pitching,fielding}` 分组（无数据的组为 null），并顶层附带 `overallScore/overallGrade`（位于 `stats` 对象顶层，与 `batting/pitching/fielding` 同级），供替换对话框使用。
 - `version`：当前人工行（最佳阵容 + 个人奖项）状态指纹；无人工行时为空状态指纹。保存时回传可避免并发覆盖。
 
-### 评选口径（赛事整体）
+### 评选口径（2026-12-25 新口径）
 
-- **位置资格**：位置只决定候选资格，不参与统计口径。资格集来自 `bs_game_fielding_pos_stat`（逐位置守备统计，主）+ `bs_game_player_stat.position/first_position`（兜底/历史兼容）；统一去空格转大写，`XF1/XF2` 归一为 `XF`，`PH/PR/EP/OF/IF` 等非守位码忽略；过滤软删赛事/比赛/统计行、`include_stats_in_ranking=false` 的比赛与 `event_scope` 非 `official` 的赛事（任务 #67：私人赛事不参与评选）。
-- **击球员位置（含 DH/XF）**：整体打击榜（`positionCode=null`、不套用资格线、OPS 降序、最多 500）按位置资格过滤后保留前 30 人为候选；推荐 = 第一个打席数 ≥ `minPa` 的球员，无人达标取第一名并 `qualified=false`。
-- **投手 P**：整体投球榜（不套用资格线、ERA 升序、最多 500）前 30 人为候选；推荐 = 第一个投球出局数 ≥ `minIp × 3` 的球员（`StatsFormatUtil.baseballIpToOuts` 换算），无人达标取第一名并 `qualified=false`。
-- **MVP**：整体打击榜第一个打席数 ≥ `minPa` 的球员；无位置资格限制。
-- **最佳投手**：与 P 位口径相同。
-- **金手套**：按位置守备榜（`bs_game_fielding_pos_stat`，`minOuts=0`、守备率降序、最多 500 人）逐守位聚合；垒球 XF 分别查询 `XF/XF1/XF2` 后按球员合并 PO/A/E 并重算守备率。**硬门槛**（逐位置赛事整体，同时满足）：守备出局数 ≥ `goldGloveMinOuts`、出场场次 ≥ `goldGloveMinGames`、守备机会（PO+A+E）≥ 出场场次。**达标者按综合分排序**：`综合分 = 守备率 + 2 × 场均守备局数`（场均守备局数 = 守备局数 ÷ 最多应赛场次），同分依次比守备率、守备局数、出场场次、playerId；推荐 = 达标者中第一个未被同类型其他守位占用的球员。某守位无人达标（或达标者均被同类型占位）时按守备率第 1 名回落并标 `qualified=false`；老赛事无逐位置数据时回落球员级守备榜（按位置筛选、`inn` 换算出局、最多 500 人），口径相同。候选列表 = 达标者（综合分降序）在前 + 未达标（守备率降序）在后，最多 30 人。人工替换的金手套球员按守备口径取数：该守位候选 → 球员级守备榜 → 档案兜底，不混入打击/投球数据。
-- **银棒奖**：除投手外的各守位（棒球含 DH，垒球含 XF），使用与最佳阵容相同的整体打击榜 + 位置资格，取第一个打席达标者；各守位同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人，已选球员从后续守位排除；人工守位推荐允许自身）。
+- **评分来源**：`ClubhouseEvaluationService.evaluateEventOverallScores(tenantId, eventId, leagueId, gameMode)` 一次加载本赛事全部球员统计行（`ClubhouseAbilityMapper.selectStatRows`，仅正式赛事、计入排行比赛），按球员分组后使用赛事所属联盟桶季度快照调用个人主场评分公式；与个人主页筛选该赛事范围同口径（含场次降权、ESS 收缩、角色权重与橄榄型等级校准）。批量返回 `{score, grade, reliability, role, battingScore, fieldingScore, weightedStats}`：前四项为综合评分/等级/可靠性/角色，`battingScore/fieldingScore` 取自个人主页评价的打击/守备领域卡片分（本次赛事范围，无该领域数据或未给分时为 null），`weightedStats` 为从评价卡片 axes/meta 提取并格式化的高权重展示指标（打击 `woba,obp,slg,rbiPa,sbPa`；投球 `fip,k9,bb9,whip`；守备 `fpct,tcPerGame,poPerGame,aPerGame,rangeFactor`）。最佳阵容与 MVP 使用 `score`；金手套使用 `fieldingScore`；银棒奖使用 `battingScore`。最佳阵容与投手候选同分时依次按原榜单顺序（打者 OPS 降序 / 投手 ERA 升序）、球员 ID 排序。
+- **位置资格**：`GamePlayerStatRepository.selectEventPlayerPositions` 返回本赛事「球员×守位」出场场次 `[player_id, position, games]`（逐位置守备统计主 + `bs_game_player_stat.position/first_position` 兜底；SQL 内 `XF1/XF2` 归一 `XF`，非守位码 `PH/PR/EP/OF/IF` 忽略）；过滤软删赛事/比赛/统计行、`include_stats_in_ranking=false` 的比赛与 `event_scope` 非 `official` 的赛事（任务 #67：私人赛事不参与评选）。
+- **捕手 C / 一垒 1B / 二垒 2B / 三垒 3B / 游击 SS**：入围须本赛事在该守位出场；无打席门槛，按综合评分最高入选；候选按综合评分降序。
+- **外野 LF / CF / RF（垒球含 XF，共 4 个）**：外野手合并为一个候选池（本赛事出场过任一外野守位）按综合评分降序；取前 N 名（N=外野空位数，棒球 3、垒球 4）入选。落位：先按各人本赛事出场最多的外野守位放入空位（场次并列按 LF→CF→RF→XF）；该守位已被更高分球员占据时，其余入选者按综合评分顺序补入剩余空位。人工占用某外野位置时，自动外野只用剩余空位选人。
+- **指定打击 DH**：从尚未入选的击球员（本赛事有打击记录的 `battingPool`）中取综合评分最高者；不要求打过 DH。无候选时为空。
+- **投手 P**：仅在本次赛事有投球记录的投手（`pitchingPool`）中评选；入围门槛沿用 `IP ≥ minIp`（`minIp = 最多已排场次 × 1`）。IP 达标且可评分者按综合评分最高入选；无人达标回落综合评分最高者并 `qualified=false`；候选按「达标优先 → 综合评分降序 → 原 ERA 顺序」排列。
+- **人工调整与去重**：同一球员只进入一个位置；人工行先占位并排除其他自动位置；自动位置按候选稀缺度（可评分候选数，投手按 IP 达标数）升序依次选人；人工位置推荐排除其余已选球员但允许推荐其自身（恢复推荐语义）。外野合并池作为一个自动单元参与稀缺度排序，DH 在自动守位/外野之后取剩余最高分球员。
+- **个人奖项**：**MVP**（本次赛事全部有综合评分的球员同池，含投手、二刀流与野手；按综合评分最高入选，无位置/打席门槛；同分依次按可靠性降序、球员 ID 升序；候选按同序取前 30）、最佳投手（整体投球榜第一个投球出局数 ≥ `minIp × 3`）、金手套（按位置守备榜，硬门槛守备出局数 ≥ `goldGloveMinOuts`、出场场次 ≥ `goldGloveMinGames`、守备机会（PO+A+E）≥ 出场场次；达标者按本次赛事个人主场守备综合评分（`fieldingScore`）降序，同分依次守备率→守备局数→出场场次→球员 ID，无人达标回落同排序最高者并 `qualified=false`；老赛事回落球员级守备榜；响应不下发也不展示守备综合评分）、银棒奖（除投手外各守位沿用整体打击榜与守位资格，保留 `PA ≥ minPa` 门槛；打席达标者按本次赛事个人主场进攻综合评分（`battingScore`）降序，同分回退原打击榜顺序→球员 ID，无人达标回落同排序最高者并 `qualified=false`）。位置类奖项同类型内全局去重（人工行先占位，自动守位按达标候选数升序选人）。
 - **球队归属**：榜单输出球员当前所属队；服务按本赛事「球员×出场球队」场次覆盖为赛事归属队（并列取球队 ID 小者），保存人工行的 `team_id` 快照同口径；快照缺失时依次回退出场队、球员当前所属队。
 
 ### 校验与错误
@@ -642,6 +656,15 @@ EventService --> EventRepository
 - 口径：本租户 + 未软删（比赛与赛事）+ `event_scope='official'`（空回退 official，JPQL `join Event e on g.eventId = e.id`）+ 主/客队＝teamId；**含全部状态**（scheduled/live/final/…，前端列表显示状态标签）；按 `gameTime` 降序（ISO 字符串降序＝时间降序，null 后置）＋ id 降序。
 - 返回：`PageResult`（`list/total`），行字段：`id/eventId/eventName/gameTime/gameday/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName`——`eventName` 由 eventId→Event.name 映射；对手名含已解散球队（`findByIdInIncludingDissolved`，历史对手仍可读，照 standings 队名口径）；`isHome` 由主/客判断后端算好。总数 0 时返回 `code=1000, msg=no_data` 与空分页。
 - 参考：`TeamApi.java` officialGames/officialGameRow、`GameRepository.findOfficialGamesForTeam`
+
+### GET /team/{teamId}/private-player-game-log（MY TEAM 私人纪录逐场日志，Issue #770）
+
+- 用途：MY TEAM 球员数据页「私人纪录」口径的逐场日志（球员在球队私人赛事 `team_private` 中的比赛记录）。公开 `GET /player/{id}/stats/game-log` 与俱乐部主页 `player-stats` 的 `gameLog` 已收口为仅 official，不再包含私人快录比赛，私人数据走本端点。
+- 守卫（顺序照 private-games）：`assertCanManageTeam(teamId)` → `requiredTenantId()` → 球队归属校验（`findById(teamId)` 不存在/软删/租户不符 → 400「球队不存在或不属于当前租户」）→ `playerId == null` → 400「playerId 不能为空」。未登记 `sys_api`（与 private-games 一致，非 guest 面）。
+- 查询参数：`playerId`（必填 Long）、`limit`（可选 Integer，缺省或 `<=0` → 30，上限 100）、`gameMode`（可选 String，归一化 `BASEBALL`/`SOFTBALL`，非法值不过滤）。
+- 口径：`s.player_id=playerId`、`e.tenant_id=当前租户`、比赛与赛事未软删、`e.event_scope='team_private'`、`s.team_id=teamId`；**不过滤 `include_stats_in_ranking`**（私人快录比赛默认不计排行仍须展示）；`gameMode` 走共享 `gameModeFilter`（赛事空值回退 BASEBALL）；排序 `g.gameday DESC NULLS LAST, g.id DESC` 后下推 `LIMIT`。
+- 返回：始终数组 `Result.ok(List<PlayerGameLogEntryDTO>)`（空列表仍 `code=200`，不用 `okEmpty`）；元素与 `GET /player/{id}/stats/game-log` 同形：`gameId/eventId/gameday/eventName/homeTeamId/awayTeamId/homeScore/awayScore/teamId/teamName/isHome/batting/pitching/fielding`，由 `StatsService.toGameLogEntries` 映射；列定义复用 `PlayerStatsMapper.xml` 的 `gameLogColumnsFrom`（与公开 game-log 共用 SELECT/FROM/JOIN，WHERE 各自拼装）。
+- 参考：`TeamApi.java` privatePlayerGameLog、`StatsService.getTeamPrivatePlayerGameLog`、`PlayerStatsMapper.selectPrivatePlayerGameLog`（XML 同名 select）、测试 `TeamApiPrivatePlayerGameLogTest` / `StatsServicePrivateGameLogTest` / `PlayerStatsMapperSqlTest`
 
 ### 归属校验与可见性
 

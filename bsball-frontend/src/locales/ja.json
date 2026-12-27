@@ -469,6 +469,41 @@
         "fullName": "守備先発試合",
         "definition": "選手がこの守備位置で先発出場した試合数",
         "shortLabel": "GS"
+      },
+      "woba": {
+        "fullName": "加重出塁率",
+        "definition": "四球・死球・安打の種類・盗塁を打席結果の価値で重み付けした出塁指標",
+        "shortLabel": "wOBA"
+      },
+      "rbiPa": {
+        "fullName": "打席あたり打点",
+        "definition": "打点を打席数で割った値。1打席あたりの打点生産効率",
+        "shortLabel": "RBI/PA"
+      },
+      "sbPa": {
+        "fullName": "打席あたり盗塁",
+        "definition": "盗塁数を打席数で割った値。打席あたりの走塁貢献",
+        "shortLabel": "SB/PA"
+      },
+      "tcPerGame": {
+        "fullName": "1試合平均守備機会",
+        "definition": "守備機会（刺殺+捕殺+失策）を出場試合数で割った値",
+        "shortLabel": "TC/G"
+      },
+      "poPerGame": {
+        "fullName": "1試合平均刺殺",
+        "definition": "刺殺数を出場試合数で割った値",
+        "shortLabel": "PO/G"
+      },
+      "aPerGame": {
+        "fullName": "1試合平均捕殺",
+        "definition": "捕殺数を出場試合数で割った値",
+        "shortLabel": "A/G"
+      },
+      "rangeFactor": {
+        "fullName": "守備範囲（RF/9）",
+        "definition": "9守備イニングあたりの刺殺+捕殺：(PO+A)×9÷守備イニング",
+        "shortLabel": "RF/9"
       }
     }
   },
@@ -669,6 +704,55 @@
         "empty": "公式試合がありません",
         "isHome": "ホーム",
         "isAway": "ビジター"
+      },
+      "quickRecord": {
+        "title": "クイック記録",
+        "lead": "自チームのプライベート試合を記録し、選手データ・直近成績・成長曲線を確認できます。",
+        "back": "MY TEAM に戻る",
+        "teamTag": "チーム",
+        "officialBadge": "公式（official）",
+        "checking": "MY TEAM の権限を確認しています…",
+        "switchTeam": "チームを切り替え",
+        "loadTeamsFailed": "チーム一覧の読み込みに失敗しました",
+        "emptyTeams": "管理できるチームがありません",
+        "emptyTeamsDesc": "チーム管理者にチームへの追加を依頼するか、まずマイホームへ移動してください。",
+        "sections": {
+          "games": "クイック記録の試合",
+          "gamesDesc": "プライベート試合の新規作成、進行中の試合の記録再開、終了試合の記録表表示ができます。",
+          "stats": "自チームの選手データ",
+          "statsDesc": "自チームのプライベート試合のみを集計します（打撃 / 投球 / 守備）。行をクリックすると選手詳細を表示します。",
+          "growth": "選手キャリア / 直近 / 成長曲線",
+          "growthDesc": "選手を選択すると、キャリア合計、直近 5 / 10 / 20 試合の集計、試合ごとの成長曲線を表示します。"
+        },
+        "growth": {
+          "selectPlayer": "選手を選択",
+          "playersEmpty": "表示できるデータのある選手がこのチームにいません",
+          "playersLoadFailed": "選手一覧の読み込みに失敗しました",
+          "loadFailed": "試合ログの読み込みに失敗しました",
+          "loadDenied": "このチームの選手試合ログを表示する権限がありません",
+          "noGames": "この選手にはプライベート試合の出場記録がありません",
+          "careerTitle": "キャリア合計（プライベート試合）",
+          "careerFromLogNote": "選手統計行に完全なカウントが含まれていないため、上記の合計は試合ログから集計しています。",
+          "recentTitle": "直近 {n} 試合の集計",
+          "recentRangeLabel": "直近の試合範囲を選択",
+          "recentOption": "直近 {n} 試合",
+          "chartTitle": "成長曲線",
+          "chartWindowNote": "直近 {points} 試合 · 累計安打と {window} 試合移動平均安打（1試合あたり）",
+          "chartCumulativeHits": "累計安打",
+          "chartRollingAvg": "{n} 試合移動平均安打（1試合あたり）",
+          "chartSummary": "直近 {games} 試合で累計安打 {hits} 本、{window} 試合移動平均安打 {rolling}（1試合あたり）、キャリア打率は {avg} です。",
+          "chartAria": "成長曲線の折れ線グラフ：{summary}",
+          "tooltipDate": "日付",
+          "metrics": {
+            "games": "試合数",
+            "pa": "打席",
+            "ab": "打数",
+            "h": "安打",
+            "hr": "本塁打",
+            "rbi": "打点",
+            "avg": "打率"
+          }
+        }
       },
       "privateGames": {
         "title": "プライベート記録",
@@ -2283,6 +2367,17 @@
       "subPickInHint": "交代で入る選手を選択",
       "subPoolEmpty": "ベンチに交代できる選手がいません",
       "subPoolCount": "{n} 人が出場可能",
+      "subAddBtn": "{team} に臨時選手を追加",
+      "subAddHint": "{team} に新しい選手を作成します。作成後は交代フローに進みます。",
+      "subAddNumberLabel": "背番号",
+      "subAddNameLabel": "名前（省略可）",
+      "subAddSubmit": "作成してベンチに追加",
+      "subAddCreating": "作成中…",
+      "subAddInvalid": "背番号が無効です（1〜3 桁の数字のみ）",
+      "subAddForbiddenTitle": "このチームに選手を作成できません",
+      "subAddForbiddenDesc": "現在のアカウントにはこのチームの選手を作成する権限がありません。フルラインアップボードから名簿を管理してください。",
+      "subAddFailed": "選手の作成に失敗しました。しばらくしてから再試行してください。",
+      "subAddWaitAtBat": "打席進行中のため、打席終了後に交代してください",
       "subCurrentPitcher": "現投手",
       "subPitcherChangeHint": "この打順は投手です。交代すると投手も変わります",
       "subSlotN": "{slot}番",
@@ -2365,14 +2460,15 @@
         "prev": "戻る",
         "fullBoardLink": "完全なラインアップ画面を使う",
         "restrictedNote": "制限大会：選手は大会の登録名簿に含まれる必要があります。選手作成後、名簿を自動提出します。",
-        "tabNumbers": "背番号だけで素早く作成",
+        "tabNumbers": "入力して作成",
         "tabRoster": "名簿から選ぶ",
-        "numbersHint": "1 行に背番号を 1 つ（まとめて貼り付け可）。ビジターの打順は入力順になります。",
+        "numbersHint": "1 行に 1 件：背番号 名前（名前は省略可、まとめて貼り付け可）。打順は入力順になります。",
+        "numbersPlaceholder": "1 行に 1 件：背番号 名前（名前は省略可）、例：7 山田",
         "numbersAria": "背番号リスト入力",
         "prefill": "1-9 を事前入力",
         "clear": "クリア",
         "numbersCount": "全 {n} 件（上限 {max}）",
-        "numbersInvalid": "無効な行：{lines}（1〜3 桁の数字のみ）",
+        "numbersInvalid": "無効な行：{lines}（各行：背番号 [名前]、背番号は 1〜3 桁の数字）",
         "numbersDuplicate": "重複した背番号を自動削除：{numbers}",
         "submitNumbers": "{n} 名の選手を作成",
         "creating": "作成中…",
@@ -2684,12 +2780,12 @@
     },
     "ruleTitle": "選考ルール",
     "ruleGames": "消化試合数 {n}",
-    "ruleBatting": "打者基準：PA ≥ {minPa}",
+    "ruleLineupScore": "本次大会の個人ホーム総合スコアで選出（打席基準なし）",
     "rulePitching": "投手基準：IP ≥ {minIp}",
-    "ruleLineupScope": "大会全体の成績。各選手は 1 ポジションのみ。出場資格を満たす選手のみ集計",
-    "ruleAwards": "大会全体の成績で集計。同一選手はゴールドグラブ／シルバースラッガー各賞で 1 ポジションのみ。異なる賞の同時受賞は可能",
-    "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}、出場 ≥ {minGames} 試合、守備機会 ≥ 出場試合数。基準達成者は総合スコア（守備率 + 2 × 1試合平均守備イニング）順",
-    "ruleSilver": "シルバースラッガーは投手（P）を除き、指名打者（DH）を含みます",
+    "ruleLineupScope": "捕手・内野手は本大会でそのポジションの出場が必要。外野は合算評価し、最多出場の外野ポジションに配置（埋まった場合は総合スコア順で空きへ）。DH は未選出打者から総合スコア最高者。各選手は 1 ポジションのみ",
+    "ruleAwards": "MVP は本大会の個人ホーム総合スコア最高者（全選手同池、打席基準なし）。ゴールドグラブは本大会の守備総合スコア順、シルバースラッガーは本大会の打撃総合スコア順（各賞の基準は維持）。同一選手はゴールドグラブ／シルバースラッガー各賞で 1 ポジションのみ。異なる賞の同時受賞は可能",
+    "ruleGoldGlove": "ゴールドグラブ基準：守備イニング ≥ {minInnings}、出場 ≥ {minGames} 試合、守備機会 ≥ 出場試合数。基準達成者は本大会の守備総合スコア順",
+    "ruleSilver": "シルバースラッガーは投手（P）を除き、指名打者（DH）を含みます。打席基準（PA ≥ {minPa}）達成者は本大会の打撃総合スコア順",
     "noPlayer": "該当なし",
     "sampleSmall": "サンプル不足",
     "manual": "手動調整",
@@ -2731,8 +2827,20 @@
       "inn": "INN",
       "pb": "PB",
       "tcPct": "守備率",
-      "ggScore": "総合スコア",
-      "record": "勝-敗"
+      "overallScore": "総合スコア",
+      "overallShort": "総合",
+      "record": "勝-敗",
+      "woba": "wOBA",
+      "rbiPa": "RBI/PA",
+      "sbPa": "SB/PA",
+      "fip": "FIP",
+      "k9": "K/9",
+      "bb9": "BB/9",
+      "fpct": "FPCT",
+      "tcPerGame": "TC/G",
+      "poPerGame": "PO/G",
+      "aPerGame": "A/G",
+      "rangeFactor": "RF/9"
     },
     "pos": {
       "C": "捕手",
@@ -2753,8 +2861,14 @@
       "selectLabel": "選手を選択",
       "searchPlaceholder": "名前またはチームで検索",
       "groupPosition": "このポジションの出場選手（{metric} 順）",
+      "groupLineupPosition": "このポジションの出場選手（総合スコア順）",
+      "groupLineupOutfield": "外野手合算候補（総合スコア順）",
+      "groupLineupPitcher": "投手候補（基準達成を優先、総合スコア順）",
+      "groupLineupDh": "DH 打者候補（総合スコア順）",
       "groupAward": "この賞の候補選手（{metric} 順）",
-      "groupAwardGoldGlove": "この賞の候補選手（基準達成者を総合スコア順）",
+      "groupAwardMvp": "MVP 候補選手（総合スコア順）",
+      "groupAwardGoldGlove": "この賞の候補選手（基準達成者を守備総合スコア順）",
+      "groupAwardSilver": "この賞の候補選手（打席基準達成者を打撃総合スコア順）",
       "groupOthers": "その他の出場選手（検索可）",
       "noCandidates": "選択できる選手がいません",
       "empty": "選手を選択してください",
@@ -2770,6 +2884,11 @@
       "saveInvalid": "保存内容が選考ルールに違反しています。確認して再試行してください",
       "awardConflict": "同一選手を同じ賞の複数ポジションに配置できません。先に推薦に戻すか重複選手を交代してください",
       "staleSave": "大会栄誉は他のユーザーによって変更されました。更新後、最新の内容が表示されます。"
+    },
+    "weighted": {
+      "batting": "打撃",
+      "pitching": "投球",
+      "fielding": "守備"
     }
   },
   "awards": {

@@ -56,6 +56,33 @@ test.describe('快速记录主流程（local mocked）', () => {
     expect(payload.gameState.isTop).toBe(true);
   });
 
+  // #770 A：客队建档行升级为「背号 姓名」——有名行 payload 含 name、无名行保持旧形状
+  test('#770 A 客队建档：背号＋姓名混合行 payload（有名含 name、无名保持 {teamId,number}）', async ({ page }) => {
+    const { installQuickMocks, setAdminAuth, QUICK_URL } = await import('./quick-record-helpers.js');
+    const m = await installQuickMocks(page, { snapshotJson: '' });
+    await setAdminAuth(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(QUICK_URL);
+    await expect(page.locator('.qse__pool-item').first()).toBeVisible({ timeout: 15000 });
+    // 步骤 1：主队名册选 3 人＋投手（与主流程同口径）
+    for (let i = 0; i < 3; i += 1) await page.locator('.qse__pool-item').nth(i).click();
+    await page.locator('#qr-pitcher-select').selectOption('101');
+    await page.getByRole('button', { name: '下一步' }).click();
+    // 步骤 2：混合行——全角背号＋姓名 / 多空格姓名内部归一 / 纯号码（旧形状）
+    // placeholder 提示「背号 姓名」（稳定属性断言；建档进度姓名为瞬态 UI，契约由 payload 断言覆盖）
+    await expect(page.locator('.qsn__textarea')).toHaveAttribute('placeholder', /背号 姓名/);
+    await page.locator('.qsn__textarea').fill('10 王一\n２３ 李二\n42  周 三\n77');
+    await page.locator('.qsn__submit').click();
+    // 有名行 payload 含 name；全角归一；无名行保持 {teamId, number}
+    await expect.poll(() => m.playerCreates.length, { timeout: 15000 }).toBe(4);
+    expect(m.playerCreates[0]).toEqual({ teamId: 15, number: '10', name: '王一' });
+    expect(m.playerCreates[1]).toEqual({ teamId: 15, number: '23', name: '李二' });
+    expect(m.playerCreates[2]).toEqual({ teamId: 15, number: '42', name: '周 三' });
+    expect(m.playerCreates[3]).toEqual({ teamId: 15, number: '77' });
+    // 建档完成自动进入步骤 3（开始录制按钮可见）
+    await expect(page.getByRole('button', { name: '开始录制' })).toBeVisible({ timeout: 15000 });
+  });
+
   test('录制全链：BB → 二垒打 → 撤销回退 → 三振×3 换半局 → 双写 payload 断言 → 结束比赛 final', async ({ page }) => {
     const {
       openRecordedPage, clickPad, recordStrikeoutSwing, recordHitFlow,

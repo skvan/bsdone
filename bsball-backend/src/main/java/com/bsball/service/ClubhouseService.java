@@ -635,10 +635,12 @@ public class ClubhouseService {
         return leagueId == null ? List.of() : leagueEventIds(tenantId, leagueId, gameMode);
     }
 
-    /** 联盟范围赛事集合：该联盟在当前租户、当前运动类型下的全部赛事，按赛事 ID 升序。 */
+    /** 联盟范围赛事集合：该联盟在当前租户、当前运动类型下的全部赛事，按赛事 ID 升序。
+     *  Issue #770 GAP-3 防御：排除私人赛事（team_private），公开俱乐部主页口径不因联盟展开而纳入私人赛事。 */
     private List<Long> leagueEventIds(Long tenantId, Long leagueId, String gameMode) {
         return eventRepository.findByTenantIdAndLeagueIdInAndDeletedAtIsNull(tenantId, List.of(leagueId))
                 .stream()
+                .filter(item -> !Event.SCOPE_TEAM_PRIVATE.equals(item.getEventScope()))
                 .filter(item -> gameMode.equals(gameMode(item)))
                 .map(Event::getId)
                 .filter(Objects::nonNull)

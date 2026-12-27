@@ -955,10 +955,8 @@
 
     <ClubhouseSharePanel
       v-model="sharePanelOpen"
-      :readonly-view="readonly"
       :share-url="shareUrl"
       :preview="sharePreview"
-      :scope-chips="shareScopeChips"
       :image-enabled="!readonly"
       :image-generating="posterGenerating"
       @save-image="generateLongImage"
@@ -1535,16 +1533,6 @@ const sharePreview = computed(() => buildClubhouseShareMeta(
 const shareUrl = computed(() => (player.value.id
   ? buildClubhouseShareUrl(router, player.value.id, 'share', tenantCode.value, data.value?.scope || {})
   : ''));
-const shareScopeChips = computed(() => {
-  const scope = data.value?.scope || {};
-  const chips = [];
-  if (scope.teamName && !scope.teamAll) chips.push(scope.teamName);
-  if (scope.leagueName && !scope.leagueAll) chips.push(scope.leagueName);
-  if (!scope.career && scope.eventName) chips.push(scope.eventName);
-  if (scope.gameMode) chips.push(gameModeLabel(scope.gameMode));
-  if (!chips.length) chips.push(translate('clubhouse.share.careerScope'));
-  return chips;
-});
 const wxShareMeta = computed(() => {
   if (!player.value.id) return null;
   const meta = sharePreview.value;

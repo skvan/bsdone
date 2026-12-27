@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
 import { createQuickRecordEngine, teamErrorsOfState } from '../src/utils/quickRecord/engine.js';
 // M1（#814 评审）：setup 流守位落码（lineupBoardRules 纯函数链，node 可直接 import）
-import { applyPitcherPosition, buildSetupLineupPayload, buildAwayRowsFromCreated } from '../src/utils/quickRecord/setup.js';
+import { applyPitcherPosition, buildSetupLineupPayload, buildRowsFromCreated } from '../src/utils/quickRecord/setup.js';
 // M2（#814 评审）：快录↔完整版互操作共享层（LiveGame 同款实现，测试消费真实代码不再内联复刻）
 import { fallbackErrorsFromSnapshot, totalEWithFallback, mergePlayerStatsSections } from '../src/utils/quickRecord/liveInterop.js';
 // persistence.js 依赖链 stub（api/business、api/request）＋无扩展名补全；随后的动态 import 走钩子
@@ -373,8 +373,8 @@ test('M1 复审：applyPitcherPosition 换投清理旧投手行 P（步骤③换
 });
 
 test('M1：buildSetupLineupPayload 兜底——编辑器未落码时投手行也落 P（号码模式建档路径）', () => {
-  // 客队号码模式建档行（buildAwayRowsFromCreated 产物 position 恒 ''——评审主断裂路径）
-  const awayRows = buildAwayRowsFromCreated([{ number: '1', playerId: 201 }, { number: '2', playerId: 202 }], 1);
+  // 客队号码模式建档行（buildRowsFromCreated 产物 position 恒 ''——评审主断裂路径）
+  const awayRows = buildRowsFromCreated([{ number: '1', playerId: 201 }, { number: '2', playerId: 202 }], 1);
   assert.ok(awayRows.every((r) => r.position === ''), '前置：号码模式建档行守位应为空');
   const payload = buildSetupLineupPayload({
     gameId: 900, gameMode: 'BASEBALL',

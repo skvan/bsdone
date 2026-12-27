@@ -323,7 +323,12 @@ export const eventHonorsApi = {
   // 用原始 get（抛错）而非 getData：需在页面区分「赛事未结束 400」与通用加载失败，
   // 且避免 getData 的全局「加载失败」toast 抢占页面的专用提示。
   get: async (eventId) => (await get(`/api/event/${eventId}/honors`)).data ?? null,
-  save: (eventId, data) => put(`/api/event/${eventId}/honors`, data)
+  save: (eventId, data) => put(`/api/event/${eventId}/honors`, data),
+  // 公开分享开关（Issue #832）：管理端读取/保存；公开页免登录读取（未公开 403）
+  getShare: async (eventId) => (await get(`/api/event/${eventId}/honors/share`)).data ?? null,
+  saveShare: async (eventId, enabled) =>
+    (await put(`/api/event/${eventId}/honors/share`, { enabled })).data ?? null,
+  getPublic: async (eventId) => (await get(`/api/event/${eventId}/honors/public`)).data ?? null
 };
 
 // 赛前阵容提交（电子打序单）：球队侧列表/上下文/保存 + 办赛方读取
@@ -418,6 +423,16 @@ export const gameApi = {
   // 未建过私人赛事时 eventId=null、games=[]（后端 lazy 创建只在 POST /game/private 触发）
   myTeamPrivateGames: (teamId) =>
     request(`/api/team/${teamId}/private-games`, { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS }).then((r) => r?.data ?? null),
+  // #770：本队私人赛事球员逐场日志（manage 域），DTO 与 /player/{id}/stats/game-log 同形；
+  // 返回纯数组（Result<List<...>> 解包，非数组兜底 []，失败由 request 抛出交调用方展示）
+  myTeamPrivatePlayerGameLog: (teamId, { playerId, limit = 30, gameMode } = {}) => {
+    const params = { playerId, limit };
+    if (gameMode) params.gameMode = gameMode;
+    return request(myTeamQueryUrl(`/api/team/${teamId}/private-player-game-log`, params), {
+      method: 'GET',
+      headers: MY_TEAM_MANAGE_HEADERS
+    }).then((r) => (Array.isArray(r?.data) ? r.data : []));
+  },
   // 任务 #806：MY TEAM 联盟口径逐场比赛列表（manage 域）：PageResult {list,total}，
   // 行含 id/eventId/eventName/gameTime/status/homeTeamId/awayTeamId/homeScore/awayScore/isHome/opponentId/opponentName（含全部状态）
   myTeamOfficialGames: (teamId, params = {}) =>

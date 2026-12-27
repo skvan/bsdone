@@ -119,6 +119,12 @@ export function installRouterGuards(router) {
       // 其余 feature 键按 features 包含判定（超管豁免）。
       // 首次导航不能 return false（无已匹配路由可停留 → 白屏），改为重定向到管理台首页。
       const requiredFeature = to.meta?.feature;
+      // M-1：quick_record 路由经 meta.feature 闸门（hasQuickRecordGate）通过后，跳过后续菜单 canAccess 复核——
+      // 门户快速记录页主路径的球队负责人可无 admin events 菜单；无 feature 路由仍走 canAccess。
+      let quickRecordGatePassed = false;
+      if (requiredFeature === 'quick_record' && current && current.superAdmin !== true) {
+        quickRecordGatePassed = hasQuickRecordGate(current, (code) => auth.hasPerm(code));
+      }
       if (requiredFeature && current && current.superAdmin !== true) {
         const features = Array.isArray(current.features) ? current.features : [];
         const featureOk = requiredFeature === 'quick_record'
@@ -132,10 +138,16 @@ export function installRouterGuards(router) {
           return false;
         }
       }
+      // M-1：记录表路由（AdminGameDetail 等 meta.quickRecordAccess）无 admin events 菜单时，
+      // quick_record 闸门通过即可放行；持有 events 菜单的原逻辑保留（下方 canAccess 照常放行）。
+      // 注意：不给 AdminGameDetail 加 meta.feature:'quick_record'，避免误伤只有 events 菜单的普通管理员。
+      if (!quickRecordGatePassed && to.meta?.quickRecordAccess === true) {
+        quickRecordGatePassed = hasQuickRecordGate(auth.user, (code) => auth.hasPerm(code));
+      }
       const normalizedPath = (to.path || '/').replace(/\/+$/, '') || '/';
       const isAdminRootOrDashboard = /\/admin\/?$/.test(normalizedPath) || normalizedPath.endsWith('/admin/dashboard');
       const isInitialNavigation = from.matched.length === 0;
-      if (!isAdminRootOrDashboard && !isInitialNavigation && !auth.canAccess(to.path)) {
+      if (!isAdminRootOrDashboard && !isInitialNavigation && !quickRecordGatePassed && !auth.canAccess(to.path)) {
         ElMessage.warning('无权访问该页面');
         return false;
       }

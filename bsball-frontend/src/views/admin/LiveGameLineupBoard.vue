@@ -145,12 +145,28 @@
 
     <!-- 模板对话框：应用前二次确认 -->
     <el-dialog v-model="templateDialog.visible" :title="lt('liveGame.lineup.templateDialogTitle')" width="420px" :close-on-click-modal="false">
-      <el-select v-model="templateDialog.selected" :placeholder="lt('liveGame.lineup.templatePlaceholder')" filterable style="width: 100%">
-        <el-option v-for="t in templateDialog.list" :key="t.id" :label="t.name" :value="t.id" />
-      </el-select>
+      <div class="template-source">
+        <div class="template-source__label">{{ lt('liveGame.lineup.templateSource') }}</div>
+        <el-radio-group v-model="templateDialog.source" @change="onTemplateSourceChange">
+          <el-radio-button value="team">{{ lt('liveGame.lineup.templateSourceTeam') }}</el-radio-button>
+          <el-radio-button value="lastGame">{{ lt('liveGame.lineup.templateSourceLastGame') }}</el-radio-button>
+        </el-radio-group>
+      </div>
+      <template v-if="templateDialog.source === 'team'">
+        <el-select v-model="templateDialog.selected" :placeholder="lt('liveGame.lineup.templatePlaceholder')" filterable style="width: 100%">
+          <el-option v-for="t in templateDialog.list" :key="t.id" :label="t.name" :value="t.id" />
+        </el-select>
+        <div v-if="!templateDialog.list.length" class="template-source__hint">{{ lt('liveGame.lineup.templateNone') }}</div>
+      </template>
+      <div v-else v-loading="templateDialog.lastGame.loading" class="template-last-game">
+        <div v-if="templateDialog.lastGame.loading" class="template-source__hint">{{ lt('common.loading') }}</div>
+        <div v-else-if="templateDialog.lastGame.failed" class="template-source__hint">{{ lt('liveGame.lineup.templateLastGameLoadFailed') }}</div>
+        <div v-else-if="templateDialog.lastGame.template" class="template-source__hint">{{ templateLastGameInfo }}</div>
+        <div v-else-if="templateDialog.lastGame.loaded" class="template-source__hint">{{ lt('liveGame.lineup.templateLastGameNone') }}</div>
+      </div>
       <template #footer>
         <el-button @click="templateDialog.visible = false">{{ lt('liveGame.common.cancel') }}</el-button>
-        <el-button type="primary" :disabled="templateDialog.selected == null" @click="applyTemplate">{{ lt('liveGame.lineup.apply') }}</el-button>
+        <el-button type="primary" :disabled="templateApplyDisabled" @click="applyTemplate">{{ lt('liveGame.lineup.apply') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -163,6 +179,7 @@ import { ElMessage, ElMessageBox, vLoading } from 'element-plus';
 import { eventApi, gameApi, gameStatsApi, eventRegistrationApi, fetchAllStadiums, fetchPlayersByTeam, fetchRosterPlayers, lineupTemplateApi, teamLineupApi } from '../../api/business';
 import { fetchResult } from '../../api/request';
 import { filterOutOfRoster, filterTemplateByPool, pickPoolId } from '../../utils/rosterPool';
+import { pickFinalGamesForTeam, templateFromLastGameSnapshot } from '../../utils/lastGameLineupTemplate';
 import { isBusinessError } from '../../utils/apiError';
 import { usePermission } from '../../composables/usePermission';
 import { useTabsStore } from '../../stores/tabs';
@@ -221,7 +238,39 @@ const setupForm = ref({ homeTeamId: undefined, awayTeamId: undefined, venue: '' 
 const gameTime = ref('');
 const activeTeam = ref('away');
 const pending = ref(null);          // 点选点放：{ player }
-const templateDialog = ref({ visible: false, team: 'away', list: [], selected: null });
+function freshLastGame() {
+  return { loading: false, loaded: false, template: null, game: null, failed: false };
+}
+const templateDialog = ref({
+  visible: false,
+  team: 'away',
+  source: 'team',
+  list: [],
+  selected: null,
+  lastGame: freshLastGame(),
+});
+let templateOpenSeq = 0;      // 打开弹窗请求序号：防旧列表回写
+let lastGameLoadSeq = 0;      // 上一场比赛加载序号：防旧结果回写、切源后不残留 loading
+const templateApplyDisabled = computed(() => {
+  const dlg = templateDialog.value;
+  return dlg.source === 'lastGame'
+    ? dlg.lastGame.loading || !dlg.lastGame.template
+    : dlg.selected == null;
+});
+function lastGameDateText(g) {
+  const gameday = typeof g?.gameday === 'string' ? g.gameday.trim() : '';
+  if (gameday) return gameday.slice(0, 10);
+  const { gameday: fromTime } = splitGameTime(g?.gameTime);
+  if (fromTime) return fromTime;
+  return formatLineupDateTime(g?.gameTime, '').slice(0, 10);
+}
+const templateLastGameInfo = computed(() => {
+  const g = templateDialog.value.lastGame.game;
+  if (!g) return '';
+  const date = lastGameDateText(g);
+  const opponent = g.opponentName || '-';
+  return lt('liveGame.lineup.templateLastGameInfo', { date, opponent });
+});
 const unavailable = ref({ home: [], away: [] });   // 快照透传，无 UI
 const teamSubmissions = ref({ home: null, away: null });       // 办赛方读取到的球队赛前提交
 const pendingTeamSubmissions = ref({ home: null, away: null }); // 已有编辑、等待办赛方手动载入的提交
@@ -969,37 +1018,134 @@ async function startEntry() {
 }
 
 /* ---------------- 阵容模板 ---------------- */
+const LAST_GAME_PAGE_SIZE = 100;
+const LAST_GAME_MAX_PAGES = 5;
+
 async function openTemplates(team) {
   const teamId = team === 'away' ? setupForm.value.awayTeamId : setupForm.value.homeTeamId;
   if (!teamId) {
     ElMessage.warning(lt('liveGame.lineup.selectTeams'));
     return;
   }
-  templateDialog.value.team = team;
-  templateDialog.value.selected = null;
+  const dlg = templateDialog.value;
+  const seq = ++templateOpenSeq;
+  lastGameLoadSeq += 1; // 作废此前进行中的上一场加载
+  dlg.team = team;
+  dlg.selected = null;
+  dlg.list = [];
+  dlg.lastGame = freshLastGame();
+  let list = [];
+  let listFailed = false;
   try {
-    const list = (await lineupTemplateApi.list(teamId)) ?? [];
-    templateDialog.value.list = list;
-    if (!list.length) {
-      ElMessage.info(lt('liveGame.lineup.templateNone'));
-      return;
-    }
-    templateDialog.value.visible = true;
+    const result = await lineupTemplateApi.list(teamId);
+    if (Array.isArray(result)) list = result;
+    else listFailed = true; // getData 失败时返回 null（内部已提示），按失败停留队伍模板
   } catch (err) {
     ElMessage.error(err?.message ?? lt('liveGame.lineup.templateListFailed'));
+    listFailed = true;
   }
+  if (seq !== templateOpenSeq) return;
+  dlg.list = list;
+  // 列表请求失败时停留队伍模板；仅成功且为空列表才默认切到上一场比赛并加载
+  dlg.source = !listFailed && !list.length ? 'lastGame' : 'team';
+  dlg.visible = true;
+  if (dlg.source === 'lastGame') await loadLastGameTemplate(team);
+}
+
+function onTemplateSourceChange(source) {
+  const dlg = templateDialog.value;
+  if (source === 'lastGame') {
+    dlg.source = 'lastGame';
+    if (!dlg.lastGame.loading && (!dlg.lastGame.loaded || dlg.lastGame.failed)) {
+      loadLastGameTemplate(dlg.team);
+    }
+    return;
+  }
+  dlg.source = 'team';
+  lastGameLoadSeq += 1; // 切回队伍模板：作废进行中的上一场加载
+  dlg.lastGame = freshLastGame();
+}
+
+async function loadLastGameTemplate(team) {
+  const dlg = templateDialog.value;
+  const teamId = team === 'away' ? setupForm.value.awayTeamId : setupForm.value.homeTeamId;
+  if (!teamId) {
+    dlg.lastGame = { ...freshLastGame(), loaded: true };
+    return;
+  }
+  const seq = ++lastGameLoadSeq;
+  dlg.lastGame = { ...freshLastGame(), loading: true };
+  const isStale = () => seq !== lastGameLoadSeq
+    || templateDialog.value !== dlg
+    || !dlg.visible
+    || dlg.team !== team
+    || dlg.source !== 'lastGame';
+  const excludeGameId = gameId.value ?? currentGameId.value;
+  let accumulated = [];
+  let candidates = [];
+  let firstPageFailed = false;
+  // 分页收集已完赛场次：后端返回全部状态且按 gameTime 倒序，未来 scheduled 场次可能挤占首页
+  for (let page = 1; page <= LAST_GAME_MAX_PAGES; page += 1) {
+    let res;
+    try {
+      res = await gameApi.myTeamOfficialGames(teamId, { page, size: LAST_GAME_PAGE_SIZE });
+    } catch {
+      if (page === 1) firstPageFailed = true;
+      break;
+    }
+    if (isStale()) return;
+    if (!res || res.error || !Array.isArray(res.list)) {
+      if (page === 1) firstPageFailed = true;
+      break;
+    }
+    accumulated = accumulated.concat(res.list);
+    candidates = pickFinalGamesForTeam(accumulated, { excludeGameId, limit: 5 });
+    const reachedTotal = typeof res.total === 'number' && accumulated.length >= res.total;
+    if (candidates.length >= 5 || res.list.length < LAST_GAME_PAGE_SIZE || reachedTotal) break;
+  }
+  if (isStale()) return;
+  if (firstPageFailed) {
+    dlg.lastGame = { ...freshLastGame(), loaded: true, failed: true };
+    return;
+  }
+  for (const g of candidates) {
+    let template = null;
+    try {
+      const raw = await gameApi.getLiveSnapshot(g.id);
+      template = templateFromLastGameSnapshot(raw, { teamId });
+    } catch {
+      template = null; // 单场快照读取失败：跳过继续向前找
+    }
+    if (isStale()) return;
+    if (template) {
+      dlg.lastGame = { loading: false, loaded: true, template, game: g, failed: false };
+      return;
+    }
+  }
+  dlg.lastGame = { loading: false, loaded: true, template: null, game: null, failed: false };
 }
 
 async function applyTemplate() {
-  const team = templateDialog.value.team;
+  const dlg = templateDialog.value;
+  const team = dlg.team;
   const teamId = team === 'away' ? setupForm.value.awayTeamId : setupForm.value.homeTeamId;
-  const id = templateDialog.value.selected;
-  if (!teamId || id == null) return;
+  if (!teamId) return;
   try {
-    const t = await lineupTemplateApi.get(teamId, id);
-    if (!t?.slots?.length) {
-      ElMessage.warning(lt('liveGame.lineup.templateEmpty'));
-      return;
+    let t = null;
+    if (dlg.source === 'lastGame') {
+      t = dlg.lastGame.template;
+      if (!t?.slots?.length) {
+        ElMessage.warning(lt('liveGame.lineup.templateEmpty'));
+        return;
+      }
+    } else {
+      const id = dlg.selected;
+      if (id == null) return;
+      t = await lineupTemplateApi.get(teamId, id);
+      if (!t?.slots?.length) {
+        ElMessage.warning(lt('liveGame.lineup.templateEmpty'));
+        return;
+      }
     }
     await ElMessageBox.confirm(lt('liveGame.lineup.templateConfirm'), lt('liveGame.lineup.templateConfirmTitle'));
     // 电子秩序册（Issue #310）：受限赛事下过滤模板中的名单外球员（槽位置空待选、替补/投手剔除）
@@ -1012,7 +1158,7 @@ async function applyTemplate() {
       benchPlayerIds: filtered.benchPlayerIds,
       pitcherId: filtered.pitcherId,
     });
-    templateDialog.value.visible = false;
+    dlg.visible = false;
   } catch (err) {
     if (err === 'cancel' || err === 'close') return; // 用户取消二次确认
     ElMessage.error(err?.message ?? lt('liveGame.lineup.templateLoadFailed'));
@@ -1107,5 +1253,22 @@ onBeforeUnmount(() => {
   color: var(--el-text-color-secondary);
   font-size: 12px;
   line-height: 1.45;
+}
+.template-source {
+  margin-bottom: 12px;
+}
+.template-source__label {
+  margin-bottom: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.template-source__hint {
+  margin-top: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.template-last-game {
+  min-height: 40px;
 }
 </style>

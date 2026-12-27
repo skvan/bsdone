@@ -20,6 +20,7 @@ const teams = [
 ];
 
 const moduleCatalog = [
+  { key: 'evaluation', label: '总体评价', defaultWidth: 1216, defaultHeight: 700, minWidth: 720, minHeight: 360, maxWidth: 1216, maxHeight: 1600 },
   { key: 'performance', label: '数据表现', defaultWidth: 800, defaultHeight: 500, minWidth: 360, minHeight: 320, maxWidth: 1216, maxHeight: 1600 },
   { key: 'honors', label: '个人荣誉', defaultWidth: 1216, defaultHeight: 420, minWidth: 600, minHeight: 260, maxWidth: 1216, maxHeight: 1600 },
   { key: 'teams', label: '代表球队', defaultWidth: 400, defaultHeight: 300, minWidth: 280, minHeight: 220, maxWidth: 1216, maxHeight: 1600 },
@@ -112,6 +113,35 @@ function playerStatsPayload() {
   };
 }
 
+function evaluationPayload() {
+  return {
+    available: true,
+    comparison: '广州猎豹 · 生涯',
+    overall: { score: 80, grade: 'B+', role: 'POSITION_PLAYER' },
+    cards: [
+      {
+        domain: 'batting',
+        title: '打击评价',
+        subtitle: 'AVG · OBP · SLG · OPS · RBI · SB',
+        available: true,
+        score: 64,
+        grade: 'D',
+        sampleSize: 19,
+        ownSample: 19,
+        sampleUnit: 'PA',
+        axes: [
+          { key: 'avg', label: '打击率', abbr: 'AVG', value: '0.214', percentile: 22 },
+          { key: 'obp', label: '上垒率', abbr: 'OBP', value: '0.313', percentile: 28 },
+          { key: 'slg', label: '长打率', abbr: 'SLG', value: '0.286', percentile: 22 },
+          { key: 'ops', label: '整体攻击', abbr: 'OPS', value: '0.599', percentile: 22 },
+          { key: 'rbi', label: '打点', abbr: 'RBI', value: '3', percentile: 28 },
+          { key: 'sb', label: '盗垒', abbr: 'SB', value: '3', percentile: 42 }
+        ]
+      }
+    ]
+  };
+}
+
 function ownerDashboard(options = {}) {
   const data = {
     player: { ...playerProfile, claimed: true },
@@ -126,8 +156,9 @@ function ownerDashboard(options = {}) {
       version: 4,
       layout: 'v4-board',
       modules: [
-        { key: 'performance', enabled: true, x: 0, y: 0, width: 800, height: 500 },
-        { key: 'teams', enabled: true, x: 816, y: 0, width: 400, height: 300 },
+        { key: 'evaluation', enabled: true, x: 0, y: 0, width: 1216, height: 700 },
+        { key: 'performance', enabled: true, x: 0, y: 716, width: 800, height: 500 },
+        { key: 'teams', enabled: true, x: 816, y: 716, width: 400, height: 300 },
         { key: 'quickLinks', enabled: false, x: 816, y: 316, width: 400, height: 220 }
       ],
       milestones: { metricKeys: [] },
@@ -140,7 +171,7 @@ function ownerDashboard(options = {}) {
     milestoneCatalog: [],
     performance: { available: true, viz: 'kpi', summaryValue: '0.314', label: 'AVG', items: [] },
     ranks: [],
-    evaluation: { available: true, cards: [], overall: { score: 80, grade: 'B+' } },
+    evaluation: evaluationPayload(),
     nextGame: null,
     schedule: [],
     recentGames: []
@@ -271,6 +302,15 @@ test('/me 与公开主页均展示个人荣誉模块（生涯最佳阵容 + 个�
   await expect(publicPanel).toBeVisible({ timeout: 20000 });
   await expect(publicPanel).toContainText('个人荣誉');
   await expect(publicPanel).toContainText('最佳阵容 1 · 个人奖项 2');
+  await expect(publicPanel.locator('.trophy-case')).toBeVisible();
+  await expect(publicPanel.locator('.trophy-case')).toContainText('荣誉奖杯');
+  await expect(publicPanel.locator('.trophy')).toHaveCount(3);
+  await expect(publicPanel.locator('.trophy-case')).not.toContainText('未获得');
+  const mvpTrophy = publicPanel.locator('.trophy').filter({ hasText: 'MVP' });
+  await expect(mvpTrophy).toContainText('×1');
+  await expect(mvpTrophy).toContainText('2026花城联盟冬季赛');
+  await expect(publicPanel.locator('.trophy').filter({ hasText: '金手套' })).toContainText('×1');
+  await expect.poll(() => mvpTrophy.locator('img').evaluate((img) => img.complete && img.naturalWidth > 0)).toBe(true);
   await expect(publicPanel).toContainText('2026花城联盟冬季赛');
   await expect(publicPanel).toContainText('最佳阵容');
   await expect(publicPanel).toContainText('游击手');
@@ -383,10 +423,12 @@ test('/me：保存长图生成预览弹窗', async ({ page }) => {
   await mockShareApi(page, { lineChart: true });
 
   await page.goto(`/bs-ball/${TENANT}/me`);
+  // 回归（Issue #835）：总评等级徽章用 color-mix 着色，html2canvas 需先归一 color(srgb ...) 才能截图
+  await expect(page.locator('.clubhouse-page .eo-score em')).toHaveText('B+');
   await page.locator('.clubhouse-share-entry').click();
-  await expect(page.locator('.csp-image-action')).toBeVisible();
+  await expect(page.locator('.sd-poster-btn')).toBeVisible();
 
-  await page.locator('.csp-image-action').click();
+  await page.locator('.sd-poster-btn').click();
   await expect(page.locator('.cip-dialog')).toBeVisible({ timeout: 30_000 });
   const image = page.locator('.cip-frame img');
   await expect(image).toHaveAttribute('src', /^(blob:|data:image\/)/);
@@ -407,9 +449,8 @@ test('/me：分享面板展示公开状态（无开关），不调用分享保�
   await expect(page.locator('.page-actions')).toContainText('设置');
 
   await page.locator('.clubhouse-share-entry').click();
-  await expect(page.locator('.clubhouse-share-drawer')).toBeVisible();
-  await expect(page.locator('.clubhouse-share-drawer')).toContainText('所有人可见');
-  await expect(page.locator('.csp-switch-row .el-switch')).toHaveCount(0);
-  await expect(page.locator('.clubhouse-share-drawer .el-switch')).toHaveCount(0);
+  await expect(page.locator('.share-dialog')).toBeVisible();
+  await expect(page.locator('.share-dialog')).toContainText('个人主页对所有访客公开');
+  await expect(page.locator('.share-dialog .el-switch')).toHaveCount(0);
   expect(state.publicRequests.some((request) => request.includes('PUT /account/clubhouse/share'))).toBe(false);
 });

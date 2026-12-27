@@ -44,7 +44,8 @@ export function filterOutOfRoster(rows, bench, pool) {
 export function filterTemplateByPool(template, pool) {
   const slots = Array.isArray(template?.slots) ? template.slots : [];
   const bench = Array.isArray(template?.benchPlayerIds) ? template.benchPlayerIds : [];
-  const pitcherId = template?.startingPitcherPlayerId ?? null;
+  // 兼容上一场比赛模板（Issue #215）的 pitcherId 字段；队伍模板仍用 startingPitcherPlayerId
+  const pitcherId = template?.startingPitcherPlayerId ?? template?.pitcherId ?? null;
   if (pool?.restricted !== true) {
     return { slots, benchPlayerIds: bench, pitcherId, removedCount: 0 };
   }
