@@ -10,7 +10,7 @@
 - 数据访问：`MyPageRecordRepository`（`findByTenantIdAndUserIdAndDeletedAtIsNullOrderByGamedayDescIdDesc`；`findByIdAndTenantIdAndUserIdAndDeletedAtIsNull`）
 - 服务：`MyPageRecordService`（`list` / `create` / `update` / `delete`；`findPlayer` 与个人主场同口径：当前账号未关联球员档案返回 404）
 - 接口：`MyPageApi`（`GET/POST /account/clubhouse/my-page/records`；`PUT/DELETE /account/clubhouse/my-page/records/{id}`；JWT 解析 `userId`，仅读写本人租户本人记录；不登记 `sys_api`，已登录用户可访问、匿名请求由过滤器返回 403）
-- 迁移：`V20261227100000__clubhouse_my_page_record.sql`
+- 迁移：`V20261227110000__clubhouse_my_page_record.sql`
 
 ## 表 bs_clubhouse_my_page_record
 
@@ -46,4 +46,4 @@
 - `SysUser` 1—N `MyPageRecord`（按 `user_id + tenant_id` 归属，无外键）；`Player` 仅作录入时归属参考；与 `Game` / `Event` / `GamePlayerStat` / `EventHonorsShare` 无任何关联。
 - 任何官方统计、排行、个人主场评价、赛事荣誉、公开主页接口都不查询本表；MY TEAM 私人记录（`team_private` 赛事的 `private-games` / `private-player-game-log`）也不查询本表；本表数据只经 `MyPageApi` 返回给记录本人。
 
-> 本文以代码为准（MyPageRecord.java / MyPageRecordRepository.java / MyPageRecordService.java / MyPageApi.java / V20261227100000__clubhouse_my_page_record.sql）。
+> 本文以代码为准（MyPageRecord.java / MyPageRecordRepository.java / MyPageRecordService.java / MyPageApi.java / V20261227110000__clubhouse_my_page_record.sql）。
