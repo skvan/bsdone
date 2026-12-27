@@ -42,6 +42,7 @@ ApiEx["全局异常处理器"] --> Client
 - 认证API（AuthApi）：提供登录、获取当前用户信息、验证码选项与图片、点击/拖拽验证码校验、切换租户、修改密码等。
 - 账号认证API（AccountAuthApi）：提供法律条款获取、发送短信验证码、手机号注册、手机号验证码登录。
 - 账户资料API（AccountProfileApi）：提供个人资料查询与更新、绑定邮箱、更换手机、忘记密码发码、重置密码。
+- 微信认证API（WechatOAuthApi / AccountWechatApi）：微信注册/登录授权与已登录用户微信绑定管理（Issue #848，见下文 21-28）。
 - 认证服务（AuthService）：用户名/手机号+密码登录、无密登录、切换租户、获取当前用户信息、修改密码、构建用户权限与菜单信息。
 - JWT服务（JwtService）：根据配置签发JWT、校验Bearer Token、提取用户ID与租户ID。
 - 注册服务（AccountRegisterService）：注册流程（含短信验证码校验、默认角色分配）、手机号验证码登录。
@@ -299,6 +300,86 @@ A-->>C : Result{code,msg,data}
 - PUT 请求体：仅白名单字段生效，包括姓名/英文名/昵称/身高/体重/投打/性别（`gender`，0/1/2，非必填，越界钳 0）/出生日期/出生地/学历/选秀/首秀/联系电话/联系邮箱/简介/头像/背景图/个人展示守位（`profilePositions`）；`profilePositions` 仅用于个人资料与个人主场展示，不参与比赛统计与排行
 - 联系方式展示开关（Issue #463）：`contactPhonePublic`/`contactEmailPublic`（integer 0/1，可选，缺省保留原值），1=公开（默认）、0=隐藏；关闭后 guest 公开的 GET /player/{id}、GET /player/list（含 `?deleted=true` 回收站）出口对非本人/所属球队管理者/本租户成员租管/超管的查看者脱敏对应联系字段（跨租户管理员不豁免）
 - teamEntries 自助白名单：仅允许取消当前球队（current true→false）与删除无比赛记录的球队经历；新增经历/重新入队走球队邀请，改动背号或经历中的守位返回 403
+
+### 微信注册/登录与绑定（Issue #848）
+
+> 配置：`app.wechat` 复用服务号 `app-id/app-secret`（微信内网页授权，scope=`snsapi_userinfo`）；新增开放平台网站应用 `web-app-id/web-app-secret`（PC 扫码登录，scope=`snsapi_login`）与授权回调页 `mp-redirect-uri/web-redirect-uri`。env：`WECHAT_WEB_APP_ID`、`WECHAT_WEB_APP_SECRET`、`WECHAT_MP_REDIRECT_URI`、`WECHAT_WEB_REDIRECT_URI`（真实值仅服务器 EnvironmentFile 注入；yml 仅空默认值）。未配置对应场景时该场景入口不可用。
+
+#### 21) 微信登录入口配置
+- 方法：GET
+- URL：`/auth/wechat/config`
+- 权限：免登录（guest 白名单 `/auth/wechat`；迁移 `V20261227100000__wechat_login.sql` 亦登记 `sys_api` 并授权全部角色含 guest）
+- 响应data：`mpConfigured`（服务号网页授权是否可用）、`webConfigured`（网站应用扫码是否可用）、`webAppId`（仅 `webConfigured=true` 时返回，非机密）
+
+#### 22) 发起微信登录授权
+- 方法：POST
+- URL：`/auth/wechat/authorize`
+- 请求体：`scene`（`mp`=微信内网页授权 / `web`=网站应用扫码）、`tenantId`/`tenantCode`/`X-Tenant-Code`（可选，确定租户）
+- 行为：生成一次性 `state`（10 分钟有效，落库 `sys_wechat_auth_ticket`，`ticket_type=state`、`purpose=login`）并返回前端授权参数
+- 响应data：`authorizeUrl`（已按微信要求的参数顺序拼接）、`appId`、`scope`、`redirectUri`、`state`（前端内嵌 `WxLogin` 二维码时使用 `appId/scope/redirectUri/state`）
+- 失败语义：400 场景非法；503 对应场景未配置
+
+#### 23) 微信授权回调登录
+- 方法：POST
+- URL：`/auth/wechat/login`
+- 请求体：`scene`、`code`、`state`
+- 行为
+  - 校验并消费一次性 `state`（已用/过期/场景或用途不符 → 400）
+  - 后端用 `code` 调 `sns/oauth2/access_token`、`sns/userinfo` 换 openid/unionid/昵称/头像；微信「快照页」虚拟账号（`is_snapshotuser=1`）拒绝
+  - 已绑定：按 `unionid` → 对应场景 `openid` 兜底查 `sys_user_wechat`，补齐缺失 openid/资料快照后复用 `AuthService.loginWithoutPassword` 登录（登录日志同既有登录）
+  - 未绑定：不直接建号，返回一次性 `registerTicket`（10 分钟有效）；自助注册关闭时 403
+- 响应data：已绑定为 `token` + `user`（同 `/auth/login-by-phone`）；未绑定为 `needRegister=true`、`registerTicket`、`nickname`、`avatarUrl`
+- 失败语义：400 参数/授权失败/state 失效；403 未开放注册或绑定账号已注销；502 微信服务不可用（不透出凭证）
+
+#### 24) 首次微信注册
+- 方法：POST
+- URL：`/auth/wechat/register`
+- 请求体：`registerTicket`、`acceptTerms`、`acceptPrivacy`
+- 行为
+  - 必须同意服务协议与隐私政策（400）；校验并消费注册票据（一次性、过期/已用 → 400）；票据消费在事务内加行锁，同一票据并发/重放提交只有一个成功，其余 400，不会重复建号；若该微信已被其它流程绑定则直接登录既有账号
+  - 自助注册关闭时 403；租户无效或停用 400
+  - 创建 `sys_user`：用户名自动生成 `wx` + 8 位小写字母数字，昵称取微信昵称（截 30 字，空则「微信用户」），头像取微信头像，随机密码，`registerSource='wechat'`，记录协议同意时间；按既有注册流程写 `sys_user_tenant` 与默认角色；写 `sys_user_wechat` 绑定（`bound_at`）
+  - 返回登录态（`token` + `user`），写登录日志
+- 说明：不强制补手机号；手机号/邮箱可在个人资料中后补（`/account/phone/change`、`/account/email/bind`）
+
+#### 25) 当前用户微信绑定状态
+- 方法：GET
+- URL：`/account/wechat`
+- 请求头：Authorization: Bearer `<jwt>`
+- 响应data：`bound`（boolean）；已绑定时含 `nickname`、`avatarUrl`、`boundAt`
+
+#### 26) 发起微信绑定授权
+- 方法：POST
+- URL：`/account/wechat/bind/authorize`
+- 请求头：Authorization: Bearer `<jwt>`
+- 请求体：`scene`（`mp`/`web`）
+- 行为：生成 `purpose=bind` 的一次性 state（记录 `user_id` 与当前租户），返回结构同 `/auth/wechat/authorize`
+- 失败语义：400 场景非法；503 未配置
+
+#### 27) 完成微信绑定
+- 方法：POST
+- URL：`/account/wechat/bind`
+- 请求头：Authorization: Bearer `<jwt>`
+- 请求体：`scene`、`code`、`state`
+- 行为
+  - 校验 state 的 `purpose=bind` 且 `user_id` 为当前用户（不符 400）
+  - 该微信已绑定其他账号 → 400「该微信已绑定其他账号」
+  - 当前账号已绑定其他微信 → 400「当前账号已绑定其他微信，请先解绑」；同一微信跨场景（如先 `mp` 后 `web`，unionid 相同或同场景 openid 相同）可补全缺失的 `openid_mp`/`openid_web`/`unionid` 与资料快照
+- 响应data：绑定状态（同 `/account/wechat`）
+
+#### 28) 解绑微信
+- 方法：POST
+- URL：`/account/wechat/unbind`
+- 请求头：Authorization: Bearer `<jwt>`
+- 行为：须已绑定并验证手机号或邮箱（否则 400「请先绑定手机号或邮箱后再解绑微信，避免无法登录」）；软删 `sys_user_wechat` 行；本就未绑定幂等返回 `bound=false`
+- 响应data：`bound=false`
+
+#### 微信登录口径与边界
+- `unionid` 需服务号绑定到同一微信开放平台账号后才返回；未绑定（或网页授权只返回 openid）时按对应场景 openid 兜底识别（`mp`→`openid_mp`、`web`→`openid_web`），两端视为各自独立的绑定，不会自动合并到同一账号；服务号绑定开放平台后同一微信以 `unionid` 自动识别为同一人。已绑定的不同微信账号不会自动合并（同一账号绑定其他微信、或微信已绑其他账号均 400 拒绝）。
+- 授权链接参数顺序固定（`appid → redirect_uri → response_type → scope → state`，并以 `#wechat_redirect` 结尾）；网页授权必须由用户点击按钮触发（非交互直接跳转会被微信降级为快照页，快照页账号登录被拒绝）。
+- 绑定表部分唯一索引：`user_id`/`unionid`/`openid_mp`/`openid_web` 各自在 `deleted_at IS NULL` 下唯一（软删后可重新绑定）；`applyIdentity` 在补填 unionid/openid 前做占用校验，冲突返回 400 而非撞索引 500。
+- 一次性票据（`sys_wechat_auth_ticket`）在事务内加行锁消费；默认每日 04:15（`app.wechat.ticket-cleanup-cron`）清理 1 天前已过期的票据；微信 OAuth HTTP 调用 connect/read 超时各 10 秒，先换码再消费票据，换码失败不消耗 state。
+- 登录/注册写 `sys_login_log`；未绑定返回 `needRegister=true` 的中间态不记成功登录日志。
 
 ## 依赖关系分析
 - API层依赖服务层进行业务编排，服务层依赖仓储与外部服务（短信、邮件）。

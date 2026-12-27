@@ -2307,10 +2307,18 @@ implements CommandLineRunner {
 
     private boolean isGuestRolePublicGetApi(SysApi a) {
         boolean contentGet;
-        if (!"GET".equals(a.getMethod()) || a.getPath() == null) {
+        if (a.getPath() == null) {
             return false;
         }
         String path = a.getPath();
+        // 微信注册/登录为门户公开认证入口（Issue #848，免登录）：
+        // 即使部署环境覆盖 APP_GUEST_WHITELIST 未含 /auth/wechat，新装环境也需授予 guest
+        if (path.startsWith("/auth/wechat/")) {
+            return true;
+        }
+        if (!"GET".equals(a.getMethod())) {
+            return false;
+        }
         // 微信 JSSDK 签名是门户公开能力（比赛/球员等分享卡片），新装环境也需授予 guest
         if (path.equals("/wechat/jssdk-config")) {
             return true;

@@ -106,18 +106,25 @@ app:
       # 是否启用「无 JWT 时仅允许 guest 角色 API 白名单」校验（ApiPermissionFilter）
       enabled: ${APP_GUEST_CHECK_ENABLED:true}
     # 无 token 时始终放行的路径前缀（逗号分隔），不走角色 API 表
-    guest-whitelist: ${APP_GUEST_WHITELIST:/auth/login,/auth/login-by-phone,/auth/register,/auth/sms,/auth/password,/auth/legal-docs,/auth/captcha,/health,/files,/druid,/druid-entry,/portal/visit,/portal/ip-location,/portal/devtools,/portal/tenant,/portal/settings,/portal/feedback,/portal/player-claim-invite,/sys/article/increment-view,/sys/article/platform/list,/sys/article/,/wechat}
+    guest-whitelist: ${APP_GUEST_WHITELIST:/auth/login,/auth/login-by-phone,/auth/register,/auth/wechat,/auth/sms,/auth/password,/auth/legal-docs,/auth/captcha,/health,/files,/druid,/druid-entry,/portal/visit,/portal/ip-location,/portal/devtools,/portal/tenant,/portal/settings,/portal/feedback,/portal/player-claim-invite,/sys/article/increment-view,/sys/article/platform/list,/sys/article/,/wechat}
   # 游客 API 鉴权缓存：isGuestAllowed 合并查询 sys_api + guest 的 sys_role_api，过期后自动刷新
   api-permission:
     guest-cache-ttl-sec: ${APP_API_GUEST_CACHE_TTL_SEC:60}
   # 跨域（带凭据）允许来源：逗号分隔；默认仅本站域名与本地开发
   cors:
     allowed-origin-patterns: ${APP_CORS_ALLOWED_ORIGIN_PATTERNS:https://bsdone.com,https://www.bsdone.com,https://*.bsdone.com,http://localhost:[*],http://127.0.0.1:[*]}
-  # 微信服务号（JSSDK 签名；凭证真实值仅服务器 EnvironmentFile 注入）
+  # 微信服务号（JSSDK 签名 + 微信内网页授权）与开放平台网站应用（PC 扫码登录，Issue #848）
+  # 凭证真实值仅服务器 EnvironmentFile 注入；未配置对应场景时入口不展示
   wechat:
     app-id: ${WECHAT_APP_ID:}
     app-secret: ${WECHAT_APP_SECRET:}
     allowed-hosts: ${WECHAT_ALLOWED_HOSTS:bsdone.com,www.bsdone.com}
+    # 开放平台「网站应用」微信登录（PC 扫码）
+    web-app-id: ${WECHAT_WEB_APP_ID:}
+    web-app-secret: ${WECHAT_WEB_APP_SECRET:}
+    # 授权回调页完整 URL（前端回调路由，需与公众号网页授权域名 / 网站应用授权回调域一致）
+    mp-redirect-uri: ${WECHAT_MP_REDIRECT_URI:}
+    web-redirect-uri: ${WECHAT_WEB_REDIRECT_URI:}
   upload:
     # 本地上传根目录（相对 workspace 或绝对路径）
     dir: ${APP_UPLOAD_DIR:uploads}
