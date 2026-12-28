@@ -4,7 +4,7 @@
       <div class="page-head">
         <div>
           <div class="breadcrumb">{{ translate('clubhouse.header.breadcrumbPortal') }} / <b>{{ translate('nav.clubhouse') }}</b></div>
-          <h1>{{ translate('nav.clubhouse') }} <span v-if="readonly" class="public-badge">{{ translate('clubhouse.share.publicBadge') }}</span></h1>
+          <h1>{{ translate('nav.clubhouse') }} <span v-if="readonly" class="public-badge">{{ translate('clubhouse.share.publicBadge') }}</span><span v-else-if="managingOtherPlayer" class="super-edit-badge">{{ translate('clubhouse.header.superEditBadge') }}</span></h1>
           <p class="page-sub">{{ translate('clubhouse.header.subtitle') }}</p>
         </div>
         <div class="page-actions">
@@ -14,11 +14,11 @@
           </template>
           <template v-else>
             <el-button v-if="canEditLayout && freeBoard && !layoutEditing && renderableModules.length" ref="layoutEditEntryEl" class="layout-edit-entry" :disabled="layoutSaving" @click="enterLayoutEditing">{{ translate('clubhouse.header.editLayout') }}</el-button>
-            <el-button link type="primary" class="my-page-entry" :disabled="layoutEditing || layoutSaving" @click="goMyPage">{{ translate('clubhouse.header.myPage') }}</el-button>
+            <el-button v-if="!managingOtherPlayer" link type="primary" class="my-page-entry" :disabled="layoutEditing || layoutSaving" @click="goMyPage">{{ translate('clubhouse.header.myPage') }}</el-button>
             <el-button link type="primary" class="clubhouse-share-entry" :disabled="layoutEditing || layoutSaving" @click="openSharePanel">{{ translate('clubhouse.share.entry') }}</el-button>
             <el-button link type="primary" class="profile-edit-entry" :disabled="layoutEditing || layoutSaving" @click="openProfileEditor">{{ translate('clubhouse.profileEdit.entry') }}</el-button>
             <el-button link type="primary" :disabled="layoutEditing || layoutSaving" @click="openSettings">{{ translate('clubhouse.settings.title') }}</el-button>
-            <el-button link type="primary" @click="goAccount">{{ translate('nav.accountProfile') }}</el-button>
+            <el-button v-if="!managingOtherPlayer" link type="primary" @click="goAccount">{{ translate('nav.accountProfile') }}</el-button>
             <el-button @click="goPortal">{{ translate('clubhouse.header.backToPortal') }}</el-button>
           </template>
         </div>
@@ -146,6 +146,7 @@
           <ClubhousePlayerStats
             :player-id="player.id"
             :public-player-id="publicPlayerId"
+            :target-player-id="managedPlayerId"
             :readonly-view="readonly"
             :scope-params="playerStatsScope"
             :scope-label="scopeLabel"
@@ -646,6 +647,7 @@
             <ClubhousePlayerStats
               :player-id="player.id"
               :public-player-id="publicPlayerId"
+              :target-player-id="managedPlayerId"
               :readonly-view="readonly"
               :scope-params="playerStatsScope"
               :scope-label="scopeLabel"
@@ -757,9 +759,9 @@
           >
             <div class="panel-head"><div><span class="kicker">QUICK LINKS</span><h3>{{ translate('clubhouse.modules.quickLinks.label') }}</h3></div></div>
             <div class="shortcut-list">
-              <el-button link type="primary" class="shortcut" @click="goMyPage">{{ translate('clubhouse.quickLinks.myPage') }}</el-button>
+              <el-button v-if="!managingOtherPlayer" link type="primary" class="shortcut" @click="goMyPage">{{ translate('clubhouse.quickLinks.myPage') }}</el-button>
               <el-button link type="primary" class="shortcut" @click="goPublicProfile">{{ translate('clubhouse.quickLinks.publicProfile') }}</el-button>
-              <el-button link type="primary" class="shortcut" @click="goAccount">{{ translate('clubhouse.quickLinks.claims') }}</el-button>
+              <el-button v-if="!managingOtherPlayer" link type="primary" class="shortcut" @click="goAccount">{{ translate('clubhouse.quickLinks.claims') }}</el-button>
               <el-button link type="primary" class="shortcut" @click="openSettings">{{ translate('clubhouse.settings.title') }}</el-button>
             </div>
           </section>
@@ -1112,8 +1114,15 @@ const router = useRouter();
 const { tenantCode } = useTenantRouter();
 const { t: translate, locale } = useI18n();
 const auth = useAuthStore();
-const readonly = computed(() => route.meta?.readonly === true);
+// Issue #862：超管访问公开球员主页时进入该球员完整可编辑的「我的主场」；?preview=1 强制公开只读预览。
+const isSuperAdmin = computed(() => auth.user?.superAdmin === true);
+const publicPreview = computed(() => String(route.query?.preview || '') === '1');
+const isPublicProfileRoute = computed(() => route.meta?.readonly === true);
+const superEditMode = computed(() => isSuperAdmin.value && isPublicProfileRoute.value && !publicPreview.value);
+const readonly = computed(() => isPublicProfileRoute.value && !superEditMode.value);
 const publicPlayerId = computed(() => Number(route.params.id) || 0);
+const managedPlayerId = computed(() => (superEditMode.value ? publicPlayerId.value : 0));
+const managingOtherPlayer = computed(() => managedPlayerId.value > 0);
 const hasLockedScope = computed(() => ['teamId', 'leagueId', 'eventId', 'gameMode']
   .some((key) => String(route.query?.[key] || '').trim() !== ''));
 
@@ -1645,7 +1654,7 @@ async function openProfileEditor() {
   profileEditorOpen.value = true;
   profileEditorLoading.value = true;
   try {
-    const profile = await accountApi.getPlayerProfile();
+    const profile = await accountApi.getPlayerProfile(managedPlayerId.value);
     if (profile && profileEditorOpen.value) fillProfileForm(profile);
   } catch (error) {
     // 读取详细档案失败时沿用驾驶舱已下发的资料字段
@@ -2526,7 +2535,7 @@ async function persistLayout(snapshot) {
   layoutSaving.value = true;
   setLayoutStatus('saving');
   try {
-    const saved = await clubhouseApi.saveConfig(buildConfigPayload(currentModuleConfig()));
+    const saved = await clubhouseApi.saveConfig(buildConfigPayload(currentModuleConfig()), managedPlayerId.value);
     if (saved && data.value) {
       data.value.config = saved;
     }
@@ -3212,7 +3221,7 @@ async function saveSettings() {
       milestones: { metricKeys: [...draft.milestones.metricKeys] },
       performance: { ...draft.performance },
       ranks: draft.ranks.map((slot) => ({ metricKey: slot.metricKey }))
-    }));
+    }), managedPlayerId.value);
     settingsOpen.value = false;
     ElMessage.success(translate('clubhouse.toast.settingsSaved'));
     trackAction('clubhouse.settings_save');
@@ -3236,7 +3245,7 @@ async function resetSettings() {
   }
   saving.value = true;
   try {
-    await clubhouseApi.resetConfig();
+    await clubhouseApi.resetConfig(managedPlayerId.value);
     settingsOpen.value = false;
     ElMessage.success(translate('clubhouse.toast.resetDone'));
     await load();
@@ -3355,7 +3364,7 @@ async function load() {
     };
     const result = readonly.value
       ? await publicClubhouseApi.dashboard(publicPlayerId.value, params)
-      : await clubhouseApi.dashboard(params);
+      : await clubhouseApi.dashboard(params, managedPlayerId.value);
     if (seq !== requestSeq) return;
     if (!result) {
       if (readonly.value) {
@@ -3405,6 +3414,7 @@ async function load() {
     if (seq !== requestSeq) return;
     if (readonly.value) {
       if (error?.apiCode === 404) {
+        data.value = null;
         publicUnavailable.value = true;
       } else {
         loadError.value = error?.message || translate('common.error');
@@ -3416,6 +3426,11 @@ async function load() {
       return;
     }
     if (error?.apiCode === 404 || String(error?.message || '').includes('未关联')) {
+      if (managedPlayerId.value > 0) {
+        data.value = null;
+        publicUnavailable.value = true;
+        return;
+      }
       await goUnclaimed();
       return;
     }
@@ -3437,7 +3452,7 @@ async function loadHonors(seq) {
   try {
     const result = readonly.value
       ? await publicClubhouseApi.honors(publicPlayerId.value)
-      : await clubhouseApi.honors();
+      : await clubhouseApi.honors(managedPlayerId.value);
     if (seq !== requestSeq) return;
     honorsPayload.value = result || {};
   } catch (error) {
@@ -3467,7 +3482,7 @@ async function loadMilestones(seq) {
   try {
     const result = readonly.value
       ? await publicClubhouseApi.milestones(publicPlayerId.value)
-      : await clubhouseApi.milestones();
+      : await clubhouseApi.milestones(managedPlayerId.value);
     if (seq !== requestSeq) return;
     milestonePayload.value = result || {};
   } catch (error) {
@@ -3504,7 +3519,7 @@ async function loadSprays(seq) {
     };
     const result = readonly.value
       ? await publicClubhouseApi.sprays(publicPlayerId.value, params)
-      : await clubhouseApi.sprays(params);
+      : await clubhouseApi.sprays(params, managedPlayerId.value);
     if (seq !== requestSeq) return;
     sprayPayload.value = result || {};
     if (sprayMode.value === 'animate') startSprayAnimation();
@@ -3555,7 +3570,10 @@ function goMyPage() {
   router.push({ name: 'PortalMyPage', params: { tenantCode: tenantCode.value } });
 }
 function goPublicProfile() {
-  if (player.value.id) router.push({ name: 'PortalClubhouseShare', params: { tenantCode: tenantCode.value, id: player.value.id } });
+  if (!player.value.id) return;
+  const to = { name: 'PortalClubhouseShare', params: { tenantCode: tenantCode.value, id: player.value.id } };
+  if (isSuperAdmin.value) to.query = { preview: '1' };
+  router.push(to);
 }
 function goTeam() {
   const team = scopeTeam.value || availableTeams.value[0];
@@ -3569,6 +3587,23 @@ function goGame(game) {
     router.push({ name: 'PortalGameDetail', params: { tenantCode: tenantCode.value, eventId: game.eventId, gameId: game.gameId } });
   }
 }
+
+// 超管在公开主页路由切换目标球员或预览态时，RouterView 复用同一实例，需主动重载。
+watch(
+  [readonly, publicPlayerId, managedPlayerId],
+  () => {
+    if (route.name !== 'PortalClubhouseShare') return;
+    data.value = null;
+    teamId.value = SCOPE_ALL;
+    leagueId.value = SCOPE_ALL;
+    eventId.value = SCOPE_ALL;
+    gameMode.value = 'BASEBALL';
+    initialScopeApplied.value = false;
+    autoGameModeAdjusted = false;
+    eventScopeResetApplied = false;
+    void load();
+  }
+);
 
 onMounted(() => {
   document.documentElement.classList.add('clubhouse-route');
@@ -3649,6 +3684,7 @@ onBeforeUnmount(() => {
 .scope-static { font-size: 11px; font-weight: 600; color: var(--bs-text); }
 .scope-public-note { margin-left: auto; font-size: 10px; color: var(--bs-text-faint); }
 .public-badge { display: inline-block; margin-left: 8px; padding: 2px 8px; border: 1px solid var(--bs-accent); border-radius: 999px; color: var(--bs-accent-ink); font-size: 10px; font-weight: 700; vertical-align: middle; }
+.super-edit-badge { display: inline-block; margin-left: 8px; padding: 2px 8px; border: 1px solid var(--bs-accent); border-radius: 999px; background: var(--bs-accent-soft); color: var(--bs-accent-ink); font-size: 10px; font-weight: 700; vertical-align: middle; }
 .clubhouse-share-entry { color: var(--bs-accent-ink) !important; font-weight: 700; }
 .scope-select { width: 148px; max-width: 100%; }
 .scope-select :deep(.el-select__wrapper) { min-height: 30px; border-radius: 7px; box-shadow: 0 0 0 1px var(--bs-hairline) inset; background: var(--bs-surface-soft); }

@@ -292,9 +292,9 @@ A-->>C : Result{code,msg,data}
 
 #### 20) 本人球员档案（SELF 通道）
 - 方法/URL：
-  - GET /account/player-profile：取当前账号认领的球员档案（无则 data=null）
+  - GET /account/player-profile：取当前账号认领的球员档案（无则 data=null）；支持可选 `playerId` 查询参数（仅超级管理员可传，用于查看任意球员完整档案以编辑；非超管 403「仅超级管理员可查看其他球员档案」，目标不存在/已软删 404「球员不存在」；Issue #862）
   - POST /account/player-profile：自助建档（body=Player 草稿；支持 gender（0/1/2，非必填，越界钳 0））
-  - PUT /account/player-profile/{playerId}：本人档案编辑
+  - PUT /account/player-profile/{playerId}：本人档案编辑；超管可在「我的主场」目标球员模式按同一 SELF 白名单通道保存任意球员资料（Issue #862）
 - 请求头：Authorization: Bearer <jwt>
 - 权限：仅档案本人可写；超管/租管按既有范围规则放行；其他账号返回 403
 - PUT 请求体：仅白名单字段生效，包括姓名/英文名/昵称/身高/体重/投打/性别（`gender`，0/1/2，非必填，越界钳 0）/出生日期/出生地/学历/选秀/首秀/联系电话/联系邮箱/简介/头像/背景图/个人展示守位（`profilePositions`）；`profilePositions` 仅用于个人资料与个人主场展示，不参与比赛统计与排行

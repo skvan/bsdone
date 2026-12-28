@@ -2907,6 +2907,7 @@
   "clubhouse": {
     "header": {
       "myPage": "My Page",
+      "superEditBadge": "超管編輯",
       "breadcrumbPortal": "門戶",
       "subtitle": "球員個人主頁 · 已關聯球員資料",
       "editLayout": "編輯布局",

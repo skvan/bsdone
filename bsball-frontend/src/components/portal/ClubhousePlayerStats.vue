@@ -175,6 +175,7 @@ import { useTenantRouter } from '../../composables/useTenantRouter';
 const props = defineProps({
   playerId: { type: Number, default: 0 },
   publicPlayerId: { type: Number, default: 0 },
+  targetPlayerId: { type: Number, default: 0 },
   readonlyView: { type: Boolean, default: false },
   scopeParams: { type: Object, default: () => ({}) },
   scopeLabel: { type: String, default: '' }
@@ -441,7 +442,7 @@ async function loadDrill(page = drill.page) {
     const params = { metric: drill.metric, page: drill.page, pageSize: drill.pageSize, ...scopeQuery() };
     const result = props.readonlyView
       ? await publicClubhouseApi.playerStatsDrillDown(props.publicPlayerId, drill.domain, params)
-      : await clubhouseApi.playerStatsDrillDown(drill.domain, params);
+      : await clubhouseApi.playerStatsDrillDown(drill.domain, params, props.targetPlayerId);
     if (seq !== drillSeq) return;
     drill.rows = result?.list || [];
     drill.total = Number(result?.total) || 0;
@@ -495,7 +496,7 @@ async function load() {
     const params = scopeQuery();
     const result = props.readonlyView
       ? await publicClubhouseApi.playerStats(props.publicPlayerId, params)
-      : await clubhouseApi.playerStats(params);
+      : await clubhouseApi.playerStats(params, props.targetPlayerId);
     if (seq !== loadSeq) return;
     payload.value = result || null;
   } catch (err) {
@@ -515,6 +516,7 @@ watch(
     props.scopeParams?.gameMode,
     props.readonlyView,
     props.publicPlayerId,
+    props.targetPlayerId,
     props.playerId
   ],
   () => {

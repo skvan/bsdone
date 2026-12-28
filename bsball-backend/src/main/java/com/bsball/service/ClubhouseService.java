@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -65,14 +66,10 @@ public class ClubhouseService {
     private final ClubhouseMilestoneService milestoneService;
     private final EventHonorsService eventHonorsService;
     private final UserClubhouseConfigService configService;
-
-    /** 配置保存与读取统一使用球员所属租户，避免跨租户浏览时的租户口径分叉。 */
-    public Long playerTenantId(Long userId) {
-        return findPlayer(userId).getTenantId();
-    }
+    private final ApiPermissionService apiPermissionService;
 
     public Map<String, Object> getDashboard(Long userId, Long teamId, Long eventId) {
-        return getDashboard(userId, teamId, null, eventId, null);
+        return getDashboard(userId, teamId, eventId, null);
     }
 
     public Map<String, Object> getDashboard(Long userId, Long teamId, Long eventId, String requestedGameMode) {
@@ -90,8 +87,21 @@ public class ClubhouseService {
      */
     public Map<String, Object> getDashboard(Long userId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
-        return buildDashboard(findPlayer(userId), userId, null, null, teamId, leagueId, eventId,
+        return dashboardFor(resolveAccessiblePlayer(userId, null), userId, teamId, leagueId, eventId,
                 requestedGameMode);
+    }
+
+    /** 超管查看指定球员的完整驾驶舱（仅系统超管可传 targetPlayerId）。 */
+    public Map<String, Object> getDashboardForTarget(Long operatorUserId, Long targetPlayerId, Long teamId,
+            Long leagueId, Long eventId, String requestedGameMode) {
+        Player target = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        return withTenantContext(target.getTenantId(), () -> dashboardFor(target, target.getUserId(),
+                teamId, leagueId, eventId, requestedGameMode));
+    }
+
+    private Map<String, Object> dashboardFor(Player player, Long ownerUserId, Long teamId, Long leagueId,
+            Long eventId, String requestedGameMode) {
+        return buildDashboard(player, ownerUserId, null, null, teamId, leagueId, eventId, requestedGameMode);
     }
 
     private Map<String, Object> buildDashboard(Player player, Long ownerUserId,
@@ -111,7 +121,7 @@ public class ClubhouseService {
         }
         Map<String, Object> config = configOverride != null
                 ? configOverride
-                : configService.getOrCreate(ownerUserId, tenantId);
+                : configFor(player, ownerUserId);
         String gameMode = scope.gameMode();
         Map<String, Object> stats = loadStats(player.getId(), scope.teamId(), scope.eventIds(), gameMode);
         boolean battingAvailable = hasBatting(stats);
@@ -156,21 +166,37 @@ public class ClubhouseService {
 
     /** 生涯里程碑按需加载；与顶部赛事/球队范围无关，也不参与驾驶舱首屏聚合。 */
     public Map<String, Object> getMilestones(Long userId) {
-        Player player = findPlayer(userId);
-        Map<String, Object> config = configService.getOrCreate(userId, player.getTenantId());
-        return milestoneService.build(player.getId(), null, config);
+        return milestonesFor(resolveAccessiblePlayer(userId, null), userId);
+    }
+
+    /** 超管查看指定球员的生涯里程碑。 */
+    public Map<String, Object> getMilestonesForTarget(Long operatorUserId, Long targetPlayerId) {
+        Player target = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        return withTenantContext(target.getTenantId(),
+                () -> milestonesFor(target, target.getUserId()));
+    }
+
+    private Map<String, Object> milestonesFor(Player player, Long ownerUserId) {
+        return milestoneService.build(player.getId(), null, configFor(player, ownerUserId));
     }
 
     /** 个人荣誉按需加载：全租户生涯已结束赛事的最佳阵容与个人奖项，不随顶部范围筛选变化。 */
     public PlayerHonorsDto getHonors(Long userId) {
-        Player player = findPlayer(userId);
+        return honorsFor(resolveAccessiblePlayer(userId, null));
+    }
+
+    /** 超管查看指定球员的生涯荣誉。 */
+    public PlayerHonorsDto getHonorsForTarget(Long operatorUserId, Long targetPlayerId) {
+        return honorsFor(resolveAccessiblePlayer(operatorUserId, targetPlayerId));
+    }
+
+    private PlayerHonorsDto honorsFor(Player player) {
         return eventHonorsService.playerHonors(player.getId(), player.getTenantId());
     }
 
     /** 公开个人主页个人荣誉：全面开放（含未认领球员），仅返回该球员的生涯荣誉。 */
     public PlayerHonorsDto getPublicHonors(Long playerId) {
-        Player player = resolvePublicPlayer(playerId);
-        return eventHonorsService.playerHonors(player.getId(), player.getTenantId());
+        return honorsFor(resolvePublicPlayer(playerId));
     }
 
     public Map<String, Object> getSprays(Long userId, Long teamId, Long eventId, String requestedGameMode) {
@@ -180,7 +206,15 @@ public class ClubhouseService {
     /** 打击落点按需加载：跟随顶部球队/联盟/赛事/运动类型范围，模块隐藏时零请求。 */
     public Map<String, Object> getSprays(Long userId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
-        return buildSprays(findPlayer(userId), teamId, leagueId, eventId, requestedGameMode);
+        return buildSprays(resolveAccessiblePlayer(userId, null), teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 超管查看指定球员的打击落点（范围同顶部筛选）。 */
+    public Map<String, Object> getSpraysForTarget(Long operatorUserId, Long targetPlayerId, Long teamId,
+            Long leagueId, Long eventId, String requestedGameMode) {
+        Player target = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        return withTenantContext(target.getTenantId(),
+                () -> buildSprays(target, teamId, leagueId, eventId, requestedGameMode));
     }
 
     private Map<String, Object> buildSprays(Player player, Long teamId, Long leagueId, Long eventId,
@@ -209,49 +243,139 @@ public class ClubhouseService {
     public Map<String, Object> getPublicDashboard(Long playerId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        Map<String, Object> config = publicConfig(player);
-        Map<String, Object> dashboard = buildDashboard(player, player.getUserId(), config,
-                Set.of("evaluation"), teamId, leagueId, eventId, requestedGameMode);
-        return publicDashboardView(dashboard);
+        return withTenantContext(player.getTenantId(), () -> {
+            Map<String, Object> config = loadConfig(player);
+            Map<String, Object> dashboard = buildDashboard(player, null, config,
+                    Set.of("evaluation"), teamId, leagueId, eventId, requestedGameMode);
+            return publicDashboardView(dashboard);
+        });
     }
 
-    /** 公开生涯里程碑：里程碑模块启用时返回（未认领球员用默认配置）。 */
+    /** 公开生涯里程碑：里程碑模块启用时返回（未认领球员读球员维配置，无则默认）。 */
     public Map<String, Object> getPublicMilestones(Long playerId) {
         Player player = resolvePublicPlayer(playerId);
-        Map<String, Object> config = publicConfig(player);
-        requirePublicModule(config, "milestones");
-        return milestoneService.build(player.getId(), null, config);
+        return withTenantContext(player.getTenantId(), () -> {
+            Map<String, Object> config = loadConfig(player);
+            requirePublicModule(config, "milestones");
+            return milestoneService.build(player.getId(), null, config);
+        });
     }
 
-    /** 公开打击落点：打击落点模块启用时返回（未认领球员用默认配置）。 */
+    /** 公开打击落点：打击落点模块启用时返回（未认领球员读球员维配置，无则默认）。 */
     public Map<String, Object> getPublicSprays(Long playerId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        Map<String, Object> config = publicConfig(player);
-        requirePublicModule(config, "spray");
-        return buildSprays(player, teamId, leagueId, eventId, requestedGameMode);
+        return withTenantContext(player.getTenantId(), () -> {
+            Map<String, Object> config = loadConfig(player);
+            requirePublicModule(config, "spray");
+            return buildSprays(player, teamId, leagueId, eventId, requestedGameMode);
+        });
     }
 
     /** 个人主页「数据统计」模块（本人）：当前范围内生涯合计、按赛季与范围比赛日志。 */
     public Map<String, Object> getPlayerStatsDetail(Long userId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
-        return buildPlayerStatsDetail(findPlayer(userId), teamId, leagueId, eventId, requestedGameMode);
+        return buildPlayerStatsDetail(resolveAccessiblePlayer(userId, null), teamId, leagueId, eventId,
+                requestedGameMode);
+    }
+
+    /** 超管查看指定球员的数据统计模块。 */
+    public Map<String, Object> getPlayerStatsDetailForTarget(Long operatorUserId, Long targetPlayerId,
+            Long teamId, Long leagueId, Long eventId, String requestedGameMode) {
+        Player target = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        return withTenantContext(target.getTenantId(),
+                () -> buildPlayerStatsDetail(target, teamId, leagueId, eventId, requestedGameMode));
     }
 
     /** 公开个人主页「数据统计」模块：全面开放，任意球员均可查看（含未认领）。 */
     public Map<String, Object> getPublicPlayerStatsDetail(Long playerId, Long teamId, Long leagueId,
             Long eventId, String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        return buildPlayerStatsDetail(player, teamId, leagueId, eventId, requestedGameMode);
+        return withTenantContext(player.getTenantId(),
+                () -> buildPlayerStatsDetail(player, teamId, leagueId, eventId, requestedGameMode));
     }
 
     /** 个人主页按场钻取：domain=batting/pitching/fielding，在当前范围内分页。 */
     public PageResult<Map<String, Object>> getPlayerStatsDrillDown(Long userId, String domain, String metric,
             Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
-        Player player = findPlayer(userId);
+        return drillDownFor(resolveAccessiblePlayer(userId, null), domain, metric, page, pageSize,
+                teamId, leagueId, eventId, requestedGameMode);
+    }
+
+    /** 超管查看指定球员的按场钻取。 */
+    public PageResult<Map<String, Object>> getPlayerStatsDrillDownForTarget(Long operatorUserId,
+            Long targetPlayerId, String domain, String metric, Integer page, Integer pageSize,
+            Long teamId, Long leagueId, Long eventId, String requestedGameMode) {
+        Player target = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        return withTenantContext(target.getTenantId(), () -> drillDownFor(target, domain, metric, page,
+                pageSize, teamId, leagueId, eventId, requestedGameMode));
+    }
+
+    private PageResult<Map<String, Object>> drillDownFor(Player player, String domain, String metric,
+            Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
+            String requestedGameMode) {
         Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
         return playerStatsDrillDown(player, domain, metric, page, pageSize, scope);
+    }
+
+    /** 保存本人/目标球员配置：已认领写主人 userId 维度，未认领写 player_id 维度（仅超管可指定目标）。 */
+    public Map<String, Object> saveConfig(Long operatorUserId, Long targetPlayerId, Map<String, Object> body) {
+        Player player = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        if (player.getUserId() != null) {
+            return configService.save(player.getUserId(), player.getTenantId(), body);
+        }
+        return configService.saveForPlayer(player.getId(), player.getTenantId(), operatorUserId, body);
+    }
+
+    /** 恢复本人/目标球员默认配置（保留分享开关）。 */
+    public Map<String, Object> resetConfig(Long operatorUserId, Long targetPlayerId) {
+        Player player = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        if (player.getUserId() != null) {
+            return configService.reset(player.getUserId(), player.getTenantId());
+        }
+        return configService.resetForPlayer(player.getId(), player.getTenantId(), operatorUserId);
+    }
+
+    /** 单独修改本人/目标球员的公开分享开关。 */
+    public Map<String, Object> saveShare(Long operatorUserId, Long targetPlayerId, boolean enabled) {
+        Player player = resolveAccessiblePlayer(operatorUserId, targetPlayerId);
+        if (player.getUserId() != null) {
+            return configService.saveShare(player.getUserId(), player.getTenantId(), enabled);
+        }
+        return configService.saveShareForPlayer(player.getId(), player.getTenantId(), operatorUserId, enabled);
+    }
+
+    private Player resolveAccessiblePlayer(Long operatorUserId, Long targetPlayerId) {
+        if (targetPlayerId == null) {
+            return findPlayer(operatorUserId);
+        }
+        if (!apiPermissionService.isSuperAdmin(operatorUserId)) {
+            throw new BusinessException(403, "仅超级管理员可查看或编辑其他球员的主页");
+        }
+        Player player = playerRepository.findById(targetPlayerId).orElse(null);
+        if (player == null || player.getDeletedAt() != null) {
+            throw new BusinessException(404, "球员不存在");
+        }
+        return player;
+    }
+
+    /**
+     * 以目标球员所属租户执行统计/评价聚合（Issue #862）：下游 StatsService / 评价服务与既有租户范围
+     * 查询从 CurrentUserHolder 读取租户；超管全局 token（租户 0）或跨租户代管时临时切换并在 finally 还原。
+     */
+    private <T> T withTenantContext(Long tenantId, Supplier<T> action) {
+        Long previousUser = CurrentUserHolder.get();
+        Long previousTenant = CurrentUserHolder.getTenantId();
+        if (Objects.equals(previousTenant, tenantId)) {
+            return action.get();
+        }
+        CurrentUserHolder.set(previousUser, tenantId);
+        try {
+            return action.get();
+        } finally {
+            CurrentUserHolder.set(previousUser, previousTenant);
+        }
     }
 
     /** 公开个人主页按场钻取：全面开放，任意球员均可查看（含未认领）。 */
@@ -259,8 +383,8 @@ public class ClubhouseService {
             String metric, Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        Scope scope = resolveRequestScope(player, teamId, leagueId, eventId, requestedGameMode);
-        return playerStatsDrillDown(player, domain, metric, page, pageSize, scope);
+        return withTenantContext(player.getTenantId(), () -> drillDownFor(player, domain, metric, page,
+                pageSize, teamId, leagueId, eventId, requestedGameMode));
     }
 
     private Map<String, Object> buildPlayerStatsDetail(Player player, Long teamId, Long leagueId,
@@ -310,18 +434,30 @@ public class ClubhouseService {
             throw publicNotFound();
         }
         Long requestTenantId = CurrentUserHolder.getTenantId();
-        if (requestTenantId == null || !Objects.equals(requestTenantId, player.getTenantId())) {
-            throw publicNotFound();
+        if (Objects.equals(requestTenantId, player.getTenantId())) {
+            return player;
         }
-        return player;
+        Long currentUser = CurrentUserHolder.get();
+        if (currentUser != null && apiPermissionService.isSuperAdmin(currentUser)) {
+            return player;
+        }
+        throw publicNotFound();
     }
 
-    /** 公开主页配置：已认领用主人配置，未认领（无主人账号）用内存中的默认配置（不写库）。 */
-    private Map<String, Object> publicConfig(Player player) {
-        if (player.getUserId() == null) {
-            return ClubhouseMetricCatalog.defaultConfig();
+    /** 按球员自身归属读配置：已认领沿用主人 userId 维度；未认领使用 player_id 维度（无记录返回内存默认，不写库）。 */
+    private Map<String, Object> loadConfig(Player player) {
+        if (player.getUserId() != null) {
+            return configService.getOrCreate(player.getUserId(), player.getTenantId());
         }
-        return configService.getOrCreate(player.getUserId(), player.getTenantId());
+        return configService.getOrCreateForPlayer(player.getId(), player.getTenantId());
+    }
+
+    /** 已知主人 userId 时按其维度读取配置（本人/已认领目标球员），否则按球员归属读取。 */
+    private Map<String, Object> configFor(Player player, Long ownerUserId) {
+        if (ownerUserId != null) {
+            return configService.getOrCreate(ownerUserId, player.getTenantId());
+        }
+        return loadConfig(player);
     }
 
     private void requirePublicModule(Map<String, Object> config, String moduleKey) {

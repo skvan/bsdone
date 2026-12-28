@@ -2900,6 +2900,7 @@
   "clubhouse": {
     "header": {
       "myPage": "My Page",
+      "superEditBadge": "Super admin edit",
       "breadcrumbPortal": "Portal",
       "subtitle": "Player profile · Claimed profile",
       "editLayout": "Edit layout",

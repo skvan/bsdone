@@ -7,7 +7,9 @@
 ## 认证与前置条件
 
 - 请求头：`Authorization: Bearer <token>`。
-- 当前账号必须已认领球员档案（`bs_player.user_id = 当前用户`），否则返回 404。
+- 不传 `playerId` 时，当前账号必须已认领球员档案（`bs_player.user_id = 当前用户`），否则返回 404。
+- **超管目标球员（Issue #862）**：下列全部 `/api/account/clubhouse*` 端点均支持可选查询参数 `playerId`（`GET /account/clubhouse`、`/milestones`、`/honors`、`/sprays`、`/player-stats`、`/player-stats/drill-down/{domain}` 及 `PUT /config`、`POST /config/reset`、`PUT /share`）。仅系统超管（`superAdmin`）可传，用于查看/编辑任意球员（含未认领）的完整个人主页：非超管传 `playerId` 返回 403「仅超级管理员可查看或编辑其他球员的主页」；目标球员不存在或已软删返回 404「球员不存在」。目标球员数据与配置按目标球员所属租户处理，不依赖当前请求租户；响应为完整版（含 `config` 等全部模块数据）。
+- 门户公开个人主页路由 `/:tenantCode/players/:id/clubhouse`：超管访问且未带 `?preview=1` 时前端进入该球员完整可编辑的「我的主场」（请求上述 `/account/clubhouse*` 并携带 `playerId`）；`?preview=1` 时展示公开只读预览，普通用户/游客始终为公开只读。
 - 门户会员默认角色可通过 `/account/*` 自助端点访问；不需要管理台菜单权限。
 
 ## GET /api/account/clubhouse
@@ -20,6 +22,7 @@
 | `leagueId` | Long | 可选；联盟。不传、非法，或本人在该运动类型下没有该联盟赛事记录时按「全部联盟」处理。选中后数据范围展开为该联盟在当前租户、当前运动类型下的全部赛事（包含本人未参赛的赛事）。 |
 | `eventId` | Long | 可选；赛事。不传、非法，或本人没有该赛事计入排行的比赛记录时按当前联盟全部赛事（未选联盟时为「生涯」）处理。 |
 | `gameMode` | String | 可选；`BASEBALL` / `SOFTBALL`，忽略大小写与首尾空白，非法值忽略。优先级：请求参数 → 所选赛事的运动类型 → `BASEBALL`。 |
+| `playerId` | Long | 可选；仅系统超管可传，指定查看/编辑的目标球员（含未认领球员）；不传时为当前账号关联球员。 |
 
 - 球队、联盟、赛事可组合：只传 `eventId` 时 `teamId` 仍为全部球队；选中联盟但未选具体赛事时，赛事下拉默认「本联盟全部赛事」。
 - `eventId` 必须属于所选 `leagueId`；组合不一致时忽略赛事并保留联盟范围。
@@ -102,7 +105,7 @@
 
 ## GET /api/account/clubhouse/milestones
 
-按需加载全租户生涯里程碑。仅当前账号已认领球员档案、且前端启用里程碑模块时调用。
+按需加载全租户生涯里程碑。仅当前账号已认领球员档案、且前端启用里程碑模块时调用；支持可选 `playerId`（仅超管，见「认证与前置条件」）。
 
 返回 `Result<Map>`：
 
@@ -118,7 +121,7 @@
 
 ## GET /api/account/clubhouse/sprays
 
-按需加载打击落点分区统计。仅当前账号已认领球员档案、且前端启用 `spray` 模块时调用；范围参数与驾驶舱一致（`teamId`、`leagueId`、`eventId`、`gameMode`）。
+按需加载打击落点分区统计。仅当前账号已认领球员档案、且前端启用 `spray` 模块时调用；范围参数与驾驶舱一致（`teamId`、`leagueId`、`eventId`、`gameMode`）；支持可选 `playerId`（仅超管，见「认证与前置条件」）。
 
 返回 `Result<Map>`：
 
@@ -146,7 +149,7 @@
 
 ## GET /api/account/clubhouse/honors
 
-按需加载当前账号关联球员的生涯个人荣誉（`honors` 模块启用时调用；需登录）。不接收范围参数，始终返回该球员在本租户所有已结束**正式赛事**（`event_scope=official`，私人赛事不参与）中最终生效的最佳阵容入选与个人奖项（系统推荐叠加人工调整），按赛事结束日期（回退开始日期）倒序、再按赛事 ID 倒序。返回 `Result<PlayerHonorsDto>`：
+按需加载当前账号关联球员的生涯个人荣誉（`honors` 模块启用时调用；需登录；支持可选 `playerId`，仅超管，见「认证与前置条件」）。不接收范围参数，始终返回该球员在本租户所有已结束**正式赛事**（`event_scope=official`，私人赛事不参与）中最终生效的最佳阵容入选与个人奖项（系统推荐叠加人工调整），按赛事结束日期（回退开始日期）倒序、再按赛事 ID 倒序。返回 `Result<PlayerHonorsDto>`：
 
 - `playerId`：球员 ID。
 - `total` / `bestLineupCount` / `awardCount`：荣誉总数、最佳阵容入选次数、个人奖项获奖数。
@@ -160,7 +163,7 @@
 
 ## GET /api/account/clubhouse/player-stats
 
-按需加载当前范围的「数据统计」模块数据（`playerStats` 模块启用时调用）。参数为 `teamId` / `leagueId` / `eventId` / `gameMode`，范围解析与 `GET /api/account/clubhouse` 一致。返回 `Result<Map>`：
+按需加载当前范围的「数据统计」模块数据（`playerStats` 模块启用时调用）。参数为 `teamId` / `leagueId` / `eventId` / `gameMode`，范围解析与 `GET /api/account/clubhouse` 一致；支持可选 `playerId`（仅超管，见「认证与前置条件」）。返回 `Result<Map>`：
 
 - `stats`：当前范围 `batting` / `pitching` / `fielding` 的生涯合计 Map（与驾驶舱聚合 `stats` 同构，字段同 `/api/player/{id}/stats`）。
 - `bySeason[]`：当前范围按赛季/赛事分组的列表，结构与 `/api/player/{id}/stats/by-season` 一致（`eventId`、`eventName`、`season`、`teamNames`、`batting` / `pitching` / `fielding`）；`teamNames` 按所选球队过滤。
@@ -168,11 +171,11 @@
 
 ## GET /api/account/clubhouse/player-stats/drill-down/{domain}
 
-指标按场钻取，范围参数同上，另需 `metric`（指标名，白名单同 `/api/player/{id}/stats/drill-down/*`）、`page`（默认 1）、`pageSize`（默认 20，上限 100）。`domain` 为 `batting` / `pitching` / `fielding`，其他值返回 400。返回 `Result<PageResult>`，条目字段与 `/api/player/{id}/stats/drill-down/*` 一致（`gameId`、`eventId`、`gameday`、`eventName`、`homeTeamId`、`awayTeamId`、`homeScore`、`awayScore`、`teamId`、`teamName`、`isHome`、`metricValue`）。
+指标按场钻取，范围参数同上（含可选 `playerId`，仅超管），另需 `metric`（指标名，白名单同 `/api/player/{id}/stats/drill-down/*`）、`page`（默认 1）、`pageSize`（默认 20，上限 100）。`domain` 为 `batting` / `pitching` / `fielding`，其他值返回 400。返回 `Result<PageResult>`，条目字段与 `/api/player/{id}/stats/drill-down/*` 一致（`gameId`、`eventId`、`gameday`、`eventName`、`homeTeamId`、`awayTeamId`、`homeScore`、`awayScore`、`teamId`、`teamName`、`isHome`、`metricValue`）。
 
 ## 公开个人主页（免登录只读，全面开放）
 
-公开主页按球员 ID 取数，不需要登录，**所有球员（含未认领）均对外公开**；仅球员不存在/已删除或请求租户与球员租户不一致时返回 404（统一文案，不区分原因，避免枚举）。非本人固定只读展示四块：球星卡（依赖 `evaluation.overall` 的评分/等级）、个人信息（`player` 资料字段）、个人荣誉（`honors` 接口，仅有荣誉时展示）与数据统计（`player-stats`）；聚合响应仍不下发其他模块数据与主人配置。响应统一带 `Cache-Control: no-store`。
+公开主页按球员 ID 取数，不需要登录，**所有球员（含未认领）均对外公开**；仅球员不存在/已删除或请求租户与球员租户不一致时返回 404（统一文案，不区分原因，避免枚举；已登录系统超管跨租户/全局 token 预览除外，数据按球员所属租户查询）。非本人固定只读展示四块：球星卡（依赖 `evaluation.overall` 的评分/等级）、个人信息（`player` 资料字段）、个人荣誉（`honors` 接口，仅有荣誉时展示）与数据统计（`player-stats`）；聚合响应仍不下发其他模块数据与主人配置。响应统一带 `Cache-Control: no-store`。超管在公开主页路由默认进入完整编辑版（见「认证与前置条件」）；加 `?preview=1` 才按本节公开只读视图展示。
 
 ### GET /api/player/{playerId}/clubhouse
 
@@ -180,7 +183,7 @@
 
 ### GET /api/player/{playerId}/clubhouse/milestones
 
-兼容保留：已认领球员按主人配置、未认领球员按默认配置，启用 `milestones` 模块时返回，结构同 `/api/account/clubhouse/milestones`；否则 404。公开主页当前不调用该接口。
+兼容保留：已认领球员按主人 `user_id` 维度配置、未认领球员按 `player_id` 维度配置（无记录则默认配置，Issue #862），启用 `milestones` 模块时返回，结构同 `/api/account/clubhouse/milestones`；否则 404。公开主页当前不调用该接口。
 
 ### GET /api/player/{playerId}/clubhouse/sprays
 
@@ -207,11 +210,12 @@
 ```
 
 - `enabled` 必须为布尔值，否则 400。
+- 支持可选查询参数 `playerId`（仅超管）：已认领球员写主人 `userId` 维度配置（本人可见），未认领球员写 `player_id` 维度配置。
 - 返回规范化后的完整 `config`（含 `share.enabled`）。
 
 ## PUT /api/account/clubhouse/config
 
-保存模块顺序/开关、桌面像素坐标与尺寸、表现图与队内排名选择。
+保存模块顺序/开关、桌面像素坐标与尺寸、表现图与队内排名选择；支持可选查询参数 `playerId`（仅超管），配置归属分流同 `PUT /api/account/clubhouse/share`。
 
 请求体示例：
 
@@ -269,7 +273,7 @@
 
 ## POST /api/account/clubhouse/config/reset
 
-恢复默认配置，返回默认 `config`。
+恢复默认配置，返回默认 `config`；支持可选查询参数 `playerId`（仅超管），已认领球员保留其分享开关，未认领球员读写 `player_id` 维度配置。
 
 ## MY PAGE 个人自录记录
 
