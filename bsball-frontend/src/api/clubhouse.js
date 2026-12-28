@@ -18,28 +18,39 @@ function drillQuery(params) {
   return query.toString();
 }
 
+// 目标球员参数：仅超管在公开主页进入完整编辑视图时由 PortalClubhouse 传入（Issue #862）。
+function withPlayerQuery(qs, playerId) {
+  const target = playerId ? `playerId=${encodeURIComponent(String(playerId))}` : '';
+  const merged = [qs, target].filter(Boolean).join('&');
+  return merged ? `?${merged}` : '';
+}
+
 export const clubhouseApi = {
-  dashboard: (params) => {
-    const qs = queryString(params);
-    return get(`/api/account/clubhouse${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
+  dashboard: (params, playerId) => {
+    const qs = withPlayerQuery(queryString(params), playerId);
+    return get(`/api/account/clubhouse${qs}`).then((res) => res?.data ?? null);
   },
-  milestones: () => get('/api/account/clubhouse/milestones').then((res) => res?.data ?? null),
-  honors: () => get('/api/account/clubhouse/honors').then((res) => res?.data ?? null),
-  sprays: (params) => {
-    const qs = queryString(params);
-    return get(`/api/account/clubhouse/sprays${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
+  milestones: (playerId) => get(`/api/account/clubhouse/milestones${withPlayerQuery('', playerId)}`)
+    .then((res) => res?.data ?? null),
+  honors: (playerId) => get(`/api/account/clubhouse/honors${withPlayerQuery('', playerId)}`)
+    .then((res) => res?.data ?? null),
+  sprays: (params, playerId) => {
+    const qs = withPlayerQuery(queryString(params), playerId);
+    return get(`/api/account/clubhouse/sprays${qs}`).then((res) => res?.data ?? null);
   },
-  playerStats: (params) => {
-    const qs = queryString(params);
-    return get(`/api/account/clubhouse/player-stats${qs ? `?${qs}` : ''}`).then((res) => res?.data ?? null);
+  playerStats: (params, playerId) => {
+    const qs = withPlayerQuery(queryString(params), playerId);
+    return get(`/api/account/clubhouse/player-stats${qs}`).then((res) => res?.data ?? null);
   },
-  playerStatsDrillDown: (domain, params) => {
-    const qs = drillQuery(params);
-    return get(`/api/account/clubhouse/player-stats/drill-down/${encodeURIComponent(domain)}${qs ? `?${qs}` : ''}`)
+  playerStatsDrillDown: (domain, params, playerId) => {
+    const qs = withPlayerQuery(drillQuery(params), playerId);
+    return get(`/api/account/clubhouse/player-stats/drill-down/${encodeURIComponent(domain)}${qs}`)
       .then((res) => res?.data ?? { list: [], total: 0 });
   },
-  saveConfig: (config) => put('/api/account/clubhouse/config', config).then((res) => res?.data ?? null),
-  resetConfig: () => post('/api/account/clubhouse/config/reset', {}).then((res) => res?.data ?? null)
+  saveConfig: (config, playerId) => put(`/api/account/clubhouse/config${withPlayerQuery('', playerId)}`, config)
+    .then((res) => res?.data ?? null),
+  resetConfig: (playerId) => post(`/api/account/clubhouse/config/reset${withPlayerQuery('', playerId)}`, {})
+    .then((res) => res?.data ?? null)
 };
 
 // 个人主场 MY PAGE：本人自录赛后数据（独立表，与官方数据/team_private 隔离；仅本人可读写）。

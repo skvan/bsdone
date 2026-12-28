@@ -137,7 +137,8 @@ test('驾驶舱 clubhouse.* 三语齐全、源码引用与词条一一对应', (
   const zhKeys = Object.keys(zhFlat).filter((key) => key.startsWith('clubhouse.'));
   const zhKeySet = new Set(zhKeys);
   // Issue #856：新增 clubhouse.header.myPage / clubhouse.quickLinks.myPage 两个 MY PAGE 入口词条（261 → 263）
-  assert.equal(zhKeys.length, 263, '驾驶舱词条数量应为 263');
+  // Issue #862：新增 clubhouse.header.superEditBadge 超管编辑标识（263 → 264）
+  assert.equal(zhKeys.length, 264, '驾驶舱词条数量应为 264');
   assert.deepEqual(referenced, zhKeySet, '驾驶舱词条应与源码引用一一对应');
   for (const locale of ['zh-CN', 'zh-TW', 'en']) {
     const localeFlat = flat(locales[locale]);

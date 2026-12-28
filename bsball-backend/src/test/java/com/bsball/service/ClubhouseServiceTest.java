@@ -77,6 +77,8 @@ class ClubhouseServiceTest {
     private EventHonorsService eventHonorsService;
     @Mock
     private UserClubhouseConfigService configService;
+    @Mock
+    private ApiPermissionService apiPermissionService;
 
     private ClubhouseService service;
 
@@ -94,7 +96,8 @@ class ClubhouseServiceTest {
                 evaluationService,
                 milestoneService,
                 eventHonorsService,
-                configService);
+                configService,
+                apiPermissionService);
     }
 
     @AfterEach
@@ -1072,6 +1075,175 @@ class ClubhouseServiceTest {
     }
 
     @Test
+    @DisplayName("超管目标访问：非超管传 playerId 返回 403 且不查询目标球员")
+    void targetAccessRequiresSuperAdmin() {
+        when(apiPermissionService.isSuperAdmin(99L)).thenReturn(false);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.getHonorsForTarget(99L, 10L));
+
+        assertEquals(403, error.getCode());
+        assertEquals("仅超级管理员可查看或编辑其他球员的主页", error.getMessage());
+        verify(playerRepository, never()).findById(10L);
+    }
+
+    @Test
+    @DisplayName("超管目标访问：可跨租户查看目标球员荣誉与里程碑，未认领按球员维配置")
+    void superAdminTargetHonorsAndMilestones() {
+        CurrentUserHolder.set(1L, 0L);
+        Player target = new Player();
+        target.setId(10L);
+        target.setTenantId(2L);
+        target.setUserId(null);
+        when(apiPermissionService.isSuperAdmin(1L)).thenReturn(true);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(target));
+        PlayerHonorsDto honors = new PlayerHonorsDto(10L, 1, 1, 0, List.of());
+        when(eventHonorsService.playerHonors(10L, 2L)).thenReturn(honors);
+        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
+        when(configService.getOrCreateForPlayer(10L, 2L)).thenReturn(config);
+        Map<String, Object> milestones = Map.of("available", true);
+        when(milestoneService.build(10L, null, config)).thenAnswer(invocation -> {
+            assertEquals(2L, CurrentUserHolder.getTenantId());
+            return milestones;
+        });
+
+        assertEquals(honors, service.getHonorsForTarget(1L, 10L));
+        assertEquals(milestones, service.getMilestonesForTarget(1L, 10L));
+        assertEquals(0L, CurrentUserHolder.getTenantId());
+        verify(playerRepository, never()).findFirstByUserIdAndTenantIdAndDeletedAtIsNull(any(), any());
+    }
+
+    @Test
+    @DisplayName("超管目标访问：目标球员不存在或已软删返回 404")
+    void superAdminTargetMissingOrDeletedReturns404() {
+        when(apiPermissionService.isSuperAdmin(1L)).thenReturn(true);
+        when(playerRepository.findById(404L)).thenReturn(Optional.empty());
+        Player deleted = new Player();
+        deleted.setId(10L);
+        deleted.setDeletedAt(java.time.LocalDateTime.now());
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(deleted));
+
+        BusinessException missing = assertThrows(BusinessException.class,
+                () -> service.getHonorsForTarget(1L, 404L));
+        BusinessException removed = assertThrows(BusinessException.class,
+                () -> service.getHonorsForTarget(1L, 10L));
+
+        assertEquals(404, missing.getCode());
+        assertEquals("球员不存在", missing.getMessage());
+        assertEquals(404, removed.getCode());
+        assertEquals("球员不存在", removed.getMessage());
+    }
+
+    @Test
+    @DisplayName("超管目标驾驶舱：仅按目标球员与球员维配置构建完整数据")
+    @SuppressWarnings("unchecked")
+    void superAdminTargetDashboardUsesTargetAndPlayerConfig() {
+        CurrentUserHolder.set(1L, 0L);
+        Player target = new Player();
+        target.setId(10L);
+        target.setTenantId(2L);
+        target.setName("目标球员");
+        when(apiPermissionService.isSuperAdmin(1L)).thenReturn(true);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(target));
+        when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(10L))
+                .thenReturn(List.of());
+        when(teamRepository.findAllById(any())).thenReturn(List.of());
+        when(configService.getOrCreateForPlayer(10L, 2L)).thenReturn(ClubhouseMetricCatalog.defaultConfig());
+        when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of());
+        Map<String, Object> stats = emptyStats();
+        when(statsService.getPlayerStats(10L, "BASEBALL")).thenAnswer(invocation -> {
+            assertEquals(2L, CurrentUserHolder.getTenantId());
+            return stats;
+        });
+        when(statsService.getPlayerGameLogForScope(10L, null, List.of(), 3, "BASEBALL", false))
+                .thenReturn(List.of());
+        when(evaluationService.buildScoped(10L, "BASEBALL", stats, null, List.of(), List.of(), "全租户生涯"))
+                .thenAnswer(invocation -> {
+                    assertEquals(2L, CurrentUserHolder.getTenantId());
+                    return Map.of("overall", Map.of("score", 80));
+                });
+
+        Map<String, Object> result = service.getDashboardForTarget(1L, 10L, null, null, null, "BASEBALL");
+
+        assertEquals("目标球员", ((Map<String, Object>) result.get("player")).get("name"));
+        assertNotNull(result.get("config"));
+        assertNotNull(result.get("evaluation"));
+        assertEquals(0L, CurrentUserHolder.getTenantId());
+        verify(configService, never()).getOrCreate(any(), any());
+    }
+
+    @Test
+    @DisplayName("公开主页：超管全局 token 跨租户可走公开预览，统计按目标球员租户执行并还原")
+    @SuppressWarnings("unchecked")
+    void publicDashboardSuperAdminCrossTenantUsesPlayerTenant() {
+        CurrentUserHolder.set(1L, 0L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(2L);
+        player.setUserId(20L);
+        player.setName("跨租户球员");
+        when(apiPermissionService.isSuperAdmin(1L)).thenReturn(true);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(10L))
+                .thenReturn(List.of());
+        when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of());
+        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
+        when(configService.getOrCreate(20L, 2L)).thenReturn(config);
+        Map<String, Object> stats = emptyStats();
+        when(statsService.getPlayerStats(10L, "BASEBALL")).thenAnswer(invocation -> {
+            assertEquals(2L, CurrentUserHolder.getTenantId());
+            return stats;
+        });
+        Map<String, Object> evaluation = new LinkedHashMap<>();
+        evaluation.put("overall", Map.of("score", 80));
+        when(evaluationService.buildScoped(10L, "BASEBALL", stats, null, List.of(), List.of(), "全租户生涯"))
+                .thenAnswer(invocation -> {
+                    assertEquals(2L, CurrentUserHolder.getTenantId());
+                    return evaluation;
+                });
+
+        Map<String, Object> result = service.getPublicDashboard(10L, null, null, null, null);
+
+        assertEquals("跨租户球员", ((Map<String, Object>) result.get("player")).get("name"));
+        assertTrue(((Map<String, Object>) result.get("evaluation")).containsKey("overall"));
+        assertEquals(0L, CurrentUserHolder.getTenantId());
+    }
+
+    @Test
+    @DisplayName("超管保存配置：已认领写主人用户维，未认领写球员维（含重置与分享）")
+    void superAdminConfigRoutesByClaimState() {
+        when(apiPermissionService.isSuperAdmin(1L)).thenReturn(true);
+        Player claimed = new Player();
+        claimed.setId(10L);
+        claimed.setTenantId(2L);
+        claimed.setUserId(20L);
+        Player unclaimed = new Player();
+        unclaimed.setId(11L);
+        unclaimed.setTenantId(2L);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(claimed));
+        when(playerRepository.findById(11L)).thenReturn(Optional.of(unclaimed));
+        Map<String, Object> body = Map.of("performance", Map.of("metricKey", "batting.avg", "viz", "line"));
+        Map<String, Object> saved = Map.of("ok", true);
+        when(configService.save(20L, 2L, body)).thenReturn(saved);
+        when(configService.reset(20L, 2L)).thenReturn(saved);
+        when(configService.saveShare(20L, 2L, true)).thenReturn(saved);
+        when(configService.saveForPlayer(11L, 2L, 1L, body)).thenReturn(saved);
+        when(configService.resetForPlayer(11L, 2L, 1L)).thenReturn(saved);
+        when(configService.saveShareForPlayer(11L, 2L, 1L, true)).thenReturn(saved);
+
+        assertEquals(saved, service.saveConfig(1L, 10L, body));
+        assertEquals(saved, service.resetConfig(1L, 10L));
+        assertEquals(saved, service.saveShare(1L, 10L, true));
+        assertEquals(saved, service.saveConfig(1L, 11L, body));
+        assertEquals(saved, service.resetConfig(1L, 11L));
+        assertEquals(saved, service.saveShare(1L, 11L, true));
+
+        verify(configService).save(20L, 2L, body);
+        verify(configService).saveForPlayer(11L, 2L, 1L, body);
+        verify(configService, never()).save(1L, 0L, body);
+    }
+
+    @Test
     @DisplayName("公开里程碑：模块关闭时不返回数据")
     void publicMilestonesRequiresEnabledModule() {
         CurrentUserHolder.set(7L, 1L);
@@ -1090,6 +1262,29 @@ class ClubhouseServiceTest {
         when(configService.getOrCreate(7L, 1L)).thenReturn(config);
 
         assertThrows(BusinessException.class, () -> service.getPublicMilestones(10L));
+    }
+
+    @Test
+    @DisplayName("公开里程碑：未认领球员读取球员维配置（模块关闭时 404）")
+    void publicMilestonesUnclaimedUsesPlayerConfig() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        player.setUserId(null);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> modules = (List<Map<String, Object>>) config.get("modules");
+        modules.stream()
+                .filter(row -> "milestones".equals(row.get("key")))
+                .forEach(row -> row.put("enabled", false));
+        when(configService.getOrCreateForPlayer(10L, 1L)).thenReturn(config);
+
+        assertThrows(BusinessException.class, () -> service.getPublicMilestones(10L));
+
+        verify(configService).getOrCreateForPlayer(10L, 1L);
+        verify(configService, never()).getOrCreate(any(), any());
     }
 
     @Test

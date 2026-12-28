@@ -2907,6 +2907,7 @@
   "clubhouse": {
     "header": {
       "myPage": "My Page",
+      "superEditBadge": "超管编辑",
       "breadcrumbPortal": "门户",
       "subtitle": "球员个人主页 · 已关联球员档案",
       "editLayout": "编辑布局",

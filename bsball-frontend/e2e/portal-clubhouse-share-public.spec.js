@@ -176,6 +176,13 @@ function ownerDashboard(options = {}) {
     schedule: [],
     recentGames: []
   };
+  if (options.includePlayerStats) {
+    data.config.modules.push({ key: 'playerStats', enabled: true, x: 0, y: 1232, width: 800, height: 500 });
+    data.moduleCatalog = [...moduleCatalog, {
+      key: 'playerStats', label: '数据统计', defaultWidth: 1216, defaultHeight: 720,
+      minWidth: 720, minHeight: 360, maxWidth: 1216, maxHeight: 1600
+    }];
+  }
   if (options.lineChart) {
     data.performance = {
       available: true,
@@ -292,6 +299,7 @@ function loginAs(page, user) {
 }
 
 const LOCAL_USER = { id: 1, tenantCode: 'bs-ball', superAdmin: false, username: 'local-e2e' };
+const SUPER_ADMIN = { id: 1, tenantCode: 'bs-ball', superAdmin: true, username: 'super-e2e' };
 
 test('/me 与公开主页均展示个人荣誉模块（生涯最佳阵容 + 个人奖项）', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
@@ -396,6 +404,61 @@ test('公开主页未认领球员：已登录访客可见认领入口并提交�
   await expect(banner).toContainText('认领该球员');
   await banner.getByRole('button').click();
   await expect.poll(() => state.claimPayload).toEqual({ playerId: 10 });
+});
+
+test('超管访问公开球员主页：进入完整可编辑我的主场，操作携带 playerId，公开预览只读', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT);
+  const state = await mockShareApi(page, { includePlayerStats: true });
+  await loginAs(page, SUPER_ADMIN);
+  // /auth/me 为会话权威：返回超管用户，避免通用 mock 的空 data 覆盖本地用户（PortalLayout 会 refresh）
+  await page.route('**/bsball-server/auth/me', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ code: 200, data: { user: { ...SUPER_ADMIN, roleIds: [1] } } })
+  }));
+
+  await page.goto(`/bs-ball/${TENANT}/players/10/clubhouse`);
+  await expect(page.locator('.super-edit-badge')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('.super-edit-badge')).toHaveText('超管编辑');
+  await expect(page.locator('.public-badge')).toHaveCount(0);
+  await expect(page.locator('.layout-edit-entry')).toBeVisible();
+  await expect(page.locator('.profile-edit-entry')).toBeVisible();
+  await expect(page.locator('.my-page-entry')).toHaveCount(0);
+  await expect(page.locator('.public-profile-panel')).toHaveCount(0);
+  await expect(page.locator('[data-module-key="evaluation"]')).toBeVisible();
+  await expect(page.locator('.public-stats-panel')).toHaveCount(0);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /account/clubhouse?')
+    && request.includes('playerId=10'))).toBe(true);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /account/clubhouse/honors?')
+    && request.includes('playerId=10'))).toBe(true);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /account/clubhouse/player-stats?')
+    && request.includes('playerId=10'))).toBe(true);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse'))).toBe(false);
+
+  // 编辑资料：读取与保存均针对目标球员
+  await page.locator('.profile-edit-entry').click();
+  const dialog = page.locator('.profile-edit-dialog');
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => state.publicRequests.some((request) =>
+    request.startsWith('GET /account/player-profile?') && request.includes('playerId=10'))).toBe(true);
+  const birthItem = dialog.locator('.el-form-item').filter({ hasText: '出生地' });
+  await expect(birthItem.locator('input')).toHaveValue('广州');
+  await birthItem.locator('input').fill('佛山');
+  await dialog.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => state.profileUpdatePayload).toMatchObject({ birthPlace: '佛山', name: '公开球员' });
+  await expect(dialog).toBeHidden();
+  expect(state.publicRequests.some((request) => request.startsWith('PUT /account/player-profile/10'))).toBe(true);
+
+  // 查看公开主页 -> 同 path 加 preview=1，切换为公开只读预览（触发重载）
+  await page.locator('.hero-btn.primary').click();
+  await expect(page).toHaveURL(/\/players\/10\/clubhouse\?preview=1$/);
+  await expect(page.locator('.public-badge')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('.super-edit-badge')).toHaveCount(0);
+  await expect(page.locator('.public-profile-panel')).toBeVisible();
+  await expect(page.locator('.public-stats-panel')).toBeVisible();
+  await expect(page.locator('.layout-edit-entry')).toHaveCount(0);
+  await expect(page.locator('.my-page-entry')).toHaveCount(0);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse'))).toBe(true);
 });
 
 test('/me：编辑资料入口修改出生地并保存（SELF 通道）', async ({ page }) => {
