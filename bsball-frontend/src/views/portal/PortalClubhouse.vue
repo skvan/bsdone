@@ -1070,6 +1070,7 @@ import Sortable from 'sortablejs';
 import dayjs from 'dayjs';
 import { clubhouseApi, publicClubhouseApi } from '../../api/clubhouse';
 import { accountApi } from '../../api/account';
+import { trackAction } from '../../utils/analyticsTracker';
 import { useAuthStore } from '../../stores/auth';
 import ClubhousePlayerCard from '../../components/portal/ClubhousePlayerCard.vue';
 import ClubhousePlayerStats from '../../components/portal/ClubhousePlayerStats.vue';
@@ -1450,6 +1451,7 @@ const zoomCardStyle = computed(() => {
 });
 
 function openCardZoom() {
+  trackAction('clubhouse.card_zoom');
   applyZoomLayout();
   const { tx, ty, tw, th } = zoomTarget.value;
   // 主卡带扇形歪斜：取视觉包围盒中心定位，缩放比按卡面名义宽度算（包围盒因旋转偏宽）
@@ -1546,6 +1548,7 @@ useWechatShare(wxShareMeta);
 function openSharePanel() {
   settingsOpen.value = false;
   sharePanelOpen.value = true;
+  trackAction('clubhouse.share_open');
 }
 
 function closePoster() {
@@ -1680,6 +1683,7 @@ async function saveProfile() {
     });
     profileEditorOpen.value = false;
     ElMessage.success(translate('clubhouse.profileEdit.saved'));
+    trackAction('clubhouse.profile_edit_save');
     try {
       await load();
     } catch (reloadError) {
@@ -1702,6 +1706,7 @@ async function submitClaim() {
   try {
     await accountApi.submitPlayerClaim({ playerId: player.value.id });
     ElMessage.success(translate('player.claim.submitted'));
+    trackAction('clubhouse.claim_submit');
   } catch (error) {
     ElMessage.error(error?.message || translate('player.claim.failed'));
   } finally {
@@ -2526,6 +2531,7 @@ async function persistLayout(snapshot) {
       data.value.config = saved;
     }
     setLayoutStatus('saved');
+    trackAction('clubhouse.layout_save');
   } catch (error) {
     if (snapshot && data.value?.config) {
       data.value.config.modules = snapshot;
@@ -3209,6 +3215,7 @@ async function saveSettings() {
     }));
     settingsOpen.value = false;
     ElMessage.success(translate('clubhouse.toast.settingsSaved'));
+    trackAction('clubhouse.settings_save');
     await load();
   } catch (error) {
     ElMessage.error(error?.message || translate('clubhouse.toast.saveFailed'));

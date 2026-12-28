@@ -203,6 +203,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { myPageApi } from '../../api/clubhouse';
 import { isAuthSessionError } from '../../api/request';
+import { trackAction } from '../../utils/analyticsTracker';
 import { useTenantRouter } from '../../composables/useTenantRouter';
 import MyPageRecordDialog from '../../components/portal/MyPageRecordDialog.vue';
 import {
@@ -306,6 +307,7 @@ async function saveRecord(payload) {
         .map((item) => (item.id === record.id ? (updated || { ...item, ...payload }) : item))
         .sort(compareRecords);
       ElMessage.success(t('portal.myPage.dialog.updated'));
+      trackAction('my_page.record_update');
     } else {
       const created = await myPageApi.create(payload);
       if (created) {
@@ -314,6 +316,7 @@ async function saveRecord(payload) {
         await loadRecords();
       }
       ElMessage.success(t('portal.myPage.dialog.saved'));
+      trackAction('my_page.record_create');
     }
     dialogOpen.value = false;
   } catch (error) {
@@ -345,6 +348,7 @@ async function removeRecord(row) {
     await myPageApi.remove(row.id);
     records.value = records.value.filter((item) => item.id !== row.id);
     ElMessage.success(t('portal.myPage.dialog.deleted'));
+    trackAction('my_page.record_delete');
   } catch (error) {
     if (isAuthSessionError(error)) {
       await redirectToLogin();

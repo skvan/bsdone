@@ -23,6 +23,7 @@ import {
 } from '../utils/tenantRoute';
 import { resolveToken, ensureUserStoredForTenant, setActiveTenant } from '../api/tokenStorage';
 import { recordPortalVisit } from '../api/request';
+import { trackRouteChange } from '../utils/analyticsTracker';
 import { hasQuickRecordGate } from '../utils/quickRecordGate';
 
 // 管理端受保护路由（剔除 /admin/login；对应编译产物 Io）
@@ -155,7 +156,9 @@ export function installRouterGuards(router) {
     return true;
   });
 
-  router.afterEach((to) => {
+  router.afterEach((to, from, failure) => {
+    // 用户行为埋点：仅真实进入页面时上报（导航失败/同页仅 query 变化不重复记 page_view）；与 PV 打点互不影响
+    if (!failure) trackRouteChange(to, from);
     if (isAdminLoginPath(to.path) || !isSafeRedirectRoute(to)) return;
     if (isSafeRedirect(to.path)) recordPortalVisit(to.path);
   });
