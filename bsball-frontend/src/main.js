@@ -10,6 +10,7 @@ import router from './router';
 import { i18n } from './i18n';
 import { useSettingsStore } from './stores/settings';
 import { startVersionCheck } from './composables/useVersionCheck';
+import { initAnalytics } from './utils/analyticsTracker';
 import { installMessageDedupe } from './utils/messageDedupe';
 import { installPortalDevtoolsGuard } from './composables/portalDevtoolsGuard';
 import './styles/index.css';
@@ -48,6 +49,9 @@ app.mount('#app');
 
 // 版本更新检查（立即检查 + 5 分钟轮询 + 可见性触发）
 startVersionCheck();
+
+// 用户行为埋点（生产构建 + 真实浏览器启用；采集范围由功能目录白名单决定）
+initAnalytics();
 
 // 开发者工具检测上报（门户路径启用；对应编译产物 Se.isReady().then(() => nr(Se))）
 router.isReady().then(() => {

@@ -140,6 +140,7 @@ import PlayerDetailContent from '../../components/admin/PlayerDetailContent.js';
 import { myManagedTeams, playerApi, teamApi, leagueApi } from '../../api/business';
 import { useMyTeamAccess } from '../../composables/useMyTeamAccess';
 import { useTenantRouter } from '../../composables/useTenantRouter';
+import { trackAction } from '../../utils/analyticsTracker';
 import { DEFAULT_AVATAR_SVG_PATH } from '../../utils/placeholderAssets';
 import '../../styles/my-team.css';
 
@@ -213,6 +214,7 @@ function goClubhouse() {
 // 快速记录入口（Issue #770）：进入门户内独立快速记录页（只展示我方球队侧私人口径），
 // 不再跳管理端赛事列表、不再依赖 admin events 菜单权限；资格闸门沿用 MY TEAM 同口径。
 function goQuickRecord() {
+  trackAction('my_team.quick_record_open');
   router.push({
     path: portalPath('my-team/quick-record'),
     query: route.query.teamId ? { teamId: route.query.teamId } : {}

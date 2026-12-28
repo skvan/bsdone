@@ -213,6 +213,8 @@ const routes = [
             { path: 'monitor/portal-devtools-report', name: 'AdminMonitorPortalDevtoolsReport', component: PortalDevtoolsReportList },
             { path: 'monitor/portal-visit-hit', name: 'AdminMonitorPortalVisitHit', component: PortalVisitHitList },
             { path: 'monitor/portal-feedback', name: 'AdminMonitorPortalFeedback', component: PortalFeedbackList },
+            // 用户行为分析（超管专属）：菜单由后端种子 menu 下发（仅绑 admin 角色），接口 /sys/analytics/* 另有超管守卫
+            { path: 'monitor/user-behavior', name: 'AdminMonitorUserBehavior', component: () => import('../views/admin/UserBehaviorAnalytics.vue'), meta: { title: '用户行为分析' } },
             { path: 'monitor/ip-access-policy', name: 'AdminMonitorIpAccessPolicy', component: IpAccessPolicy },
             { path: 'ip-location-cache', name: 'AdminIpLocationCache', component: IpLocationCache },
             { path: 'leagues', name: 'AdminLeagues', component: Leagues },

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { statsHeaderKey } from '../src/stores/statsHeaderKeys.js';
+import { ACTIONS as TRACK_ACTIONS } from '../src/domain/analytics/featureCatalog.js';
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const readJson = (rel) => JSON.parse(read(rel));
@@ -117,7 +118,11 @@ test('门户路由标题键覆盖联盟/我的主场/介绍/欢迎页', () => {
 test('驾驶舱 clubhouse.* 三语齐全、源码引用与词条一一对应', () => {
   const referenced = new Set();
   for (const source of [clubhouse, clubhousePlayerStats, clubhouseHonors, clubhouseSharePanel, clubhouseImagePreview]) {
-    for (const match of source.matchAll(/['"](clubhouse\.[^'"]+)['"]/g)) referenced.add(match[1]);
+    for (const match of source.matchAll(/['"](clubhouse\.[^'"]+)['"]/g)) {
+      // 用户行为埋点动作 key（featureCatalog ACTIONS，如 clubhouse.share_open）是采集标识，不是 i18n 词条
+      if (Object.prototype.hasOwnProperty.call(TRACK_ACTIONS, match[1])) continue;
+      referenced.add(match[1]);
+    }
   }
 
   const flat = (obj, prefix = '', out = {}) => {
