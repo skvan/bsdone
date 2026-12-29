@@ -335,7 +335,22 @@ test('新建私人比赛：选择对手提交 POST /game/private 后跳 quick �
   await page.getByTestId('pg-submit').click();
 
   await expect.poll(() => m.privateCreates.length).toBe(1);
-  expect(m.privateCreates[0]).toMatchObject({ homeTeamId: 12, awayTeamId: 15 });
+  expect(m.privateCreates[0]).toMatchObject({ ownerTeamId: 12, homeTeamId: 12, awayTeamId: 15 });
+  await expect(page).toHaveURL(/\/bs-ball\/bs-ball\/admin\/events\/9001\/games\/9001\/quick/, {
+    timeout: 15000,
+  });
+});
+
+test('新建私人比赛（我方先攻）：选「我方先攻（客队）」提交 → ownerTeamId=本队、主客互换', async ({ page }) => {
+  const m = await openQuickRecord(page);
+  await page.getByTestId('pg-create-btn').click();
+  await page.getByTestId('pg-opponent-select').click();
+  await page.locator('.el-select-dropdown__item:visible', { hasText: '客队E2E' }).click();
+  await page.getByTestId('pg-batting-first').click();
+  await page.getByTestId('pg-submit').click();
+
+  await expect.poll(() => m.privateCreates.length).toBe(1);
+  expect(m.privateCreates[0]).toMatchObject({ ownerTeamId: 12, homeTeamId: 15, awayTeamId: 12 });
   await expect(page).toHaveURL(/\/bs-ball\/bs-ball\/admin\/events\/9001\/games\/9001\/quick/, {
     timeout: 15000,
   });
