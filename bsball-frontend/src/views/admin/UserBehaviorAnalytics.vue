@@ -125,21 +125,21 @@
                   <div>
                     <h4 class="uba-subtitle">入口页 Top10</h4>
                     <el-table :data="flows.entries || []" size="small" stripe>
-                      <el-table-column label="页面" min-width="150">
+                      <el-table-column label="页面" min-width="120">
                         <template #default="{ row }">{{ pageName(row.pageKey) }}</template>
                       </el-table-column>
-                      <el-table-column prop="sessions" label="会话数" min-width="80" align="right" />
-                      <el-table-column label="占比" min-width="80" align="right">
+                      <el-table-column prop="sessions" label="会话数" min-width="72" align="right" />
+                      <el-table-column label="占比" min-width="64" align="right">
                         <template #default="{ row }">{{ fmtPct(row.share) }}</template>
                       </el-table-column>
                     </el-table>
                     <h4 class="uba-subtitle">退出页 Top10</h4>
                     <el-table :data="flows.exits || []" size="small" stripe>
-                      <el-table-column label="页面" min-width="150">
+                      <el-table-column label="页面" min-width="120">
                         <template #default="{ row }">{{ pageName(row.pageKey) }}</template>
                       </el-table-column>
-                      <el-table-column prop="sessions" label="会话数" min-width="80" align="right" />
-                      <el-table-column label="占比" min-width="80" align="right">
+                      <el-table-column prop="sessions" label="会话数" min-width="72" align="right" />
+                      <el-table-column label="占比" min-width="64" align="right">
                         <template #default="{ row }">{{ fmtPct(row.share) }}</template>
                       </el-table-column>
                     </el-table>
@@ -147,11 +147,11 @@
                   <div>
                     <h4 class="uba-subtitle">典型路径 Top10</h4>
                     <el-table :data="flows.paths || []" size="small" stripe>
-                      <el-table-column label="路径" min-width="260">
+                      <el-table-column label="路径" min-width="150">
                         <template #default="{ row }">{{ pathText(row) }}</template>
                       </el-table-column>
-                      <el-table-column prop="sessions" label="会话数" min-width="80" align="right" />
-                      <el-table-column label="占比" min-width="80" align="right">
+                      <el-table-column prop="sessions" label="会话数" min-width="72" align="right" />
+                      <el-table-column label="占比" min-width="64" align="right">
                         <template #default="{ row }">{{ fmtPct(row.share) }}</template>
                       </el-table-column>
                     </el-table>
@@ -159,14 +159,14 @@
                 </div>
                 <h4 class="uba-subtitle">页面流转 Top20</h4>
                 <el-table :data="flows.transitions || []" size="small" stripe>
-                  <el-table-column label="从页面" min-width="150">
+                  <el-table-column label="从页面" min-width="110">
                     <template #default="{ row }">{{ pageName(row.fromPageKey) }}</template>
                   </el-table-column>
-                  <el-table-column label="到页面" min-width="150">
+                  <el-table-column label="到页面" min-width="110">
                     <template #default="{ row }">{{ pageName(row.toPageKey) }}</template>
                   </el-table-column>
-                  <el-table-column prop="count" label="次数" min-width="80" align="right" />
-                  <el-table-column label="占来源页比例" min-width="110" align="right">
+                  <el-table-column prop="count" label="次数" min-width="56" align="right" />
+                  <el-table-column label="占来源页比例" min-width="92" align="right">
                     <template #default="{ row }">{{ fmtPct(row.fromShare) }}</template>
                   </el-table-column>
                 </el-table>
@@ -180,25 +180,25 @@
           <el-tab-pane label="用户构成" name="composition">
             <template v-if="comp">
               <el-row :gutter="16">
-                <el-col :span="6">
+                <el-col :xs="12" :sm="6">
                   <div class="uba-stat">
                     <div class="uba-stat-label">游客 UV</div>
                     <div class="uba-stat-value">{{ fmtNum(comp.auth.guestUv) }}</div>
                   </div>
                 </el-col>
-                <el-col :span="6">
+                <el-col :xs="12" :sm="6">
                   <div class="uba-stat">
                     <div class="uba-stat-label">登录用户 UV</div>
                     <div class="uba-stat-value">{{ fmtNum(comp.auth.loggedUv) }}</div>
                   </div>
                 </el-col>
-                <el-col :span="6">
+                <el-col :xs="12" :sm="6">
                   <div class="uba-stat">
                     <div class="uba-stat-label">新访客 UV</div>
                     <div class="uba-stat-value">{{ fmtNum(comp.visitorType.newUv) }}</div>
                   </div>
                 </el-col>
-                <el-col :span="6">
+                <el-col :xs="12" :sm="6">
                   <div class="uba-stat">
                     <div class="uba-stat-label">回访率</div>
                     <div class="uba-stat-value">{{ fmtPct(comp.revisitRate) }}</div>
@@ -206,7 +206,7 @@
                 </el-col>
               </el-row>
               <el-row :gutter="16" class="uba-comp-tables">
-                <el-col :span="12">
+                <el-col :xs="24" :sm="12">
                   <h4 class="uba-subtitle">设备分布</h4>
                   <el-table :data="comp.device || []" size="small" stripe>
                     <el-table-column prop="deviceType" label="设备" min-width="100" />
@@ -214,7 +214,7 @@
                     <el-table-column prop="pv" label="PV" min-width="80" align="right" />
                   </el-table>
                 </el-col>
-                <el-col :span="12">
+                <el-col :xs="24" :sm="12">
                   <h4 class="uba-subtitle">登录用户活跃天数分布</h4>
                   <el-table :data="comp.activeDays || []" size="small" stripe>
                     <el-table-column prop="bucket" label="活跃天数" min-width="100" />
@@ -240,7 +240,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'v
 import { useAuthStore } from '../../stores/auth';
 import { tenantApi } from '../../api/system';
 import { analyticsApi } from '../../api/analytics';
-import { ROUTE_TITLES } from '../../router/legacy-meta';
+import { ROUTE_TITLES, ROUTE_TITLE_KEYS } from '../../router/legacy-meta';
+import { t } from '../../i18n';
 import { getFeatureName, getFeatureGroup } from '../../domain/analytics/featureCatalog';
 
 const auth = useAuthStore();
@@ -301,8 +302,25 @@ function fmtDuration(ms) {
   return `${Math.floor(n / 60000)} 分 ${Math.round((n % 60000) / 1000)} 秒`;
 }
 
+// 门户路由中文标题优先取 ROUTE_TITLE_KEYS（i18n 键），其次 ROUTE_TITLES，再兜底本页登记的中文名
+const PAGE_NAME_FALLBACK = {
+  PortalEntry: '门户入口',
+  PortalEventDetail: '赛事详情',
+  PortalEventHonors: '赛事荣誉',
+  PortalClubhouseShare: '个人主页',
+  PortalMyPage: 'MY PAGE',
+  PortalMyTeam: 'MY TEAM · 我的球队',
+  PortalMyTeamQuickRecord: '快速记录'
+};
+
 function pageName(key) {
-  return (key && ROUTE_TITLES[key]) || key || '—';
+  if (!key) return '—';
+  const i18nKey = ROUTE_TITLE_KEYS[key];
+  if (i18nKey) {
+    const text = t(i18nKey);
+    if (text && text !== i18nKey) return text;
+  }
+  return ROUTE_TITLES[key] || PAGE_NAME_FALLBACK[key] || key;
 }
 
 function pathText(row) {
@@ -474,10 +492,18 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .uba-page {
-  padding: 16px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+.uba-page :deep(.el-card) {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .uba-toolbar {
@@ -544,7 +570,7 @@ onBeforeUnmount(() => {
 
 .uba-bar-row {
   display: grid;
-  grid-template-columns: 180px 1fr 72px;
+  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr) 64px;
   align-items: center;
   gap: 10px;
   font-size: 13px;
@@ -583,8 +609,12 @@ onBeforeUnmount(() => {
 
 .uba-grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 16px;
+}
+
+.uba-grid-2 > * {
+  min-width: 0;
 }
 
 .uba-stat {
@@ -606,5 +636,40 @@ onBeforeUnmount(() => {
 
 .uba-comp-tables {
   margin-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .uba-page {
+    padding: 8px;
+  }
+
+  .uba-page :deep(.el-card__body) {
+    padding: 12px;
+  }
+
+  .uba-filters {
+    width: 100%;
+  }
+
+  .uba-date {
+    width: 100%;
+  }
+
+  .uba-select {
+    width: calc(50% - 4px);
+  }
+
+  .uba-kpis {
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 8px;
+  }
+
+  .uba-kpi-value {
+    font-size: 18px;
+  }
+
+  .uba-trend {
+    height: 240px;
+  }
 }
 </style>
