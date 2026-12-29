@@ -276,6 +276,16 @@
             <el-option v-for="o in pgOpponentChoices" :key="o.id" :label="o.name" :value="o.id" />
           </el-select>
         </el-form-item>
+        <el-form-item :label="t('portal.myTeam.privateGames.battingOrderLabel')">
+          <el-radio-group v-model="pgForm.battingFirst" data-testid="pg-batting-order">
+            <el-radio :value="false" data-testid="pg-batting-second">
+              {{ t('portal.myTeam.privateGames.battingSecond') }}
+            </el-radio>
+            <el-radio :value="true" data-testid="pg-batting-first">
+              {{ t('portal.myTeam.privateGames.battingFirst') }}
+            </el-radio>
+          </el-radio-group>
+        </el-form-item>
         <el-form-item :label="t('portal.myTeam.privateGames.timeLabel')">
           <el-date-picker
             v-model="pgForm.gameTime"
@@ -392,7 +402,7 @@ const pgOpponents = ref([]);
 const pgError = ref(null);
 const pgDialogVisible = ref(false);
 const pgSubmitting = ref(false);
-const pgForm = reactive({ awayTeamId: null, gameTime: '', venue: '' });
+const pgForm = reactive({ awayTeamId: null, battingFirst: false, gameTime: '', venue: '' });
 // 快录闸门（任务 #40 拍板口径）：quick 路由守卫同款判定，防死路预判
 const canQuickRecord = computed(() => hasQuickRecordGate(auth.user, (code) => auth.hasPerm(code)));
 const pgOpponentChoices = computed(() => (pgOpponents.value ?? []).filter((o) => o.id !== props.team.id));
@@ -678,14 +688,19 @@ function pgScore(g) {
   return '— : —';
 }
 
-// 任务 #72（M3 收尾）：私人比赛写入仅主队——客队场次（本队为客队）非 final 不渲染「继续记录」
-// （后端写守卫对客队 403，渲染层前置拦截防死路；final 场次的「查看记录表」按钮不受影响，客队可查看）
+// 归属判定：本队 owner 私人赛事（eventId === 本队私人赛事 eventId）内的比赛才可继续记录/写入；
+// 归属队（创建方）可为后攻主队或先攻客队，对方场次只读（后端写守卫按 owner_team_id 判定，渲染层前置拦截防死路）
+function isOwnedPrivateGame(g) {
+  return g?.eventId != null && pgEventId.value != null && g.eventId === pgEventId.value;
+}
+
 function canContinueRecord(g) {
-  return g?.homeTeamId === props.team.id && (g?.status === 'live' || g?.status === 'scheduled');
+  return isOwnedPrivateGame(g) && (g?.status === 'live' || g?.status === 'scheduled');
 }
 
 function openCreateDialog() {
   pgForm.awayTeamId = null;
+  pgForm.battingFirst = false;
   pgForm.gameTime = '';
   pgForm.venue = '';
   pgDialogVisible.value = true;
@@ -698,7 +713,15 @@ async function submitPrivateGame() {
   }
   pgSubmitting.value = true;
   try {
-    const payload = { homeTeamId: props.team.id, awayTeamId: pgForm.awayTeamId };
+    // 归属队（ownerTeamId）=本队（创建方）；主客按所选的先后攻落库：我方先攻→客队，我方后攻→主队
+    const myTeamId = props.team.id;
+    const opponentTeamId = pgForm.awayTeamId;
+    const myBatFirst = pgForm.battingFirst === true;
+    const payload = {
+      ownerTeamId: myTeamId,
+      homeTeamId: myBatFirst ? opponentTeamId : myTeamId,
+      awayTeamId: myBatFirst ? myTeamId : opponentTeamId
+    };
     if (pgForm.gameTime) payload.gameTime = pgForm.gameTime;
     if (pgForm.venue) payload.venue = pgForm.venue;
     const res = await gameApi.createPrivate(payload);
@@ -718,10 +741,10 @@ async function submitPrivateGame() {
 }
 
 function goQuickRecord(g) {
-  // 任务 #73（M3 聚合）：games 含客队参赛场次，每场 eventId 可能不同——按项取，不用全局 pgEventId
+  // 任务 #73（M3 聚合）：games 含他队私人赛事场次，每场 eventId 可能不同——按项取，不用全局 pgEventId
   if (g?.eventId == null || g?.id == null) return;
-  // 任务 #72（M3 收尾）：客队场次写入会被后端 403——渲染层已滤「继续记录」，跳转兜底 return
-  if (g?.homeTeamId !== props.team.id) return;
+  // 非本队归属赛事场次写入会被后端 403——渲染层已滤「继续记录」，跳转兜底 return
+  if (!isOwnedPrivateGame(g)) return;
   if (!canQuickRecord.value) {
     ElMessage.warning(t('portal.myTeam.privateGames.noQuickAccess'));
     return;

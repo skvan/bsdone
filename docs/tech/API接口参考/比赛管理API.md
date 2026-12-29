@@ -636,8 +636,8 @@ EventService --> EventRepository
 
 ### POST /game/private（快录新建私人比赛）
 
-- 权限（`ResourceGuard.assertCanCreatePrivateGame`）：不受限 admin 直通；受限身份须同时满足 `quick_record` 功能授权 ＋ 操作者绑定球队含主队（homeTeamId），否则 403「无权创建私人比赛」。本端点未登记 `sys_api`（`ApiPermissionService` 对未登记路径默认放行），服务层守卫是唯一权限闸门。
-- 请求体：`homeTeamId`（主队＝操作者绑定球队，必填）、`awayTeamId`（对手，必填；校验本租户存在、未软删、与主队互异）、`gameTime`（可选 String）、`venue`（可选）、`remark`（可选）；`gameday` 由后端从 `gameTime` 前 10 字符派生。
+- 权限（`ResourceGuard.assertCanCreatePrivateGame(ownerTeamId)`）：不受限 admin 直通；受限身份须同时满足 `quick_record` 功能授权 ＋ 归属球队 `ownerTeamId`（创建方/可写方，可为主队或客队）∈ 自有球队集合，否则 403「无权创建私人比赛」。本端点未登记 `sys_api`（`ApiPermissionService` 对未登记路径默认放行），服务层守卫是唯一权限闸门。
+- 请求体：`homeTeamId`（主队＝后攻，必填）、`awayTeamId`（客队＝先攻，必填；校验本租户存在、未软删、与主队互异）、`ownerTeamId`（归属球队＝创建方/可写方，可选，缺省=homeTeamId；须为主队或客队之一，否则 400「归属球队必须是主队或客队之一」；**本队先攻时传 `ownerTeamId=awayTeamId`**，私人赛事仍挂创建方球队）、`gameTime`（可选 String）、`gameday`（可选，缺省由 `gameTime` 前 10 字符派生）、`venue`（可选）、`stadiumId`（可选 Long）。
 - 固定行为：挂 `getOrCreateTeamPrivateEvent` 的私人赛事；`status='scheduled'`、比分 0:0、`gameMode` 沿用赛事值、赛制字段走 `normalizeTournamentFields`；**旁路 `assertGameTeamsEligible` 报名门槛**（私人赛事无报名流程），主客两队幂等补登 `bs_event_team`（status=confirmed）。
 - 返回：`Result.ok({id, eventId})`——前端直接跳快速记录页 `events/:eventId/games/:gameId/quick`（路由守卫 `meta.feature=quick_record` 走 `hasQuickRecordGate`）。
 - 参考：`GameApi.java:157-167`、`GameService.java:629`
@@ -668,10 +668,10 @@ EventService --> EventRepository
 
 ### 归属校验与可见性
 
-- 写入守卫（`ResourceGuard.hasQuickRecordGrantForGame`）：比赛所属赛事 `event_scope=team_private` 时，quick_record 通道要求操作者绑定球队含**主队**才可写（save-live / live-snapshot / lineup-snapshot 全走此守卫）；正式比赛沿用既有「或」口径不变；不受限 admin 直通。读取端（PR #813 评审 Minor 7 修正：原描述「限主队∨客队∨admin」与实现不符）：比赛详情 `GET /game/{id}` 与 live-snapshot 读在非 manage 上下文按 id 直达宽读（仅存在性/租户校验，无主队∨客队限制，弱边界与下方「公开记分页按比赛 ID 直达仍可看」标注同源）；管理上下文名册/球员统计由既有 manage 域查询（visibleEventIds 可见域）天然包含。
+- 写入守卫（`ResourceGuard.hasQuickRecordGrantForGame` / `canManageGameByTeam`）：比赛所属赛事 `event_scope=team_private` 时，按**归属队**（`bs_event.owner_team_id`，历史数据缺省回退主队）判定——归属队（创建方，可为主队＝后攻或客队＝先攻）绑定账号可写，对方只读（save-live / live-snapshot / lineup-snapshot 全走此守卫）；正式比赛沿用既有「或」口径不变；不受限 admin 直通。读取端（PR #813 评审 Minor 7 修正：原描述「限主队∨客队∨admin」与实现不符）：比赛详情 `GET /game/{id}` 与 live-snapshot 读在非 manage 上下文按 id 直达宽读（仅存在性/租户校验，无主队∨客队限制，弱边界与下方「公开记分页按比赛 ID 直达仍可看」标注同源）；管理上下文名册/球员统计由既有 manage 域查询（visibleEventIds 可见域）天然包含。
 - 赛事级可见（visibleEventIds）：私人比赛创建时主客两队幂等补登 `bs_event_team`（confirmed），`ScopeQuerySupport.visibleEventIds` 的「球队参赛派生」天然覆盖主客两队绑定账号——`GameService.get/list` 管理上下文可见性零特判，前端比赛列表/快录入口自然可见。
 - 门户 404 收口（D1）：`EventService.get` 非 manage 上下文对 `team_private` 返回 404（`EventService.java:129`）；`GameService.list` 带 `eventId` 且非 manage 上下文命中 `team_private` 赛事返回空列表（`GameService.java:155`，不泄露）；PR #813 评审 Major 3 后非 manage 上下文进一步在列表 spec 中统一排除 `team_private` 赛事（`GameService.java:171/191`），不带 eventId 的门户聚合路径（teamId/eventIds）同样不泄露。
-- 任务 #73 边界修复：B1 `EventRegistrationService.eventRestricted` 对 `team_private` 直接 false（方案 A 补登行不再锁死快录选人池/阵容/统计首记/名单链路，性能：先 exists 快判，仅已判 restricted 场景多一次 findById 主键查）；B2 `ResourceGuard.assertCanManageGame` team 分支对私人比赛仅放行主队（客队负责人 403）；M1 公开个人主页 `ClubhouseService.confirmedEvents` 过滤私人赛事（primaryEventName/standing 连带不命中）；M2 `listEventTeams` 非 manage 上下文命中私人赛事返回 404（roster 端点放行，私人赛空池无实质泄露）；m3 `listTeamRegistrations` 过滤私人赛事行（报名列表语义不含私人赛）；M4（PR #813 Major 5 更新）：`getOrCreateTeamPrivateEvent`「查+建」整体进 REQUIRES_NEW 独立事务（冲突异常自然传播触发内层 rollback-on-exception，外层事务不受殃及），winner 重查再开一层 REQUIRES_NEW（PG 同事务 aborted 25P02 不可重查）；并发首建幂等成功，真实链路不再 500。
+- 任务 #73 边界修复：B1 `EventRegistrationService.eventRestricted` 对 `team_private` 直接 false（方案 A 补登行不再锁死快录选人池/阵容/统计首记/名单链路，性能：先 exists 快判，仅已判 restricted 场景多一次 findById 主键查）；B2 `ResourceGuard.assertCanManageGame` team 分支对私人比赛仅放行归属队（`owner_team_id`，历史缺省回退主队；归属方＝创建方可为主队或客队，对方负责人 403）；M1 公开个人主页 `ClubhouseService.confirmedEvents` 过滤私人赛事（primaryEventName/standing 连带不命中）；M2 `listEventTeams` 非 manage 上下文命中私人赛事返回 404（roster 端点放行，私人赛空池无实质泄露）；m3 `listTeamRegistrations` 过滤私人赛事行（报名列表语义不含私人赛）；M4（PR #813 Major 5 更新）：`getOrCreateTeamPrivateEvent`「查+建」整体进 REQUIRES_NEW 独立事务（冲突异常自然传播触发内层 rollback-on-exception，外层事务不受殃及），winner 重查再开一层 REQUIRES_NEW（PG 同事务 aborted 25P02 不可重查）；并发首建幂等成功，真实链路不再 500。
 - 弱边界（PR 标注）：公开记分页按比赛 ID 直达仍可看——产品口径「不进全库资料」已由统计收口达成，记分表展示不属数据边界。
 - MY TEAM 展示：球员数据 tab 顶部「私人纪录」分区（比赛列表：时间/对手/状态/比分；live/scheduled「继续记录」跳快录，final「查看记录表」跳 AdminGameDetail）＋「正式数据」区块分区展示；i18n 五语 `portal.myTeam.privateGames`。admin 赛程列表（Games）不需改动（admin 不受限天然可见）。
 

@@ -33,6 +33,7 @@ import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.Game;
+import com.bsball.model.dto.PrivateGameCreateDTO;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GameFieldingPosStatRepository;
 import com.bsball.repository.GamePlayerStatRepository;
@@ -125,7 +126,7 @@ class GameServicePrivateGameTest {
         when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID)).thenReturn(privateEvent());
         when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(AWAY_ID);
         body.setGameTime("2026-12-20 14:00:00");
@@ -157,7 +158,7 @@ class GameServicePrivateGameTest {
         when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID)).thenReturn(privateEvent());
         when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(AWAY_ID);
         body.setGameTime("2026-12-20 14:00:00");
@@ -166,6 +167,48 @@ class GameServicePrivateGameTest {
         Game saved = service.createPrivateGame(body);
 
         assertEquals("2026-12-21", saved.getGameday());
+    }
+
+    @Test
+    @DisplayName("建赛（本队先攻）：ownerTeamId=客队（创建方）→ 赛事仍挂创建方私人赛事，主客按真实先后攻落库")
+    void createPrivateGame_ownerAway_createsEventForOwnerAndKeepsHomeAway() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, AWAY_ID)).thenReturn(privateEvent());
+        when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
+
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
+        body.setOwnerTeamId(AWAY_ID);
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(AWAY_ID);
+
+        Game saved = service.createPrivateGame(body);
+
+        assertEquals(HOME_ID, saved.getHomeTeamId().longValue());
+        assertEquals(AWAY_ID, saved.getAwayTeamId().longValue());
+        verify(resourceGuard).assertCanCreatePrivateGame(AWAY_ID);
+        verify(eventRegistrationService, never()).getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID);
+        verify(eventRegistrationService).getOrCreateTeamPrivateEvent(TENANT_ID, AWAY_ID);
+        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, HOME_ID);
+        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, AWAY_ID);
+    }
+
+    @Test
+    @DisplayName("建赛：归属球队非主/客之一 → 400 且不触达守卫/私人赛事/落库")
+    void createPrivateGame_ownerNotInMatch_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
+        body.setOwnerTeamId(300L);
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(AWAY_ID);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.createPrivateGame(body));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("归属球队必须是主队或客队之一", ex.getMessage());
+        verify(resourceGuard, never()).assertCanCreatePrivateGame(any());
+        verify(eventRegistrationService, never()).getOrCreateTeamPrivateEvent(anyLong(), any());
+        verify(gameRepository, never()).save(any(Game.class));
     }
 
     // ===== 校验链传播 =====
@@ -177,7 +220,7 @@ class GameServicePrivateGameTest {
         doThrow(new BusinessException(400, "对手球队不能与本队相同"))
                 .when(eventRegistrationService).assertPrivateGameTeams(TENANT_ID, HOME_ID, HOME_ID);
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(HOME_ID);
 
@@ -195,7 +238,7 @@ class GameServicePrivateGameTest {
         doThrow(new BusinessException(403, "无权创建私人比赛"))
                 .when(resourceGuard).assertCanCreatePrivateGame(HOME_ID);
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(AWAY_ID);
 

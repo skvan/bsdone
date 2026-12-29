@@ -30,6 +30,7 @@ package com.bsball.api;
 import com.bsball.common.PageResult;
 import com.bsball.common.Result;
 import com.bsball.model.dto.GameResponseDTO;
+import com.bsball.model.dto.PrivateGameCreateDTO;
 import com.bsball.model.dto.EarnedRunDecisionAdjustRequest;
 import com.bsball.model.dto.EarnedRunDecisionListDTO;
 import com.bsball.model.dto.EarnedRunHalfInningRequest;
@@ -147,15 +148,16 @@ public class GameApi {
 
     /**
      * 任务 #70（数据边界二期）：快录新建私人比赛（MY TEAM 入口）。
-     * <p>参数：homeTeamId（主队＝操作者绑定球队）/awayTeamId（必选，他队）必填；
-     * gameTime/gameday/venue/stadiumId 可选。固定：挂球队私人赛事（eventScope=team_private）、
-     * status=scheduled、比分 0；跳过正式赛程的报名门槛（assertGameTeamsEligible）。</p>
+     * <p>参数：homeTeamId（主队＝后攻）/awayTeamId（客队＝先攻）必填、互异；
+     * ownerTeamId（归属球队＝创建方/可写方，可选，缺省=homeTeamId）须为主/客之一——本队先攻时
+     * 传 ownerTeamId=awayTeamId（私人赛事仍挂在创建方球队下，而非主队）；gameTime/gameday/venue/stadiumId 可选。
+     * 固定：挂球队私人赛事（eventScope=team_private）、status=scheduled、比分 0；跳过正式赛程的报名门槛（assertGameTeamsEligible）。</p>
      * <p>权限：服务层 ResourceGuard.assertCanCreatePrivateGame 是唯一闸门
-     * （unrestricted 直通；受限须 quick_record 授权＋主队 ∈ 自有球队集合）。
+     * （unrestricted 直通；受限须 quick_record 授权＋归属队 ∈ 自有球队集合）。
      * 返回 gameId＋eventId 供前端直接跳快录页（events/:eventId/games/:gameId/quick）。</p>
      */
     @PostMapping(value={"/private"})
-    public Result<Map<String, Object>> createPrivate(@RequestBody Game body) {
+    public Result<Map<String, Object>> createPrivate(@RequestBody PrivateGameCreateDTO body) {
         Game created = this.gameService.createPrivateGame(body);
         return Result.ok(Map.of("id", created.getId(), "eventId", created.getEventId()));
     }
