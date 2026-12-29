@@ -97,7 +97,27 @@ test('新建对话框契约：对手必选（同租户下拉滤本队）＋先�
   assert.ok(src.includes('if (pgForm.venue) payload.venue = pgForm.venue;'), '缺少可选 venue 条件封装');
 });
 
-test('business.js 端点契约：POST /game/private ＋ GET /team/{id}/private-games（manage 头）', () => {
+test('私人纪录删除：归属场次可删（确认后 DELETE /game/private/:id 并刷新列表与数据区）', () => {
+  const src = read('../src/components/portal/myteam/MyTeamStatsPanel.vue');
+  for (const need of [
+    'data-testid="pg-delete"',
+    'canQuickRecord && isOwnedPrivateGame(g)',
+    'deletePrivateGame(g)',
+    'ElMessageBox.confirm(',
+    "t('portal.myTeam.privateGames.deleteConfirm')",
+    "t('portal.myTeam.privateGames.deleteConfirmTitle')",
+    'gameApi.deletePrivate(g.id)',
+    "t('portal.myTeam.privateGames.deleted')",
+    'await loadPrivateGames();',
+    'await load();'
+  ]) {
+    assert.ok(src.includes(need), `缺少删除接线：${need}`);
+  }
+  const api = read('../src/api/business.js');
+  assert.ok(api.includes('deletePrivate: (id) => del(`/api/game/private/${id}`)'), '缺少 deletePrivate 端点封装');
+});
+
+test('business.js 端点契约：POST /game/private ＋ DELETE /game/private/{id} ＋ GET /team/{id}/private-games（manage 头）', () => {
   const src = read('../src/api/business.js');
   assert.ok(src.includes("post('/api/game/private', data)"), '缺少 createPrivate 端点');
   assert.ok(
@@ -143,7 +163,7 @@ test('数据区标题按口径分流（officialSection/privateSection）接入',
 
 test('i18n 五语同步：privateGames 命名空间（简体基准文案「私人」命名）', () => {
   const zhCn = read('../src/locales/zh-CN.json');
-  for (const need of ['"privateGames"', '私人纪录', '新建私人比赛', '继续记录', '查看记录表', '"officialSection"', '正式数据']) {
+  for (const need of ['"privateGames"', '私人纪录', '新建私人比赛', '继续记录', '查看记录表', '删除确认', '"officialSection"', '正式数据']) {
     assert.ok(zhCn.includes(need), `zh-CN 缺少：${need}`);
   }
   assert.ok(!zhCn.includes('私有比赛'), '命名统一「私人」，不得用「私有」');
@@ -154,7 +174,8 @@ test('i18n 五语同步：privateGames 命名空间（简体基准文案「私�
     'statusFinal', 'statusCancelled', 'continueRecord', 'viewRecordSheet', 'dialogTitle',
     'opponentLabel', 'opponentPlaceholder', 'battingOrderLabel', 'battingFirst', 'battingSecond',
     'timeLabel', 'venueLabel', 'submit', 'cancel',
-    'chooseOpponent', 'created', 'noQuickAccess', 'noMenuAccess'];
+    'chooseOpponent', 'created', 'noQuickAccess', 'noMenuAccess',
+    'delete', 'deleteConfirmTitle', 'deleteConfirm', 'deleted', 'deleteFailed'];
   for (const lang of ['zh-TW', 'en', 'ja', 'ko']) {
     const src = read(`../src/locales/${lang}.json`);
     for (const key of keys) {

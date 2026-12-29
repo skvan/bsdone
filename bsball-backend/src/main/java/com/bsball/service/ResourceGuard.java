@@ -140,6 +140,21 @@ public class ResourceGuard {
     }
 
     /**
+     * 任务 #70：快录删除私人比赛写保护（DELETE /game/private/{id}）——与创建同闸门口径
+     * （quick_record 授权＋归属队 ∈ 自有球队集合；不受限直通），仅拒绝文案改为删除语义。
+     */
+    public void assertCanDeletePrivateGame(Long ownerTeamId) {
+        try {
+            assertCanCreatePrivateGame(ownerTeamId);
+        } catch (BusinessException e) {
+            if (e.getCode() == 403) {
+                throw new BusinessException(403, "无权删除该比赛");
+            }
+            throw e;
+        }
+    }
+
+    /**
      * 快速纪录通道写保护（任务 #36）：与既有管理权判定为「或」关系。
      * <p>先走 {@link #assertCanManageGame}（不受限 / 联盟 / 球队维度）；被拒时，
      * 若当前账号在本租户已被授予 quick_record 功能，且比赛属本租户、已关联赛事，则放行。</p>

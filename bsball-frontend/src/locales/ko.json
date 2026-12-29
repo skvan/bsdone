@@ -851,7 +851,12 @@
         "created": "비공개 경기가 생성되었습니다. 빠른 기록으로 이동합니다",
         "createFailed": "생성 실패",
         "noQuickAccess": "이 계정에는 빠른 기록 권한이 없습니다",
-        "noMenuAccess": "이 계정에는 대회 메뉴 권한이 없어 기록표를 볼 수 없습니다"
+        "noMenuAccess": "이 계정에는 대회 메뉴 권한이 없어 기록표를 볼 수 없습니다",
+        "delete": "삭제",
+        "deleteConfirmTitle": "삭제 확인",
+        "deleteConfirm": "이 경기를 삭제할까요? 삭제 후 복구할 수 없으며 관련 기록이 더 이상 표시되지 않습니다.",
+        "deleted": "삭제됨",
+        "deleteFailed": "삭제 실패"
       },
       "import": {
         "title": "선수 일괄 가져오기",

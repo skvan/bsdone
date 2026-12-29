@@ -878,7 +878,12 @@
         "created": "Private game created. Opening quick record…",
         "createFailed": "Failed to create",
         "noQuickAccess": "This account has no quick record permission",
-        "noMenuAccess": "This account has no events menu permission; cannot view the record sheet"
+        "noMenuAccess": "This account has no events menu permission; cannot view the record sheet",
+        "delete": "Delete",
+        "deleteConfirmTitle": "Delete Game",
+        "deleteConfirm": "Delete this game? This cannot be undone and related records will no longer be shown.",
+        "deleted": "Deleted",
+        "deleteFailed": "Failed to delete"
       },
       "import": {
         "title": "Bulk Import Players",

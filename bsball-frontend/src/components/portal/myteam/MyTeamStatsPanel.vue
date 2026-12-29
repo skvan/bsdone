@@ -47,6 +47,17 @@
             >
               {{ t('portal.myTeam.privateGames.viewRecordSheet') }}
             </el-button>
+            <el-button
+              v-if="canQuickRecord && isOwnedPrivateGame(g)"
+              size="small"
+              plain
+              type="danger"
+              :loading="pgDeletingId === g.id"
+              data-testid="pg-delete"
+              @click="deletePrivateGame(g)"
+            >
+              {{ t('portal.myTeam.privateGames.delete') }}
+            </el-button>
           </span>
         </li>
       </ul>
@@ -328,7 +339,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Setting } from '@element-plus/icons-vue';
 import { PortalLeadersTable } from '../statsEventCascade.js';
 import AdminPagination from '../../admin/AdminPagination.js';
@@ -402,6 +413,7 @@ const pgOpponents = ref([]);
 const pgError = ref(null);
 const pgDialogVisible = ref(false);
 const pgSubmitting = ref(false);
+const pgDeletingId = ref(null);
 const pgForm = reactive({ awayTeamId: null, battingFirst: false, gameTime: '', venue: '' });
 // 快录闸门（任务 #40 拍板口径）：quick 路由守卫同款判定，防死路预判
 const canQuickRecord = computed(() => hasQuickRecordGate(auth.user, (code) => auth.hasPerm(code)));
@@ -737,6 +749,35 @@ async function submitPrivateGame() {
     ElMessage.error(e?.message ?? t('portal.myTeam.privateGames.createFailed'));
   } finally {
     pgSubmitting.value = false;
+  }
+}
+
+// 删除本队归属的私人比赛（误建/重复场次清理）：二次确认 → DELETE /game/private/{id} → 刷新列表与数据区
+async function deletePrivateGame(g) {
+  if (!g?.id || !isOwnedPrivateGame(g)) return;
+  try {
+    await ElMessageBox.confirm(
+      t('portal.myTeam.privateGames.deleteConfirm'),
+      t('portal.myTeam.privateGames.deleteConfirmTitle'),
+      {
+        confirmButtonText: t('portal.myTeam.privateGames.delete'),
+        cancelButtonText: t('portal.myTeam.privateGames.cancel'),
+        type: 'warning'
+      }
+    );
+  } catch {
+    return;
+  }
+  pgDeletingId.value = g.id;
+  try {
+    await gameApi.deletePrivate(g.id);
+    ElMessage.success(t('portal.myTeam.privateGames.deleted'));
+    await loadPrivateGames();
+    await load();
+  } catch (e) {
+    ElMessage.error(e?.message ?? t('portal.myTeam.privateGames.deleteFailed'));
+  } finally {
+    pgDeletingId.value = null;
   }
 }
 
