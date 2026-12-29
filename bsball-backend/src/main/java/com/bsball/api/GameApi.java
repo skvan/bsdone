@@ -162,6 +162,18 @@ public class GameApi {
         return Result.ok(Map.of("id", created.getId(), "eventId", created.getEventId()));
     }
 
+    /**
+     * 快录删除私人比赛（MY TEAM 私人纪录列表「删除」入口）。
+     * <p>仅 team_private 赛事下的比赛；按归属队鉴权（与创建同闸门
+     * {@link ResourceGuard#assertCanCreatePrivateGame}：不受限 admin 直通；受限须 quick_record 授权＋归属队 ∈ 自有球队集合），
+     * 归属方可删、对方只读/403。软删（deletedAt/deletedBy），不设 platformOwned。未登记 sys_api（同 POST /game/private）。</p>
+     */
+    @DeleteMapping(value={"/private/{id}"})
+    public Result<Object> deletePrivate(@PathVariable Long id) {
+        this.gameService.deletePrivateGame(id);
+        return Result.ok(Map.of());
+    }
+
     @PutMapping(value={"/update/{id}"})
     public Result<Object> update(@PathVariable Long id, @RequestBody @Valid Game body) {
         this.gameService.update(id, body);

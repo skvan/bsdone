@@ -878,7 +878,12 @@
         "created": "私人比赛已创建，即将进入快速记录",
         "createFailed": "创建失败",
         "noQuickAccess": "当前账号未获快速记录权限",
-        "noMenuAccess": "当前账号未获赛事菜单权限，无法查看记录表"
+        "noMenuAccess": "当前账号未获赛事菜单权限，无法查看记录表",
+        "delete": "删除",
+        "deleteConfirmTitle": "删除确认",
+        "deleteConfirm": "确定删除该场比赛吗？删除后不可恢复，相关记录将不再显示。",
+        "deleted": "已删除",
+        "deleteFailed": "删除失败"
       },
       "import": {
         "title": "批量导入球员",

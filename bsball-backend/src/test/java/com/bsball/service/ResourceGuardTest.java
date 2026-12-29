@@ -461,6 +461,34 @@ class ResourceGuardTest {
                 () -> guard.assertCanCreatePrivateGame(100L)).getCode());
     }
 
+    @Test
+    @DisplayName("删私人赛守卫：无 quick_record 授权/非归属队 → 403「无权删除该比赛」（与创建同口径）")
+    void deletePrivateGame_forbidden_usesDeleteMessage() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> guard.assertCanDeletePrivateGame(100L));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("无权删除该比赛", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("删私人赛守卫：受限＋quick_record 授权＋归属队 ∈ 自有球队 → 放行")
+    void deletePrivateGame_restrictedOwnTeam_passes() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertDoesNotThrow(() -> guard.assertCanDeletePrivateGame(100L));
+    }
+
     // ------------------------------------------------------------------ assertCanRecordGame：私人比赛归属收紧（任务 #70 数据边界二期）
 
     @Test

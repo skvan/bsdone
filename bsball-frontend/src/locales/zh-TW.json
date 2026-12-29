@@ -878,7 +878,12 @@
         "created": "私人比賽已建立，即將進入快速記錄",
         "createFailed": "建立失敗",
         "noQuickAccess": "目前帳號未獲快速記錄權限",
-        "noMenuAccess": "目前帳號未獲賽事選單權限，無法查看記錄表"
+        "noMenuAccess": "目前帳號未獲賽事選單權限，無法查看記錄表",
+        "delete": "刪除",
+        "deleteConfirmTitle": "刪除確認",
+        "deleteConfirm": "確定刪除該場比賽嗎？刪除後不可恢復，相關紀錄將不再顯示。",
+        "deleted": "已刪除",
+        "deleteFailed": "刪除失敗"
       },
       "import": {
         "title": "批次匯入球員",

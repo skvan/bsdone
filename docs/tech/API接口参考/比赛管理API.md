@@ -642,6 +642,15 @@ EventService --> EventRepository
 - 返回：`Result.ok({id, eventId})`——前端直接跳快速记录页 `events/:eventId/games/:gameId/quick`（路由守卫 `meta.feature=quick_record` 走 `hasQuickRecordGate`）。
 - 参考：`GameApi.java:157-167`、`GameService.java:629`
 
+### DELETE /game/private/{id}（快录删除私人比赛，2026-12-29）
+
+- 用途：MY TEAM 私人纪录列表「删除」入口，删除本队归属私人赛事下的比赛（误建/重复场次清理）。
+- 权限（`ResourceGuard.assertCanDeletePrivateGame(ownerTeamId)`，与创建 `assertCanCreatePrivateGame` 同闸门口径，仅拒绝文案为删除语义）：不受限 admin 直通；受限身份须 `quick_record` 功能授权 ＋ 归属队（`owner_team_id`，历史缺省回退主队）∈ 自有球队集合；归属方可删、对方 403「无权删除该比赛」。未登记 `sys_api`（同 `POST /game/private`），服务层守卫为唯一权限边界。
+- 校验：比赛不存在/已删除 → 幂等返回 `Result.ok({})`；跨租户或赛事不可用 → 403「无权删除该比赛」；非 `event_scope=team_private` 赛事 → 400「仅可删除私人比赛」。
+- 行为：软删（`deleted_at`/`deleted_by`），**不设 `platform_owned`**（非「归还平台」语义；正式比赛的管理端删除仍走 `DELETE /game/delete/{id}`）。
+- 返回：`Result.ok({})`。
+- 参考：`GameApi.deletePrivate`、`GameService.deletePrivateGame`
+
 ### GET /team/{teamId}/private-games（MY TEAM 私人纪录分区数据源）
 
 - 守卫：`assertCanManageTeam(teamId)`——依据 EffectiveScope（不受限 admin 直通；受限身份须绑定球队含 teamId，否则 403），与是否显式传 `X-Scope-Context: manage` 头无关；该头仅影响 player-stats 等端点的口径分流与窄读（任务 #815 评审：原表述不准确）。
@@ -673,7 +682,7 @@ EventService --> EventRepository
 - 门户 404 收口（D1）：`EventService.get` 非 manage 上下文对 `team_private` 返回 404（`EventService.java:129`）；`GameService.list` 带 `eventId` 且非 manage 上下文命中 `team_private` 赛事返回空列表（`GameService.java:155`，不泄露）；PR #813 评审 Major 3 后非 manage 上下文进一步在列表 spec 中统一排除 `team_private` 赛事（`GameService.java:171/191`），不带 eventId 的门户聚合路径（teamId/eventIds）同样不泄露。
 - 任务 #73 边界修复：B1 `EventRegistrationService.eventRestricted` 对 `team_private` 直接 false（方案 A 补登行不再锁死快录选人池/阵容/统计首记/名单链路，性能：先 exists 快判，仅已判 restricted 场景多一次 findById 主键查）；B2 `ResourceGuard.assertCanManageGame` team 分支对私人比赛仅放行归属队（`owner_team_id`，历史缺省回退主队；归属方＝创建方可为主队或客队，对方负责人 403）；M1 公开个人主页 `ClubhouseService.confirmedEvents` 过滤私人赛事（primaryEventName/standing 连带不命中）；M2 `listEventTeams` 非 manage 上下文命中私人赛事返回 404（roster 端点放行，私人赛空池无实质泄露）；m3 `listTeamRegistrations` 过滤私人赛事行（报名列表语义不含私人赛）；M4（PR #813 Major 5 更新）：`getOrCreateTeamPrivateEvent`「查+建」整体进 REQUIRES_NEW 独立事务（冲突异常自然传播触发内层 rollback-on-exception，外层事务不受殃及），winner 重查再开一层 REQUIRES_NEW（PG 同事务 aborted 25P02 不可重查）；并发首建幂等成功，真实链路不再 500。
 - 弱边界（PR 标注）：公开记分页按比赛 ID 直达仍可看——产品口径「不进全库资料」已由统计收口达成，记分表展示不属数据边界。
-- MY TEAM 展示：球员数据 tab 顶部「私人纪录」分区（比赛列表：时间/对手/状态/比分；live/scheduled「继续记录」跳快录，final「查看记录表」跳 AdminGameDetail）＋「正式数据」区块分区展示；i18n 五语 `portal.myTeam.privateGames`。admin 赛程列表（Games）不需改动（admin 不受限天然可见）。
+- MY TEAM 展示：球员数据 tab 顶部「私人纪录」分区（比赛列表：时间/对手/状态/比分；live/scheduled「继续记录」跳快录，final「查看记录表」跳 AdminGameDetail；本队归属且有快录权限的场次另有「删除」按钮——二次确认后 `DELETE /game/private/{id}` 并刷新列表/数据区）＋「正式数据」区块分区展示；i18n 五语 `portal.myTeam.privateGames`。admin 赛程列表（Games）不需改动（admin 不受限天然可见）。
 
 ---
 

@@ -671,6 +671,42 @@ public class GameService {
         return saved;
     }
 
+    /**
+     * 快录删除私人比赛（MY TEAM 私人纪录列表「删除」入口）。
+     * <p>仅允许删除 team_private 赛事下的比赛（正式比赛走管理端 /game/delete/{id}）；按归属队（owner_team_id，
+     * 缺省回退主队）鉴权——{@link ResourceGuard#assertCanDeletePrivateGame} 与创建同口径
+     * （不受限 admin 直通；受限须 quick_record 授权＋归属队 ∈ 自有球队集合），归属方可删、对方 403「无权删除该比赛」。</p>
+     * <p>软删（deletedAt/deletedBy）且不设 platformOwned（非「归还平台」语义）；不存在/已删除幂等返回。</p>
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public void deletePrivateGame(Long id) {
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        Game existing = this.gameRepository.findById(id).orElse(null);
+        if (existing == null || existing.getDeletedAt() != null) {
+            return;
+        }
+        if (!Objects.equals(existing.getTenantId(), tid)) {
+            throw new BusinessException(403, "无权删除该比赛");
+        }
+        Event ev = existing.getEventId() == null ? null : this.eventRepository.findById(existing.getEventId()).orElse(null);
+        if (ev == null || ev.getDeletedAt() != null || !Objects.equals(ev.getTenantId(), tid)) {
+            throw new BusinessException(403, "无权删除该比赛");
+        }
+        if (!Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "仅可删除私人比赛");
+        }
+        Long ownerTeamId = ev.getOwnerTeamId() != null ? ev.getOwnerTeamId() : existing.getHomeTeamId();
+        this.resourceGuard.assertCanDeletePrivateGame(ownerTeamId);
+        this.softDeleteGame(existing);
+    }
+
+    /** 比赛软删（deletedAt/deletedBy + 落库）：管理端删除与快录私人比赛删除共用。 */
+    private void softDeleteGame(Game existing) {
+        existing.setDeletedAt(LocalDateTime.now());
+        existing.setDeletedBy(CurrentUserHolder.get());
+        this.gameRepository.save(existing);
+    }
+
     public Game update(Long id, Game entity) {
         Game existing = this.gameRepository.findById(id).orElse(null);
         if (existing == null || existing.getDeletedAt() != null) {
@@ -792,9 +828,7 @@ public class GameService {
             // 历史数据处置权（spec §6.10）：非超管删除 = 归还（软删 + 平台资产标记），不改 tenant_id
             existing.setPlatformOwned(Boolean.TRUE);
         }
-        existing.setDeletedAt(LocalDateTime.now());
-        existing.setDeletedBy(CurrentUserHolder.get());
-        this.gameRepository.save(existing);
+        this.softDeleteGame(existing);
     }
 
     @Transactional
