@@ -213,6 +213,9 @@ public class EventService {
         ev.setStatus("draft");
         // 报名制关闭：私人比赛不走报名名单门槛（快录阵容选人自然回落全量在役行）
         ev.setRequireRoster(Boolean.FALSE);
+        // bs_event 赛制/积分制 8 列均 NOT NULL（V20261113120000）：与正式建赛事同口径补齐默认值，
+        // 否则 Hibernate 显式插入 NULL → advance_per_group 等约束冲突 → 快录「创建私人比赛」500
+        this.normalizeTournamentConfig(ev);
         return this.eventRepository.save(ev);
     }
 
