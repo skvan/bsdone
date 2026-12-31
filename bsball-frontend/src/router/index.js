@@ -11,6 +11,7 @@ import AccountLogin from '../views/auth/AccountLogin.js';
 import Register from '../views/auth/Register.js';
 import ForgotPassword from '../views/auth/ForgotPassword.js';
 import PlayerClaimInvite from '../views/auth/PlayerClaimInvite.js';
+import WechatCallback from '../views/auth/WechatCallback.vue';
 import Login from '../views/auth/Login.js';
 import Users from '../views/admin/Users.js';
 import Roles from '../views/admin/Roles.js';
@@ -55,6 +56,7 @@ import PortalGameDetail from '../views/portal/PortalGameDetail.js';
 import PortalStadiumDetail from '../views/portal/PortalStadiumDetail.js';
 import PortalAccountProfile from '../views/portal/PortalAccountProfile.js';
 import PortalClubhouse from '../views/portal/PortalClubhouse.vue';
+import PortalMyPage from '../views/portal/PortalMyPage.vue';
 import PortalVisitHitList from '../views/admin/PortalVisitHitList.js';
 import PortalFeedbackList from '../views/admin/PortalFeedbackList.js';
 import IpLocationCache from '../views/admin/IpLocationCache.js';
@@ -124,6 +126,8 @@ const routes = [
     },
     { path: '/404', name: 'NotFound', ...ph('NotFound') },
     { path: '/service-unavailable', name: 'ServiceUnavailable', ...ph('ServiceUnavailable') },
+    // 微信授权回调页（Issue #848）：顶层稳定地址（不依赖租户码），env 回调地址配 <站点>/wechat/callback
+    { path: '/wechat/callback', name: 'WechatCallback', component: WechatCallback, meta: { titleKey: 'wechatAuth.callbackTitle' } },
     // 旧版 /admin/* 直达路径（编译产物中的正则路由）——原行为待 B2 运行态核验，暂回落 404
     { path: '/admin/:pathMatch(.*)*', name: 'LegacyAdminFallback', redirect: '/404' },
     {
@@ -161,6 +165,8 @@ const routes = [
         { path: 'stats', name: 'PortalStats', component: PortalStats },
         { path: 'docs/:id', name: 'PortalAnnouncementDoc', component: AnnouncementDoc },
         { path: 'me', name: 'PortalClubhouse', component: PortalClubhouse, meta: { title: '我的主场', requiresPortalAuth: true } },
+        // Issue #856：MY PAGE 个人赛后数据自录（页内要求已关联球员档案；独立存储，与官方数据隔离）
+        { path: 'my-page', name: 'PortalMyPage', component: PortalMyPage, meta: { titleKey: 'portal.myPage.title', requiresPortalAuth: true } },
         // 任务 #39：MY TEAM（资格闸门在页内用 useMyTeamAccess 判定，无资格导 /me）
         { path: 'my-team', name: 'PortalMyTeam', component: PortalMyTeam, meta: { titleKey: 'portal.myTeam.title', requiresPortalAuth: true } },
         // Issue #770：快速记录独立页（门户内，仅我方球队侧私人维度；资格闸门在页内 useMyTeamAccess）
@@ -207,6 +213,8 @@ const routes = [
             { path: 'monitor/portal-devtools-report', name: 'AdminMonitorPortalDevtoolsReport', component: PortalDevtoolsReportList },
             { path: 'monitor/portal-visit-hit', name: 'AdminMonitorPortalVisitHit', component: PortalVisitHitList },
             { path: 'monitor/portal-feedback', name: 'AdminMonitorPortalFeedback', component: PortalFeedbackList },
+            // 用户行为分析（超管专属）：菜单由后端种子 menu 下发（仅绑 admin 角色），接口 /sys/analytics/* 另有超管守卫
+            { path: 'monitor/user-behavior', name: 'AdminMonitorUserBehavior', component: () => import('../views/admin/UserBehaviorAnalytics.vue'), meta: { title: '用户行为分析' } },
             { path: 'monitor/ip-access-policy', name: 'AdminMonitorIpAccessPolicy', component: IpAccessPolicy },
             { path: 'ip-location-cache', name: 'AdminIpLocationCache', component: IpLocationCache },
             { path: 'leagues', name: 'AdminLeagues', component: Leagues },

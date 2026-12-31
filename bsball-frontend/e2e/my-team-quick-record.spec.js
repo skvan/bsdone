@@ -335,10 +335,38 @@ test('新建私人比赛：选择对手提交 POST /game/private 后跳 quick �
   await page.getByTestId('pg-submit').click();
 
   await expect.poll(() => m.privateCreates.length).toBe(1);
-  expect(m.privateCreates[0]).toMatchObject({ homeTeamId: 12, awayTeamId: 15 });
+  expect(m.privateCreates[0]).toMatchObject({ ownerTeamId: 12, homeTeamId: 12, awayTeamId: 15 });
   await expect(page).toHaveURL(/\/bs-ball\/bs-ball\/admin\/events\/9001\/games\/9001\/quick/, {
     timeout: 15000,
   });
+});
+
+test('新建私人比赛（我方先攻）：选「我方先攻（客队）」提交 → ownerTeamId=本队、主客互换', async ({ page }) => {
+  const m = await openQuickRecord(page);
+  await page.getByTestId('pg-create-btn').click();
+  await page.getByTestId('pg-opponent-select').click();
+  await page.locator('.el-select-dropdown__item:visible', { hasText: '客队E2E' }).click();
+  await page.getByTestId('pg-batting-first').click();
+  await page.getByTestId('pg-submit').click();
+
+  await expect.poll(() => m.privateCreates.length).toBe(1);
+  expect(m.privateCreates[0]).toMatchObject({ ownerTeamId: 12, homeTeamId: 15, awayTeamId: 12 });
+  await expect(page).toHaveURL(/\/bs-ball\/bs-ball\/admin\/events\/9001\/games\/9001\/quick/, {
+    timeout: 15000,
+  });
+});
+
+test('私人纪录删除：本队归属场次可删除（确认后 DELETE /game/private/:id 并刷新列表）', async ({ page }) => {
+  const m = await openQuickRecord(page);
+  const delBtn = page.getByTestId('pg-delete').first();
+  await expect(delBtn).toBeVisible({ timeout: 20000 });
+  await delBtn.click();
+  const box = page.locator('.el-message-box:visible');
+  await expect(box).toContainText('确定删除该场比赛吗');
+  await box.getByRole('button', { name: '删除' }).click();
+  await expect.poll(() => m.privateDeletes.length).toBe(1);
+  expect(m.privateDeletes[0]).toBe(10);
+  await expect(page.getByText('已删除').first()).toBeVisible({ timeout: 10000 });
 });
 
 test('官方数据区标「正式（official）」徽标（MY TEAM 官方视图）', async ({ page }) => {

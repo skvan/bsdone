@@ -13,6 +13,7 @@ import { normalizeCaptchaType as ee } from '../../utils/captchaType';
 import { authApi as W } from '../../api/account';
 import { exportSfc as We } from '../../utils/exportSfc';
 import { accountApi as F } from '../../api/account';
+import WechatAuthEntry from '../../components/portal/WechatAuthEntry.vue';
 import { useTenantRouter as Fe } from '../../composables/useTenantRouter';
 import Ue from '../../components/portal/PortalDragCaptcha.js';
 import '../../styles/legacy/auth-register.css';
@@ -408,7 +409,7 @@ var qe={
         ,{
           default:c(()=>[k(i(o(l)("accountRegister.submit")),1)]),_:1
         }
-        ,8,["loading"]),h("p",la,[k(i(o(l)("accountRegister.hasAccount"))+" ",1),r(E,{
+        ,8,["loading"]),r(WechatAuthEntry,{mode:"register"}),h("p",la,[k(i(o(l)("accountRegister.hasAccount"))+" ",1),r(E,{
           to:ne.value
         }
         ,{

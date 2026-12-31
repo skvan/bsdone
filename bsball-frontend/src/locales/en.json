@@ -626,6 +626,73 @@
     "accountProfile": "Account"
   },
   "portal": {
+    "myPage": {
+      "title": "MY PAGE",
+      "back": "My Clubhouse",
+      "checking": "Checking account and player profile...",
+      "loadFailed": "Failed to load MY PAGE data",
+      "lead": "Personal post-game records you enter yourself · visible only to you",
+      "privateNote": "Private self-entered records: kept fully separate from official game data entered by organizers. Not included in official stats, rankings, clubhouse evaluation, event honors, or the public profile. Visible only to you.",
+      "actions": {
+        "add": "Add game record",
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "tabs": {
+        "batting": "Batting",
+        "pitching": "Pitching",
+        "fielding": "Fielding"
+      },
+      "fields": {
+        "poa": "Pickoff attempts (pitcher throws to a base; includes failed, out, or wild throws; unofficial stat)",
+        "decision": "Win/Loss/Save (pick one, optional)"
+      },
+      "summary": {
+        "gamesKicker": "GAMES",
+        "games": "Self-entered games",
+        "batting": "Batting totals",
+        "pitching": "Pitching totals",
+        "fielding": "Fielding totals",
+        "noData": "No data yet",
+        "wls": "W/L/SV"
+      },
+      "list": {
+        "title": "Game records",
+        "desc": "One row per game; record only your own data, whatever you enter is saved",
+        "gameday": "Date",
+        "opponent": "Opponent",
+        "score": "Score / Result",
+        "remark": "Remark",
+        "actions": "Actions"
+      },
+      "empty": {
+        "title": "No self-entered records yet",
+        "desc": "Click \"Add game record\" to enter your post-game stats (batting / pitching / fielding) and save the result directly."
+      },
+      "dialog": {
+        "createTitle": "Add game record",
+        "editTitle": "Edit game record",
+        "gameday": "Game date",
+        "gamedayPlaceholder": "Select game date",
+        "gamedayRequired": "Please select a game date",
+        "opponent": "Opponent",
+        "opponentPlaceholder": "Optional, e.g. Guangzhou Leopards",
+        "score": "Score / Result",
+        "scorePlaceholder": "Optional, e.g. 8:5 W",
+        "remark": "Remark",
+        "remarkPlaceholder": "Optional, up to 500 characters",
+        "pitchAbHint": "Pitcher AB is auto-calculated as BF − BB − HBP − SH − SF and can be edited manually; PA and BF stay in sync.",
+        "save": "Save",
+        "cancel": "Cancel",
+        "saved": "Record added",
+        "updated": "Changes saved",
+        "saveFailed": "Save failed, please try again later",
+        "deleteTitle": "Delete confirmation",
+        "deleteConfirm": "Delete the self-entered record for {date}? This cannot be undone.",
+        "deleteFailed": "Delete failed, please try again later",
+        "deleted": "Record deleted"
+      }
+    },
     "entry": {
       "title": "Portal Entry",
       "lead": "Choose how to enter, or sign in to manage your teams and clubhouse",
@@ -798,6 +865,9 @@
         "dialogTitle": "New Private Game",
         "opponentLabel": "Opponent",
         "opponentPlaceholder": "Select an opponent team",
+        "battingOrderLabel": "Batting Order",
+        "battingFirst": "We bat first (away)",
+        "battingSecond": "We bat last (home)",
         "timeLabel": "Game Time",
         "timePlaceholder": "Optional, defaults to now",
         "venueLabel": "Venue",
@@ -808,7 +878,12 @@
         "created": "Private game created. Opening quick record…",
         "createFailed": "Failed to create",
         "noQuickAccess": "This account has no quick record permission",
-        "noMenuAccess": "This account has no events menu permission; cannot view the record sheet"
+        "noMenuAccess": "This account has no events menu permission; cannot view the record sheet",
+        "delete": "Delete",
+        "deleteConfirmTitle": "Delete Game",
+        "deleteConfirm": "Delete this game? This cannot be undone and related records will no longer be shown.",
+        "deleted": "Deleted",
+        "deleteFailed": "Failed to delete"
       },
       "import": {
         "title": "Bulk Import Players",
@@ -2832,6 +2907,8 @@
   },
   "clubhouse": {
     "header": {
+      "myPage": "My Page",
+      "superEditBadge": "Super admin edit",
       "breadcrumbPortal": "Portal",
       "subtitle": "Player profile · Claimed profile",
       "editLayout": "Edit layout",
@@ -3102,6 +3179,7 @@
       "noRecord": "No record yet"
     },
     "quickLinks": {
+      "myPage": "My Page",
       "publicProfile": "Public player profile",
       "claims": "My claims & profile"
     },
@@ -4214,5 +4292,52 @@
       "clubhouseTitle": "Save homepage image",
       "clubhouseDesc": "Full-page image, ready for Moments / RedNote / IG"
     }
+  },
+  "wechatAuth": {
+    "divider": "or",
+    "loginButton": "Log in with WeChat",
+    "registerButton": "Sign up with WeChat",
+    "qrOpen": "Log in with WeChat QR code",
+    "qrHint": "Scan with WeChat to log in",
+    "qrLoading": "Loading QR code…",
+    "qrLoadFailed": "Failed to load QR code. ",
+    "openQrPage": "Open WeChat QR page",
+    "refreshQr": "Refresh QR code",
+    "collapseQr": "Hide QR code",
+    "inWechatHint": "Open this page in WeChat to log in with WeChat",
+    "loginFailed": "Failed to start WeChat login. Please try again.",
+    "callbackTitle": "WeChat Login",
+    "callbackProcessing": "Processing WeChat authorization…",
+    "callbackFailed": "WeChat authorization failed. Please log in again.",
+    "callbackMissingParams": "Incomplete authorization data. Please log in again.",
+    "callbackStateMismatch": "Authorization state check failed. Please start over.",
+    "backToLogin": "Back to login",
+    "backToProfile": "Back to profile",
+    "registerHint": "This is your first WeChat login. An account will be created. Please read and agree to:",
+    "acceptPrefix": "I have read and agree to",
+    "and": "and",
+    "termsFallback": "Terms of Service",
+    "privacyFallback": "Privacy Policy",
+    "mustAcceptLegal": "Please read and agree to the Terms of Service and Privacy Policy first",
+    "confirmRegister": "Agree and sign up",
+    "cancel": "Cancel",
+    "registerSuccess": "Signed up and logged in",
+    "bindSection": "WeChat Binding",
+    "bindLabel": "WeChat",
+    "defaultNickname": "WeChat User",
+    "unbound": "Not bound",
+    "bindButton": "Bind WeChat",
+    "unbindButton": "Unbind WeChat",
+    "bindQrTitle": "Bind WeChat via QR code",
+    "bindQrHint": "Scan with WeChat to bind",
+    "bindSuccess": "WeChat bound successfully",
+    "bindFailed": "Failed to bind WeChat. Please try again.",
+    "unbindConfirm": "Unbind WeChat? You will no longer be able to log in to this account with WeChat.",
+    "unbindSuccess": "WeChat unbound",
+    "unbindFailed": "Failed to unbind WeChat",
+    "boundAt": "Bound at",
+    "notConfiguredHint": "WeChat login is not enabled, binding is unavailable",
+    "bindInWechatHint": "Open this page in WeChat to bind",
+    "pcOnlyBindHint": "Open this page in a desktop browser to bind with QR code"
   }
 }

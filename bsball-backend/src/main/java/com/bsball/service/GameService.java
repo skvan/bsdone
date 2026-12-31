@@ -19,6 +19,7 @@ import com.bsball.model.dto.FieldingAdjustmentCandidateDTO;
 import com.bsball.model.dto.FieldingAdjustmentCreateRequest;
 import com.bsball.model.dto.FieldingAdjustmentListDTO;
 import com.bsball.model.dto.GameRevisionAuditDTO;
+import com.bsball.model.dto.PrivateGameCreateDTO;
 import com.bsball.model.dto.IdentityTransferPreviewDTO;
 import com.bsball.model.dto.IdentityTransferRequest;
 import com.bsball.model.dto.IdentityTransferResultDTO;
@@ -616,8 +617,11 @@ public class GameService {
     /**
      * 任务 #70（数据边界二期）：快录新建私人比赛（旁路正式赛程的联盟管理权与报名门槛校验，
      * 不复用 {@link #create} 主路径以免动正式赛程逻辑）。
+     * <p>归属与主客解耦：{@code ownerTeamId}（归属球队＝创建方/可写方，缺省=homeTeamId）决定私人赛事
+     * 挂在哪支球队下与权限校验；{@code homeTeamId}/{@code awayTeamId} 仅表示真实主客（主队=后攻、客队=先攻）。
+     * 本队先攻时前端传 ownerTeamId=awayTeamId，赛事仍归属创建方球队（owner_team_id），可继续记录。</p>
      * <p>权限闸门：{@link ResourceGuard#assertCanCreatePrivateGame}——unrestricted 直通；
-     * 受限身份须 quick_record 功能授权＋主队 ∈ 自有球队集合。</p>
+     * 受限身份须 quick_record 功能授权＋归属球队 ∈ 自有球队集合。</p>
      * <p>固定语义：挂 {@link EventRegistrationService#getOrCreateTeamPrivateEvent} 的球队私人赛事
      * （eventScope=team_private）、status=scheduled、比分 0、gameMode 随赛事（BASEBALL）；
      * 时间/场地可选；不写轮次/阶段（normalizeTournamentFields 对非淘汰赛制清空）。</p>
@@ -626,29 +630,35 @@ public class GameService {
      * 由此天然放行主客两队负责人，零特判。</p>
      */
     @Transactional(rollbackFor = {Exception.class})
-    public Game createPrivateGame(Game body) {
+    public Game createPrivateGame(PrivateGameCreateDTO body) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
-        Long homeTeamId = body != null ? body.getHomeTeamId() : null;
-        Long awayTeamId = body != null ? body.getAwayTeamId() : null;
+        PrivateGameCreateDTO req = body != null ? body : new PrivateGameCreateDTO();
+        Long homeTeamId = req.getHomeTeamId();
+        Long awayTeamId = req.getAwayTeamId();
         this.eventRegistrationService.assertPrivateGameTeams(tid, homeTeamId, awayTeamId);
-        this.resourceGuard.assertCanCreatePrivateGame(homeTeamId);
-        Event ev = this.eventRegistrationService.getOrCreateTeamPrivateEvent(tid, homeTeamId);
+        // 归属队（创建方/可写方）：显式 ownerTeamId 优先，缺省沿用 homeTeamId（兼容旧客户端）；须为主/客之一
+        Long ownerTeamId = req.getOwnerTeamId() != null ? req.getOwnerTeamId() : homeTeamId;
+        if (!ownerTeamId.equals(homeTeamId) && !ownerTeamId.equals(awayTeamId)) {
+            throw new BusinessException(400, "归属球队必须是主队或客队之一");
+        }
+        this.resourceGuard.assertCanCreatePrivateGame(ownerTeamId);
+        Event ev = this.eventRegistrationService.getOrCreateTeamPrivateEvent(tid, ownerTeamId);
         Game g = new Game();
         g.setEventId(ev.getId());
         g.setTenantId(Long.valueOf(tid));
         g.setHomeTeamId(homeTeamId);
         g.setAwayTeamId(awayTeamId);
-        g.setGameTime(body.getGameTime());
-        g.setGameday(body.getGameday());
-        g.setVenue(body.getVenue());
+        g.setGameTime(req.getGameTime());
+        g.setGameday(req.getGameday());
+        g.setVenue(req.getVenue());
         // 只给日期时间时派生 gameday（列表/统计按日分组依赖该列）
         if ((g.getGameday() == null || g.getGameday().isBlank())
                 && g.getGameTime() != null && g.getGameTime().length() >= 10) {
             g.setGameday(g.getGameTime().substring(0, 10));
         }
-        if (body.getStadiumId() != null) {
-            this.assertStadiumBelongsToTenant(body.getStadiumId(), tid);
-            g.setStadiumId(body.getStadiumId());
+        if (req.getStadiumId() != null) {
+            this.assertStadiumBelongsToTenant(req.getStadiumId(), tid);
+            g.setStadiumId(req.getStadiumId());
         }
         g.setStatus("scheduled");
         g.setHomeScore(0);
@@ -659,6 +669,42 @@ public class GameService {
         this.eventRegistrationService.ensureConfirmedRegistration(tid, ev.getId(), homeTeamId);
         this.eventRegistrationService.ensureConfirmedRegistration(tid, ev.getId(), awayTeamId);
         return saved;
+    }
+
+    /**
+     * 快录删除私人比赛（MY TEAM 私人纪录列表「删除」入口）。
+     * <p>仅允许删除 team_private 赛事下的比赛（正式比赛走管理端 /game/delete/{id}）；按归属队（owner_team_id，
+     * 缺省回退主队）鉴权——{@link ResourceGuard#assertCanDeletePrivateGame} 与创建同口径
+     * （不受限 admin 直通；受限须 quick_record 授权＋归属队 ∈ 自有球队集合），归属方可删、对方 403「无权删除该比赛」。</p>
+     * <p>软删（deletedAt/deletedBy）且不设 platformOwned（非「归还平台」语义）；不存在/已删除幂等返回。</p>
+     */
+    @Transactional(rollbackFor = {Exception.class})
+    public void deletePrivateGame(Long id) {
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        Game existing = this.gameRepository.findById(id).orElse(null);
+        if (existing == null || existing.getDeletedAt() != null) {
+            return;
+        }
+        if (!Objects.equals(existing.getTenantId(), tid)) {
+            throw new BusinessException(403, "无权删除该比赛");
+        }
+        Event ev = existing.getEventId() == null ? null : this.eventRepository.findById(existing.getEventId()).orElse(null);
+        if (ev == null || ev.getDeletedAt() != null || !Objects.equals(ev.getTenantId(), tid)) {
+            throw new BusinessException(403, "无权删除该比赛");
+        }
+        if (!Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            throw new BusinessException(400, "仅可删除私人比赛");
+        }
+        Long ownerTeamId = ev.getOwnerTeamId() != null ? ev.getOwnerTeamId() : existing.getHomeTeamId();
+        this.resourceGuard.assertCanDeletePrivateGame(ownerTeamId);
+        this.softDeleteGame(existing);
+    }
+
+    /** 比赛软删（deletedAt/deletedBy + 落库）：管理端删除与快录私人比赛删除共用。 */
+    private void softDeleteGame(Game existing) {
+        existing.setDeletedAt(LocalDateTime.now());
+        existing.setDeletedBy(CurrentUserHolder.get());
+        this.gameRepository.save(existing);
     }
 
     public Game update(Long id, Game entity) {
@@ -782,9 +828,7 @@ public class GameService {
             // 历史数据处置权（spec §6.10）：非超管删除 = 归还（软删 + 平台资产标记），不改 tenant_id
             existing.setPlatformOwned(Boolean.TRUE);
         }
-        existing.setDeletedAt(LocalDateTime.now());
-        existing.setDeletedBy(CurrentUserHolder.get());
-        this.gameRepository.save(existing);
+        this.softDeleteGame(existing);
     }
 
     @Transactional

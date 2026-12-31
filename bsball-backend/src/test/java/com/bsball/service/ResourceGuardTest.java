@@ -461,6 +461,34 @@ class ResourceGuardTest {
                 () -> guard.assertCanCreatePrivateGame(100L)).getCode());
     }
 
+    @Test
+    @DisplayName("删私人赛守卫：无 quick_record 授权/非归属队 → 403「无权删除该比赛」（与创建同口径）")
+    void deletePrivateGame_forbidden_usesDeleteMessage() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> guard.assertCanDeletePrivateGame(100L));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("无权删除该比赛", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("删私人赛守卫：受限＋quick_record 授权＋归属队 ∈ 自有球队 → 放行")
+    void deletePrivateGame_restrictedOwnTeam_passes() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertDoesNotThrow(() -> guard.assertCanDeletePrivateGame(100L));
+    }
+
     // ------------------------------------------------------------------ assertCanRecordGame：私人比赛归属收紧（任务 #70 数据边界二期）
 
     @Test
@@ -542,6 +570,66 @@ class ResourceGuardTest {
                 .thenReturn(Optional.of(eventTeam(5L, 100L)));
 
         assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
+    }
+
+    @Test
+    @DisplayName("管理守卫（私人比赛·本队先攻）：归属队 ownerTeamId=客队 → 客队负责人（登记行存在）放行")
+    void manageGame_privateGame_ownerIsAwayManager_allowed() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(200L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(200L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        Event ev = event(5L, null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        ev.setOwnerTeamId(200L);
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 200L))
+                .thenReturn(Optional.of(eventTeam(5L, 200L)));
+
+        assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
+    }
+
+    @Test
+    @DisplayName("管理守卫（私人比赛·本队先攻）：主队负责人非归属队 → 403（sides 只认归属客队，登记查询不触）")
+    void manageGame_privateGame_homeNonOwner_rejected() {
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(100L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(200L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        Event ev = event(5L, null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        ev.setOwnerTeamId(200L);
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
+
+        assertEquals(403, assertThrows(BusinessException.class,
+                () -> guard.assertCanManageGame(7L)).getCode());
+        verifyNoInteractions(eventTeamRepository);
+    }
+
+    @Test
+    @DisplayName("录制守卫（私人比赛·本队先攻）：quick_record ＋ 归属客队 ∈ 自有球队 → 放行（无登记行兜底）")
+    void record_privateGame_ownerIsAwayTeam_passes() {
+        CurrentUserHolder.set(7L, 2L);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(200L)));
+        Game g = recordableGame(7L, 5L, 2L);
+        g.setHomeTeamId(100L);
+        g.setAwayTeamId(200L);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(g));
+        Event ev = event(5L, null);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        ev.setOwnerTeamId(200L);
+        when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
+        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 200L))
+                .thenReturn(Optional.empty());
+        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
+                .thenReturn(true);
+
+        assertDoesNotThrow(() -> guard.assertCanRecordGame(7L));
     }
 
     @Test

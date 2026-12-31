@@ -123,6 +123,8 @@ Event --|> BaseEntity : "继承"
 > 变更（任务 #67，数据边界一期，2026-12-18）：`eventScope`（`bs_event.event_scope`，`VARCHAR(20) NOT NULL DEFAULT 'official'`，迁移 `V20261218100000__event_scope.sql`）为**赛事类型**收口字段——取值域 `official`＝正式赛事（默认，入公开统计）／`team_private`＝球队私人赛事（不入排行与公开数据）。排行/球员数据库/积分榜/荣誉等公开统计仅纳入 official（mapper 收口 + 荣誉 repository）；球队内部查询按上下文分流（管理看全部 + 来源标签；门户仅正式赛事）。存量数据靠 DEFAULT 即 official，零 UPDATE；一期 admin 可编辑纠偏，二期由系统自动维护。
 
 > 变更（任务 #70，数据边界二期，2026-12-18）：`ownerTeamId`（`bs_event.owner_team_id`，BIGINT 可空）为**私人赛事归属锚点**——`team_private` 私人赛事由系统按队 lazy 自动维护（`EventService.getOrCreateTeamPrivateEvent`，正式赛事恒为 null，name 可被 admin 改故不作匹配依据）。部分唯一索引 `uq_event_owner_team_active`（`(owner_team_id)` WHERE `deleted_at IS NULL AND event_scope='team_private'`）保证每队至多一个在世私人赛事，lazy 首建的并发由唯一约束兜底（冲突后重查，幂等）；不另建普通索引（查找谓词完全落在部分唯一索引前缀内）。球队软删/解散不级联删除私人赛事（私人赛事与比赛记录保留，受 admin 控制权管辖）。
+>
+> 补充（先后攻选择，2026-12-29）：归属球队＝**创建方**（可为主队＝后攻或客队＝先攻；`POST /game/private` 的 `ownerTeamId` 缺省=homeTeamId，本队先攻时传 `ownerTeamId=awayTeamId`）——`homeTeamId`/`awayTeamId` 仅表示真实主客/棒次；私人赛事的创建权限与写入守卫（`assertCanCreatePrivateGame` / `canManageGameByTeam` / `hasQuickRecordGrantForGame`）均按归属队判定（历史数据 `owner_team_id` 为空时兜底回退主队），归属方可写、对方只读。
 
 ### 接口层：EventApi
 - 列表查询：支持分页、排序参数
@@ -217,7 +219,7 @@ Event 作为赛事主数据，具备清晰的字段定义与完善的权限控�
 - 分类信息：status（默认草稿）、gameMode（BASEBALL/SOFTBALL）
 - 报名制：requireRoster（新建默认 true；存量回填 false，Issue #318 决策 11）
 - 赛事类型：eventScope（official=正式赛事，默认／team_private=球队私人，任务 #67 一期；不入排行与公开数据，二期由系统自动维护）
-- 归属球队：ownerTeamId（team_private 私人赛事的系统维护锚点，正式赛事恒 null，任务 #70 二期；部分唯一索引 uq_event_owner_team_active 保证每队至多一个在世私人赛事）
+- 归属球队：ownerTeamId（team_private 私人赛事的系统维护锚点，正式赛事恒 null，任务 #70 二期；部分唯一索引 uq_event_owner_team_active 保证每队至多一个在世私人赛事；归属方＝创建方，可为主队（后攻）或客队（先攻）——创建权限与写入守卫按归属队判定、对方只读，历史空值兜底回退主队）
 - 关联信息：leagueId（所属联赛；team_private 私人赛事 leagueId=null）
 - 特殊规则（瞬态）：specialRules（`Map<String,Boolean>`，Issue #275/#525）——GET /event/{id} 详情装配 `{specialRulesEnabled, hasEventRules, extraBatter, forceHalf, ohtaniRule}`；update/create 可携带 `{extraBatter, forceHalf, ohtaniRule}` 写入赛事规则；不落 Event 表
 - 公开荣誉入口（瞬态）：honorsPublic（`Boolean`，Issue #832 补充）——`GET /event/list` 由 `EventHonorsService.fillHonorsPublic` 批量装配：仅赛事已结束、非 `team_private` 且主办方已开启赛事荣誉公开分享时置 `true`，其余保持 `null`（`@JsonInclude(NON_NULL)` 省略）；不落 Event 表

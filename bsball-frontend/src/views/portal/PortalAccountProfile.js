@@ -9,6 +9,7 @@ import { useAuthStore as He } from '../../stores/auth';
 import { formatDateTimeDotWithWeek as We } from '../../utils/dateExtras';
 import { exportSfc as Ze } from '../../utils/exportSfc';
 import { accountApi as b } from '../../api/account';
+import WechatBindCard from '../../components/portal/WechatBindCard.vue';
 import '../../styles/legacy/portal-account-profile.css';
 var Je={
   class:"portal-account-profile"
@@ -483,7 +484,7 @@ var Je={
         }
         )])]),_:1
       }
-      ),ee((v(),A(W,{
+      ),o(WechatBindCard),ee((v(),A(W,{
         class:"profile-card",shadow:"never"
       }
       ,{

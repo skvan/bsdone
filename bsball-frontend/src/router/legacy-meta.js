@@ -29,6 +29,7 @@ export const ROUTE_TITLES = {
   AdminMonitorPortalDevtoolsReport: "DevTools 上报",
   AdminMonitorPortalVisitHit: "门户访问打点",
   AdminMonitorPortalFeedback: "意见反馈",
+  AdminMonitorUserBehavior: "用户行为分析",
   AdminMonitorIpAccessPolicy: "IP策略管理",
   AdminIpLocationCache: "IP地理信息",
   AdminLeagues: "联盟管理",

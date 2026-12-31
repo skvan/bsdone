@@ -419,6 +419,8 @@ export const gameApi = {
   // 任务 #70（数据边界二期）：快录新建私人比赛（MY TEAM 入口）——主队/对手必填，时间/场地可选；
   // 返回 {id, eventId}（跳 AdminLiveGameQuickRecord 需双参数 events/:eventId/games/:gameId/quick）
   createPrivate: (data) => post('/api/game/private', data),
+  // 快录删除私人比赛（MY TEAM 私人纪录）：仅本队归属的 team_private 赛事比赛（服务层归属队守卫）
+  deletePrivate: (id) => del(`/api/game/private/${id}`),
   // MY TEAM 私人纪录分区（manage 域）：{eventId, privateEventName, games[], opponentOptions[]}
   // 未建过私人赛事时 eventId=null、games=[]（后端 lazy 创建只在 POST /game/private 触发）
   myTeamPrivateGames: (teamId) =>

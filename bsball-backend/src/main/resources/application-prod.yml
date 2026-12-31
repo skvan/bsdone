@@ -15,6 +15,8 @@
 #   - WECHAT_APP_ID（服务号 AppID，EnvironmentFile 注入）
 #   - WECHAT_APP_SECRET（机密，EnvironmentFile 注入）
 #   - WECHAT_ALLOWED_HOSTS（非机密，部署环境域名列表）
+#   - WECHAT_WEB_APP_ID / WECHAT_WEB_APP_SECRET（开放平台网站应用，PC 扫码登录；Issue #848）
+#   - WECHAT_MP_REDIRECT_URI / WECHAT_WEB_REDIRECT_URI（授权回调页完整 URL，非机密）
 # 其余配置（SERVER_ADDRESS / DB_HOST / DB_PORT / DB_USER / DB_NAME 等）可选。
 # =============================================================================
 

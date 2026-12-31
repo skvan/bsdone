@@ -631,6 +631,68 @@ class UserClubhouseConfigServiceTest {
     }
 
     @Test
+    @DisplayName("未认领球员配置：无配置时返回默认且不写库")
+    void playerConfigReturnsDefaultsWithoutWriting() {
+        when(configRepository.findFirstByPlayerIdAndTenantIdAndDeletedAtIsNull(10L, 2L))
+                .thenReturn(Optional.empty());
+
+        Map<String, Object> config = service.getOrCreateForPlayer(10L, 2L);
+
+        assertEquals(4, config.get("version"));
+        assertEquals("v4-board", config.get("layout"));
+        assertEquals(11, ((List<?>) config.get("modules")).size());
+        verify(configRepository, never()).upsertForPlayer(any(), any(), any(), anyString());
+    }
+
+    @Test
+    @DisplayName("未认领球员配置保存：按 player_id 维度 upsert 并保留已开启分享")
+    void playerSaveKeepsShareAndUsesPlayerUpsert() throws Exception {
+        UserClubhouseConfig entity = new UserClubhouseConfig();
+        entity.setConfigJson("{\"share\":{\"enabled\":true}}");
+        when(configRepository.findFirstByPlayerIdAndTenantIdAndDeletedAtIsNull(10L, 2L))
+                .thenReturn(Optional.of(entity));
+
+        Map<String, Object> saved = service.saveForPlayer(10L, 2L, 99L,
+                boardBody(List.of(module("ranks", true, 0, 0, 1216, 220))));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> share = (Map<String, Object>) saved.get("share");
+        assertEquals(true, share.get("enabled"));
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(configRepository).upsertForPlayer(eq(10L), eq(2L), eq(99L), json.capture());
+        verify(configRepository, never()).upsert(any(), any(), anyString());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> written = new ObjectMapper().readValue(json.getValue(), Map.class);
+        assertEquals("v4-board", written.get("layout"));
+        assertEquals(true, ((Map<?, ?>) written.get("share")).get("enabled"));
+    }
+
+    @Test
+    @DisplayName("未认领球员配置：单独分享开关与恢复默认均写 player_id 维度并保留分享值")
+    void playerShareAndResetUsePlayerUpsert() throws Exception {
+        UserClubhouseConfig entity = new UserClubhouseConfig();
+        entity.setConfigJson("{\"share\":{\"enabled\":true}}");
+        when(configRepository.findFirstByPlayerIdAndTenantIdAndDeletedAtIsNull(10L, 2L))
+                .thenReturn(Optional.of(entity));
+
+        service.saveShareForPlayer(10L, 2L, 99L, false);
+        ArgumentCaptor<String> shareJson = ArgumentCaptor.forClass(String.class);
+        verify(configRepository).upsertForPlayer(eq(10L), eq(2L), eq(99L), shareJson.capture());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> shareWritten = new ObjectMapper().readValue(shareJson.getValue(), Map.class);
+        assertEquals(false, ((Map<?, ?>) shareWritten.get("share")).get("enabled"));
+
+        service.resetForPlayer(10L, 2L, 99L);
+        ArgumentCaptor<String> resetJson = ArgumentCaptor.forClass(String.class);
+        verify(configRepository, org.mockito.Mockito.times(2))
+                .upsertForPlayer(eq(10L), eq(2L), eq(99L), resetJson.capture());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> resetWritten = new ObjectMapper().readValue(resetJson.getAllValues().get(1), Map.class);
+        assertEquals("v4-board", resetWritten.get("layout"));
+        assertEquals(true, ((Map<?, ?>) resetWritten.get("share")).get("enabled"));
+    }
+
+    @Test
     @DisplayName("分享开关必须是布尔值")
     void shareFlagMustBeBoolean() {
         when(configRepository.findFirstByUserIdAndTenantIdAndDeletedAtIsNull(7L, 1L))

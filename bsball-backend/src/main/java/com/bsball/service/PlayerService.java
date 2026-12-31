@@ -683,6 +683,28 @@ public class PlayerService {
     }
 
     /**
+     * 取可编辑档案：未传 {@code targetPlayerId} 时等同 {@link #getSelfProfile(Long)}；
+     * 传目标球员时仅系统超管可查看任意球员档案（Issue #862）。
+     *
+     * @param operatorUserId 当前登录用户 ID
+     * @param targetPlayerId 目标球员 ID；为空表示本人
+     * @return 可编辑的球员档案
+     */
+    public Player getEditableProfile(Long operatorUserId, Long targetPlayerId) {
+        if (targetPlayerId == null) {
+            return getSelfProfile(operatorUserId);
+        }
+        if (!this.resourceGuard.isCurrentUserSuperAdmin()) {
+            throw new BusinessException(403, "仅超级管理员可查看其他球员档案");
+        }
+        Player player = this.playerRepository.findById(targetPlayerId).orElse(null);
+        if (player == null || player.getDeletedAt() != null) {
+            throw new BusinessException(404, "球员不存在");
+        }
+        return player;
+    }
+
+    /**
      * 自助建档：为当前用户创建一份归属自身的球员档案。
      * <p>依次校验：租户开关、是否已有本人档案、是否已认领球员、同租户内同名同生日去重；
      * 通过后置入 tenantId/userId/status 并落库。

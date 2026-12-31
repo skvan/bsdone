@@ -15,7 +15,10 @@
  */
 package com.bsball.service;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -29,10 +32,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.bsball.common.PageResult;
+import com.bsball.core.CurrentUserHolder;
 import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.Game;
+import com.bsball.model.dto.PrivateGameCreateDTO;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GameFieldingPosStatRepository;
 import com.bsball.repository.GamePlayerStatRepository;
@@ -114,6 +119,7 @@ class GameServicePrivateGameTest {
     @AfterEach
     void tearDown() {
         ScopeContextHolder.clear();
+        CurrentUserHolder.clear();
     }
 
     // ===== createPrivateGame：正常建赛 =====
@@ -125,7 +131,7 @@ class GameServicePrivateGameTest {
         when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID)).thenReturn(privateEvent());
         when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(AWAY_ID);
         body.setGameTime("2026-12-20 14:00:00");
@@ -157,7 +163,7 @@ class GameServicePrivateGameTest {
         when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID)).thenReturn(privateEvent());
         when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(AWAY_ID);
         body.setGameTime("2026-12-20 14:00:00");
@@ -166,6 +172,48 @@ class GameServicePrivateGameTest {
         Game saved = service.createPrivateGame(body);
 
         assertEquals("2026-12-21", saved.getGameday());
+    }
+
+    @Test
+    @DisplayName("建赛（本队先攻）：ownerTeamId=客队（创建方）→ 赛事仍挂创建方私人赛事，主客按真实先后攻落库")
+    void createPrivateGame_ownerAway_createsEventForOwnerAndKeepsHomeAway() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(eventRegistrationService.getOrCreateTeamPrivateEvent(TENANT_ID, AWAY_ID)).thenReturn(privateEvent());
+        when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
+
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
+        body.setOwnerTeamId(AWAY_ID);
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(AWAY_ID);
+
+        Game saved = service.createPrivateGame(body);
+
+        assertEquals(HOME_ID, saved.getHomeTeamId().longValue());
+        assertEquals(AWAY_ID, saved.getAwayTeamId().longValue());
+        verify(resourceGuard).assertCanCreatePrivateGame(AWAY_ID);
+        verify(eventRegistrationService, never()).getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID);
+        verify(eventRegistrationService).getOrCreateTeamPrivateEvent(TENANT_ID, AWAY_ID);
+        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, HOME_ID);
+        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, AWAY_ID);
+    }
+
+    @Test
+    @DisplayName("建赛：归属球队非主/客之一 → 400 且不触达守卫/私人赛事/落库")
+    void createPrivateGame_ownerNotInMatch_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
+        body.setOwnerTeamId(300L);
+        body.setHomeTeamId(HOME_ID);
+        body.setAwayTeamId(AWAY_ID);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.createPrivateGame(body));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("归属球队必须是主队或客队之一", ex.getMessage());
+        verify(resourceGuard, never()).assertCanCreatePrivateGame(any());
+        verify(eventRegistrationService, never()).getOrCreateTeamPrivateEvent(anyLong(), any());
+        verify(gameRepository, never()).save(any(Game.class));
     }
 
     // ===== 校验链传播 =====
@@ -177,7 +225,7 @@ class GameServicePrivateGameTest {
         doThrow(new BusinessException(400, "对手球队不能与本队相同"))
                 .when(eventRegistrationService).assertPrivateGameTeams(TENANT_ID, HOME_ID, HOME_ID);
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(HOME_ID);
 
@@ -195,7 +243,7 @@ class GameServicePrivateGameTest {
         doThrow(new BusinessException(403, "无权创建私人比赛"))
                 .when(resourceGuard).assertCanCreatePrivateGame(HOME_ID);
 
-        Game body = new Game();
+        PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
         body.setAwayTeamId(AWAY_ID);
 
@@ -204,6 +252,112 @@ class GameServicePrivateGameTest {
         assertEquals(403, ex.getCode());
         verify(eventRegistrationService, never()).getOrCreateTeamPrivateEvent(anyLong(), any());
         verify(gameRepository, never()).save(any(Game.class));
+    }
+
+    // ===== deletePrivateGame：快录删除私人比赛（按归属队鉴权） =====
+
+    @Test
+    @DisplayName("删除（本队先攻）：归属队=客队 → 按归属队守卫放行，软删且不标 platformOwned")
+    void deletePrivateGame_ownerAway_softDeletesWithoutPlatformOwned() {
+        CurrentUserHolder.set(9L, TENANT_ID);
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        Event ev = privateEvent();
+        ev.setOwnerTeamId(AWAY_ID);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
+
+        service.deletePrivateGame(7L);
+
+        verify(resourceGuard).assertCanDeletePrivateGame(AWAY_ID);
+        ArgumentCaptor<Game> captor = ArgumentCaptor.forClass(Game.class);
+        verify(gameRepository).save(captor.capture());
+        Game saved = captor.getValue();
+        assertNotNull(saved.getDeletedAt());
+        assertEquals(9L, saved.getDeletedBy().longValue());
+        assertNotEquals(Boolean.TRUE, saved.getPlatformOwned());
+    }
+
+    @Test
+    @DisplayName("删除：归属队为空的历史私人赛事回退主队鉴权")
+    void deletePrivateGame_ownerNull_fallsBackToHomeTeam() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        Event ev = privateEvent();
+        ev.setOwnerTeamId(null);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        when(gameRepository.save(any(Game.class))).thenAnswer((invocation) -> invocation.getArgument(0));
+
+        service.deletePrivateGame(7L);
+
+        verify(resourceGuard).assertCanDeletePrivateGame(HOME_ID);
+    }
+
+    @Test
+    @DisplayName("删除：正式（非 team_private）比赛 → 400「仅可删除私人比赛」且不触守卫不落库")
+    void deletePrivateGame_officialGame_rejected() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        Event ev = privateEvent();
+        ev.setEventScope(Event.SCOPE_OFFICIAL);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.deletePrivateGame(7L));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("仅可删除私人比赛", ex.getMessage());
+        verifyNoInteractions(resourceGuard);
+        verify(gameRepository, never()).save(any(Game.class));
+    }
+
+    @Test
+    @DisplayName("删除：赛事不存在/不可用 → 403「无权删除该比赛」且不触守卫不落库")
+    void deletePrivateGame_eventUnavailable_forbidden() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.empty());
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.deletePrivateGame(7L));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("无权删除该比赛", ex.getMessage());
+        verifyNoInteractions(resourceGuard);
+        verify(gameRepository, never()).save(any(Game.class));
+    }
+
+    @Test
+    @DisplayName("删除：守卫拒绝（非归属队/无授权）→ 403「无权删除该比赛」传播且不落库")
+    void deletePrivateGame_guardRejected_noSave() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(privateEvent()));
+        doThrow(new BusinessException(403, "无权删除该比赛"))
+                .when(resourceGuard).assertCanDeletePrivateGame(HOME_ID);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.deletePrivateGame(7L));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("无权删除该比赛", ex.getMessage());
+        verify(gameRepository, never()).save(any(Game.class));
+    }
+
+    @Test
+    @DisplayName("删除：不存在/已删除幂等返回不触守卫；跨租户 403")
+    void deletePrivateGame_idempotentAndTenantGuard() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(gameRepository.findById(8L)).thenReturn(Optional.empty());
+        assertDoesNotThrow(() -> service.deletePrivateGame(8L));
+        Game deleted = privateGameRow(9L);
+        deleted.setDeletedAt(java.time.LocalDateTime.now());
+        when(gameRepository.findById(9L)).thenReturn(Optional.of(deleted));
+        assertDoesNotThrow(() -> service.deletePrivateGame(9L));
+        verifyNoInteractions(resourceGuard);
+        verify(gameRepository, never()).save(any(Game.class));
+
+        Game other = privateGameRow(10L);
+        other.setTenantId(999L);
+        when(gameRepository.findById(10L)).thenReturn(Optional.of(other));
+        assertEquals(403, assertThrows(BusinessException.class, () -> service.deletePrivateGame(10L)).getCode());
     }
 
     // ===== list：门户上下文收口（D1） =====
@@ -325,5 +479,15 @@ class GameServicePrivateGameTest {
         ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         ev.setGameMode("BASEBALL");
         return ev;
+    }
+
+    private static Game privateGameRow(long id) {
+        Game g = new Game();
+        g.setId(id);
+        g.setTenantId(TENANT_ID);
+        g.setEventId(EVENT_ID);
+        g.setHomeTeamId(HOME_ID);
+        g.setAwayTeamId(AWAY_ID);
+        return g;
     }
 }

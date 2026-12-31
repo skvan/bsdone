@@ -201,6 +201,49 @@ class PlayerServiceSelfProfileTest {
     }
 
     @Test
+    @DisplayName("超管取目标档案：放行任意未删除球员")
+    void getEditableProfile_superAdminTarget_returnsPlayer() {
+        Player target = player(9L);
+        when(resourceGuard.isCurrentUserSuperAdmin()).thenReturn(true);
+        when(playerRepository.findById(9L)).thenReturn(Optional.of(target));
+
+        assertSame(target, service.getEditableProfile(USER, 9L));
+    }
+
+    @Test
+    @DisplayName("取目标档案：非超管传 playerId → 403 且不查询目标")
+    void getEditableProfile_nonSuperAdminTarget_forbidden() {
+        when(resourceGuard.isCurrentUserSuperAdmin()).thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.getEditableProfile(USER, 9L));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("仅超级管理员可查看其他球员档案", ex.getMessage());
+        verify(playerRepository, never()).findById(9L);
+    }
+
+    @Test
+    @DisplayName("超管取目标档案：不存在或已软删 → 404")
+    void getEditableProfile_superAdminTarget_missingOrDeleted() {
+        when(resourceGuard.isCurrentUserSuperAdmin()).thenReturn(true);
+        when(playerRepository.findById(8L)).thenReturn(Optional.empty());
+        Player deleted = player(9L);
+        deleted.setDeletedAt(LocalDateTime.now());
+        when(playerRepository.findById(9L)).thenReturn(Optional.of(deleted));
+
+        BusinessException missing = assertThrows(BusinessException.class,
+                () -> service.getEditableProfile(USER, 8L));
+        BusinessException removed = assertThrows(BusinessException.class,
+                () -> service.getEditableProfile(USER, 9L));
+
+        assertEquals(404, missing.getCode());
+        assertEquals("球员不存在", missing.getMessage());
+        assertEquals(404, removed.getCode());
+        assertEquals("球员不存在", removed.getMessage());
+    }
+
+    @Test
     @DisplayName("本人档案编辑：经 guard 校验并按白名单生效（组图/JSON 走归一化链）")
     void updateSelfProfile_guardInvokedAndWhitelistApplied() {
         Player p = player(1L);

@@ -14,9 +14,13 @@ import org.hibernate.annotations.Comment;
 @Table(name = "bs_user_clubhouse_config")
 @Comment(value = "个人驾驶舱用户配置")
 public class UserClubhouseConfig extends BaseEntity {
-    @Comment(value = "用户ID")
-    @Column(nullable = false)
+    @Comment(value = "用户ID（已认领球员配置归属用户；未认领球员配置为空）")
+    @Column
     private Long userId;
+
+    @Comment(value = "归属球员ID（未认领球员配置使用；已认领球员沿用 userId 维度）")
+    @Column
+    private Long playerId;
 
     @Comment(value = "租户ID")
     @Column(nullable = false)
@@ -36,6 +40,14 @@ public class UserClubhouseConfig extends BaseEntity {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public Long getPlayerId() {
+        return playerId;
+    }
+
+    public void setPlayerId(Long playerId) {
+        this.playerId = playerId;
     }
 
     public Long getTenantId() {

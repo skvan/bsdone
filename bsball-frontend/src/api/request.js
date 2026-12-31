@@ -142,6 +142,7 @@ function isPublicPath(url) {
   const path = rewriteUrl(url).split('?')[0];
   return (
     /\/auth\/(login|login-by-phone|register|legal-docs|sms)(\/|$)/.test(path) ||
+    /\/auth\/wechat(\/|$)/.test(path) ||
     /\/auth\/captcha(\/|$)/.test(path) ||
     /\/sys\/article\/\d+$/.test(path)
   );

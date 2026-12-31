@@ -192,6 +192,7 @@ export async function installQuickMocks(page, {
   const reconstructs = [];
   const playerCreates = [];
   const privateCreates = [];
+  const privateDeletes = [];
   const lineupSnapshots = [];
   const featureReplaces = [];
   const requestLog = [];
@@ -375,6 +376,10 @@ export async function installQuickMocks(page, {
       privateCreates.push(req.postDataJSON());
       return json(privateCreateResult ?? { id: 9001, eventId: 9001 });
     }
+    if (/^\/game\/private\/\d+$/.test(path) && method === 'DELETE') {
+      privateDeletes.push(Number(path.split('/').at(-1)));
+      return json({});
+    }
     if (/^\/team\/\d+\/private-player-game-log$/.test(path) && method === 'GET') {
       const teamId = Number(path.split('/')[2]);
       const playerId = Number(url.searchParams.get('playerId'));
@@ -407,7 +412,7 @@ export async function installQuickMocks(page, {
     return json({});
   });
 
-  return { state, savedLive, snapshots, reconstructs, playerCreates, privateCreates, lineupSnapshots, featureReplaces, requestLog };
+  return { state, savedLive, snapshots, reconstructs, playerCreates, privateCreates, privateDeletes, lineupSnapshots, featureReplaces, requestLog };
 }
 
 // ── #40 MY TEAM fixture 构造器（后端 API 契约形状）────────────────────
