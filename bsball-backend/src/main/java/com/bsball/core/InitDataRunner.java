@@ -152,6 +152,9 @@ implements CommandLineRunner {
                 this.ensurePlatformAssetApisIfNeeded();
                 // 批次 4b Task 4b-4：平台资产页菜单种子（首装分支，与既有 ensure 并列）
                 this.ensurePlatformAssetMenuIfNeeded();
+                // 用户行为分析（2026-12-28）：端点与菜单种子（超管专属；幂等判存）
+                this.ensureUserBehaviorAnalyticsApisIfNeeded();
+                this.ensureUserBehaviorAnalyticsMenuIfNeeded();
                 this.ensureBatchAndTenantRoleConfigApisIfNeeded();
                 this.ensurePlayerClaimReleaseApiIfNeeded();
                 this.ensurePortalLeagueCreateApiIfNeeded();
@@ -194,6 +197,9 @@ implements CommandLineRunner {
                 this.ensureMediaIconGalleryMenusAndApisIfNeeded();
                 this.ensureLineupTemplateMenuIfNeeded();
                 this.ensurePlayerClaimMenuIfNeeded();
+                // 用户行为分析（2026-12-28）：端点与菜单种子（超管专属；先于 admin 角色全量补绑注册，幂等判存）
+                this.ensureUserBehaviorAnalyticsApisIfNeeded();
+                this.ensureUserBehaviorAnalyticsMenuIfNeeded();
                 // 建盟链路批次③：球队负责人管理端点先于按钮种子注册（menu_api 绑定可解析）
                 this.ensureTeamManagerApisIfNeeded();
                 // 球员移除/恢复端点先于按钮种子注册（menu_api 绑定可解析）
@@ -737,6 +743,69 @@ implements CommandLineRunner {
     }
 
     /**
+     * 用户行为分析 API 注册（2026-12-28）：超管专属 4 个 GET 端点 /sys/analytics/{overview,pages,features,flows}。
+     * 幂等：已存在同 path+method 则不重复写入；不绑定任何角色（过滤器层仅超管可访问，服务层另有 isSuperAdmin 守卫）。
+     */
+    private void ensureUserBehaviorAnalyticsApisIfNeeded() {
+        long opId = this.sysUserRepository.findByUsernameAndDeletedAtIsNull("admin").map(BaseEntity::getId).orElse(1L);
+        List<ApiDef> apis = List.of(
+                new ApiDef("/sys/analytics/overview", "GET", "用户行为分析总览", "用户行为分析"),
+                new ApiDef("/sys/analytics/pages", "GET", "用户行为分析页面排行", "用户行为分析"),
+                new ApiDef("/sys/analytics/features", "GET", "用户行为分析功能热度", "用户行为分析"),
+                new ApiDef("/sys/analytics/flows", "GET", "用户行为分析访问路径", "用户行为分析"));
+        ArrayList<SysApi> existing = new ArrayList<SysApi>(this.sysApiRepository.findAll());
+        int added = 0;
+        for (ApiDef a : apis) {
+            boolean exists = existing.stream().anyMatch(e -> a.path().equals(e.getPath()) && a.method().equalsIgnoreCase(e.getMethod()));
+            if (exists) {
+                continue;
+            }
+            SysApi api = new SysApi();
+            api.setPath(a.path());
+            api.setMethod(a.method());
+            api.setDescription(a.desc());
+            api.setGroupName(a.group());
+            api.setCreatedBy(Long.valueOf(opId));
+            api.setUpdatedBy(Long.valueOf(opId));
+            existing.add((SysApi) this.sysApiRepository.save(api));
+            ++added;
+        }
+        if (added > 0) {
+            log.info("已补录用户行为分析端点 {} 条（幂等判存）", (Object) added);
+        }
+    }
+
+    /**
+     * 用户行为分析菜单种子（2026-12-28）：在「系统监控」目录（path=/monitor）下补插叶菜单「用户行为分析」。
+     * 幂等：按 path=/admin/monitor/user-behavior 判存；已存在则仅确保超管绑定，零插入。
+     * 可见性：只绑定 admin（超管）角色；不进 collectTenantAdminDefaultMenuIds 的 leafPaths → 租管不获得。
+     */
+    private void ensureUserBehaviorAnalyticsMenuIfNeeded() {
+        String path = "/admin/monitor/user-behavior";
+        List<SysMenu> all = this.sysMenuRepository.findAll();
+        SysMenu existed = all.stream().filter(m -> path.equals(m.getPath())).findFirst().orElse(null);
+        SysRole adminRole = this.sysRoleRepository.findByTenantIdIsNullAndCode("admin").orElse(null);
+        if (existed != null) {
+            if (adminRole != null) {
+                this.bindMenuToAdminIfNeeded(adminRole.getId().longValue(), existed.getId().longValue());
+            }
+            return;
+        }
+        SysMenu monitorRoot = all.stream().filter(m -> "/monitor".equals(m.getPath()) || "系统监控".equals(m.getTitle())).findFirst().orElse(null);
+        if (monitorRoot == null) {
+            return;
+        }
+        long opId = this.sysUserRepository.findByUsernameAndDeletedAtIsNull("admin").map(BaseEntity::getId).orElse(1L);
+        int maxSort = all.stream().filter(m -> monitorRoot.getId().equals(m.getParentId())).mapToInt(m -> m.getSort() != null ? m.getSort() : 0).max().orElse(0);
+        SysMenu analyticsMenu = this.menu(monitorRoot.getId(), "用户行为分析", "用户行为分析", path, "AdminMonitorUserBehavior", "views/admin/UserBehaviorAnalytics.vue", "TrendCharts", maxSort + 1, opId);
+        SysMenu savedMenu = (SysMenu) this.sysMenuRepository.save(analyticsMenu);
+        if (adminRole != null) {
+            this.bindMenuToAdminIfNeeded(adminRole.getId().longValue(), savedMenu.getId().longValue());
+        }
+        log.info("已补插菜单：用户行为分析");
+    }
+
+    /**
      * 门户自助建联盟 API 注册（建盟链路批次①）：首装与升级双路径均调用。
      *  - POST /portal/league-create  门户申请创建联盟（登录用户；member/门户角色白名单自动补绑）
      */
@@ -1036,9 +1105,14 @@ implements CommandLineRunner {
         log.info("已补录球队名册球员数据端点 1 条（幂等判存）");
     }
 
-    private static boolean isApiAllowedForTenantAdmin(SysApi a) {
+    static boolean isApiAllowedForTenantAdmin(SysApi a) {
         String p = a.getPath();
         if (p == null || p.isBlank()) {
+            return false;
+        }
+        if (p.startsWith("/sys/analytics")) {
+            // 用户行为分析（/sys/analytics/*）：仅系统超管可查看，租户管理员显式排除
+            // （服务层 SysAnalyticsApi 另有 isSuperAdmin 守卫兜底；此处提前短路，防未来规则重排漂移）
             return false;
         }
         if (p.startsWith("/sys/platform-asset")) {
@@ -1119,7 +1193,7 @@ implements CommandLineRunner {
         return p.startsWith("/league") || p.startsWith("/team") || p.startsWith("/coach") || p.startsWith("/event") || p.startsWith("/game") || p.startsWith("/stats/") || p.startsWith("/player") || p.startsWith("/personnel-change") || p.startsWith("/highlight-moment") || p.startsWith("/stadium") || p.startsWith("/region/china");
     }
 
-    private static Set<Long> collectTenantAdminDefaultMenuIds(List<SysMenu> menus) {
+    static Set<Long> collectTenantAdminDefaultMenuIds(List<SysMenu> menus) {
         Map<Long, SysMenu> byId = menus.stream().collect(Collectors.toMap(BaseEntity::getId, m -> m, (x, y) -> x));
         Long businessRootId = menus.stream().filter(m -> "/business".equals(m.getPath())).map(BaseEntity::getId).findFirst().orElse(null);
         Set<String> leafPaths = Set.of("/admin/dashboard", "/admin/users", "/admin/roles", "/admin/config", "/admin/resources", "/admin/media-icons", "/admin/media-gallery", "/admin/announcements", "/admin/monitor/portal-devtools-report", "/admin/monitor/portal-visit-hit", "/admin/monitor/portal-feedback", "/admin/monitor/ip-access-policy", "/admin/login-logs", "/admin/operation-logs");
@@ -2307,10 +2381,18 @@ implements CommandLineRunner {
 
     private boolean isGuestRolePublicGetApi(SysApi a) {
         boolean contentGet;
-        if (!"GET".equals(a.getMethod()) || a.getPath() == null) {
+        if (a.getPath() == null) {
             return false;
         }
         String path = a.getPath();
+        // 微信注册/登录为门户公开认证入口（Issue #848，免登录）：
+        // 即使部署环境覆盖 APP_GUEST_WHITELIST 未含 /auth/wechat，新装环境也需授予 guest
+        if (path.startsWith("/auth/wechat/")) {
+            return true;
+        }
+        if (!"GET".equals(a.getMethod())) {
+            return false;
+        }
         // 微信 JSSDK 签名是门户公开能力（比赛/球员等分享卡片），新装环境也需授予 guest
         if (path.equals("/wechat/jssdk-config")) {
             return true;

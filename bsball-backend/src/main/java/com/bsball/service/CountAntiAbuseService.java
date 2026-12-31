@@ -17,6 +17,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.annotation.PostConstruct;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -37,11 +38,16 @@ public class CountAntiAbuseService {
     private int portalFeedbackDedupSec;
     @Value(value="${app.count-abuse.portal-feedback-captcha-dedup-sec:3}")
     private int portalFeedbackCaptchaDedupSec;
+    @Value(value="${app.count-abuse.portal-track-limit:240}")
+    private int portalTrackLimit;
+    @Value(value="${app.count-abuse.portal-track-window-sec:60}")
+    private int portalTrackWindowSec;
     private Cache<String, Boolean> portalPvDedup;
     private Cache<String, Boolean> noticeViewDedup;
     private Cache<String, Boolean> devtoolsReportDedup;
     private Cache<String, Boolean> portalFeedbackDedup;
     private Cache<String, Boolean> portalFeedbackCaptchaDedup;
+    private Cache<String, AtomicInteger> portalTrackCounter;
 
     @PostConstruct
     void init() {
@@ -50,11 +56,29 @@ public class CountAntiAbuseService {
         int dtSec = Math.max(60, this.devtoolsReportDedupSec);
         int fbSec = Math.max(15, this.portalFeedbackDedupSec);
         int fbCaptchaSec = Math.max(1, this.portalFeedbackCaptchaDedupSec);
+        int ptSec = Math.max(10, this.portalTrackWindowSec);
         this.portalPvDedup = Caffeine.newBuilder().expireAfterWrite((long)pvSec, TimeUnit.SECONDS).maximumSize(200000L).build();
         this.noticeViewDedup = Caffeine.newBuilder().expireAfterWrite((long)nvSec, TimeUnit.SECONDS).maximumSize(200000L).build();
         this.devtoolsReportDedup = Caffeine.newBuilder().expireAfterWrite((long)dtSec, TimeUnit.SECONDS).maximumSize(100000L).build();
         this.portalFeedbackDedup = Caffeine.newBuilder().expireAfterWrite((long)fbSec, TimeUnit.SECONDS).maximumSize(100000L).build();
         this.portalFeedbackCaptchaDedup = Caffeine.newBuilder().expireAfterWrite((long)fbCaptchaSec, TimeUnit.SECONDS).maximumSize(100000L).build();
+        this.portalTrackCounter = Caffeine.newBuilder().expireAfterWrite((long)ptSec, TimeUnit.SECONDS).maximumSize(200000L).build();
+    }
+
+    /**
+     * 用户行为埋点访客级限流：同一访客在窗口内最多入库 portal-track-limit 条（默认 60 秒 240 条）。
+     * 注意：窗口按 key 首次写入起算（expireAfterWrite），超限后窗口内持续拒绝。
+     *
+     * @param visitorId 访客匿名 ID（portal_vid）
+     * @return true 表示允许本条入库
+     */
+    public boolean acquirePortalTrack(String visitorId) {
+        if (!this.enabled) {
+            return true;
+        }
+        String key = visitorId != null && !visitorId.isBlank() ? visitorId : "unknown";
+        AtomicInteger counter = this.portalTrackCounter.get(key, k -> new AtomicInteger(0));
+        return counter.incrementAndGet() <= this.portalTrackLimit;
     }
 
     public boolean acquirePortalPv(String visitorId, String clientIp, String path) {

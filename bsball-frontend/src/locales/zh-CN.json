@@ -626,6 +626,73 @@
     "feedback": "意见反馈"
   },
   "portal": {
+    "myPage": {
+      "title": "MY PAGE",
+      "back": "我的主场",
+      "checking": "正在确认账号与球员档案…",
+      "loadFailed": "MY PAGE 数据加载失败",
+      "lead": "自己录入的个人赛后数据记录 · 仅本人可见",
+      "privateNote": "私人自录记录：与办赛方录入的官方比赛数据完全隔离，不计入官方统计、数据排行、个人主场评价、赛事荣誉与公开主页，仅本人可见。",
+      "actions": {
+        "add": "新增比赛记录",
+        "edit": "编辑",
+        "delete": "删除"
+      },
+      "tabs": {
+        "batting": "打者数据",
+        "pitching": "投手数据",
+        "fielding": "守备数据"
+      },
+      "fields": {
+        "poa": "牵制企图（投手向垒上牵制投球，含未果/出局/暴传；非官方统计）",
+        "decision": "胜/负/救援（三选一，可不填）"
+      },
+      "summary": {
+        "gamesKicker": "GAMES",
+        "games": "自录场次",
+        "batting": "打击合计",
+        "pitching": "投球合计",
+        "fielding": "守备合计",
+        "noData": "暂无数据",
+        "wls": "胜/负/救援"
+      },
+      "list": {
+        "title": "比赛记录",
+        "desc": "一行代表一场比赛；仅记录自己的数据，填多少记多少",
+        "gameday": "日期",
+        "opponent": "对手",
+        "score": "比分/结果",
+        "remark": "备注",
+        "actions": "操作"
+      },
+      "empty": {
+        "title": "还没有自录比赛记录",
+        "desc": "点击「新增比赛记录」，录入自己的赛后数据（打者 / 投手 / 守备），直接保存结果。"
+      },
+      "dialog": {
+        "createTitle": "新增比赛记录",
+        "editTitle": "编辑比赛记录",
+        "gameday": "比赛日期",
+        "gamedayPlaceholder": "选择比赛日期",
+        "gamedayRequired": "请选择比赛日期",
+        "opponent": "对手",
+        "opponentPlaceholder": "选填，如：广州猎豹",
+        "score": "比分/结果",
+        "scorePlaceholder": "选填，如：8:5 胜",
+        "remark": "备注",
+        "remarkPlaceholder": "选填，最多 500 字",
+        "pitchAbHint": "投手 AB 默认按 BF − BB − HBP − SH − SF 自动计算，可手动修改；PA 与 BF 双向同步。",
+        "save": "保存",
+        "cancel": "取消",
+        "saved": "已新增记录",
+        "updated": "已保存修改",
+        "saveFailed": "保存失败，请稍后重试",
+        "deleteTitle": "删除确认",
+        "deleteConfirm": "确定删除 {date} 的这条自录记录吗？删除后不可恢复。",
+        "deleteFailed": "删除失败，请稍后重试",
+        "deleted": "已删除记录"
+      }
+    },
     "entry": {
       "title": "门户入口",
       "lead": "选择进入方式，或登录后管理你的球队与主场",
@@ -798,6 +865,9 @@
         "dialogTitle": "新建私人比赛",
         "opponentLabel": "对手球队",
         "opponentPlaceholder": "请选择对手球队",
+        "battingOrderLabel": "先后攻",
+        "battingFirst": "我方先攻（客队）",
+        "battingSecond": "我方后攻（主队）",
         "timeLabel": "比赛时间",
         "timePlaceholder": "可选，默认为当前时间",
         "venueLabel": "比赛场地",
@@ -808,7 +878,12 @@
         "created": "私人比赛已创建，即将进入快速记录",
         "createFailed": "创建失败",
         "noQuickAccess": "当前账号未获快速记录权限",
-        "noMenuAccess": "当前账号未获赛事菜单权限，无法查看记录表"
+        "noMenuAccess": "当前账号未获赛事菜单权限，无法查看记录表",
+        "delete": "删除",
+        "deleteConfirmTitle": "删除确认",
+        "deleteConfirm": "确定删除该场比赛吗？删除后不可恢复，相关记录将不再显示。",
+        "deleted": "已删除",
+        "deleteFailed": "删除失败"
       },
       "import": {
         "title": "批量导入球员",
@@ -2839,6 +2914,8 @@
   },
   "clubhouse": {
     "header": {
+      "myPage": "My Page",
+      "superEditBadge": "超管编辑",
       "breadcrumbPortal": "门户",
       "subtitle": "球员个人主页 · 已关联球员档案",
       "editLayout": "编辑布局",
@@ -3109,6 +3186,7 @@
       "noRecord": "暂无战绩"
     },
     "quickLinks": {
+      "myPage": "My Page",
       "publicProfile": "公开球员主页",
       "claims": "我的认领与资料"
     },
@@ -4215,5 +4293,52 @@
       "clubhouseTitle": "保存个人主页长图",
       "clubhouseDesc": "生成整页长图，直接发朋友圈 / 小红书 / IG"
     }
+  },
+  "wechatAuth": {
+    "divider": "或",
+    "loginButton": "微信登录",
+    "registerButton": "微信注册",
+    "qrOpen": "微信扫码登录",
+    "qrHint": "使用微信扫一扫登录",
+    "qrLoading": "二维码加载中…",
+    "qrLoadFailed": "二维码加载失败，",
+    "openQrPage": "点此打开微信扫码页",
+    "refreshQr": "刷新二维码",
+    "collapseQr": "收起二维码",
+    "inWechatHint": "请在微信中打开本页后使用微信登录",
+    "loginFailed": "发起微信登录失败，请重试",
+    "callbackTitle": "微信登录",
+    "callbackProcessing": "正在处理微信授权…",
+    "callbackFailed": "微信授权失败，请重新登录",
+    "callbackMissingParams": "授权信息不完整，请重新登录",
+    "callbackStateMismatch": "授权状态校验失败，请重新发起登录",
+    "backToLogin": "返回登录",
+    "backToProfile": "返回个人资料",
+    "registerHint": "首次使用微信登录，将为你创建账号。请阅读并同意：",
+    "acceptPrefix": "我已阅读并同意",
+    "and": "与",
+    "termsFallback": "服务协议",
+    "privacyFallback": "隐私政策",
+    "mustAcceptLegal": "请先阅读并同意服务协议与隐私政策",
+    "confirmRegister": "同意并注册",
+    "cancel": "取消",
+    "registerSuccess": "注册成功，已登录",
+    "bindSection": "微信绑定",
+    "bindLabel": "微信",
+    "defaultNickname": "微信用户",
+    "unbound": "未绑定",
+    "bindButton": "绑定微信",
+    "unbindButton": "解绑微信",
+    "bindQrTitle": "微信扫码绑定",
+    "bindQrHint": "使用微信扫一扫完成绑定",
+    "bindSuccess": "微信绑定成功",
+    "bindFailed": "微信绑定失败，请重试",
+    "unbindConfirm": "确定解绑微信吗？解绑后无法使用微信登录当前账号。",
+    "unbindSuccess": "已解绑微信",
+    "unbindFailed": "解绑失败",
+    "boundAt": "绑定时间",
+    "notConfiguredHint": "微信登录暂未开通，暂不支持绑定",
+    "bindInWechatHint": "请在微信中打开本页后绑定微信",
+    "pcOnlyBindHint": "请在电脑浏览器打开本页扫码绑定微信"
   }
 }

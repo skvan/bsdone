@@ -114,6 +114,26 @@ class EventServiceTeamPrivateEventTest {
         assertEquals(TENANT_ID, created.getTenantId());
     }
 
+    @Test
+    @DisplayName("首次创建：赛制/积分制 NOT NULL 列补默认值（防 bs_event 约束冲突 500）")
+    void getOrCreate_firstCall_fillsTournamentDefaults() {
+        when(eventRepository.findByOwnerTeamIdAndEventScopeAndDeletedAtIsNull(TEAM_ID, Event.SCOPE_TEAM_PRIVATE))
+                .thenReturn(Optional.empty());
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team("流星队")));
+        when(eventRepository.save(any(Event.class))).thenAnswer((invocation) -> invocation.getArgument(0));
+
+        Event created = service.getOrCreateTeamPrivateEvent(TENANT_ID, TEAM_ID);
+
+        assertEquals("SINGLE_ROUND_ROBIN", created.getFormatType());
+        assertEquals(2, created.getPointsWin());
+        assertEquals(1, created.getPointsDraw());
+        assertEquals(0, created.getPointsLoss());
+        assertEquals(2, created.getGroupCount());
+        assertEquals(2, created.getAdvancePerGroup());
+        assertEquals(Boolean.TRUE, created.getThirdPlace());
+        assertEquals(8, created.getBracketSize());
+    }
+
     // ===== 已存在：幂等直返 =====
 
     @Test

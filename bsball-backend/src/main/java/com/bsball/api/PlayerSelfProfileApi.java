@@ -2,7 +2,7 @@
  * 账号权限重构（批次 3a）：球员自助建档与本人档案编辑（SELF 通道）。
  *
  * 端点（路径逐字，供 T3.8 种子收录）：
- *  - GET  /account/player-profile         取本人档案（无则返回 null）
+ *  - GET  /account/player-profile         取本人档案（无则返回 null）；超管可带 playerId 查看任意球员档案（Issue #862）
  *  - POST /account/player-profile         自助建档（body=Player 草稿）
  *  - PUT  /account/player-profile/{playerId}  本人档案编辑（body=Map，仅 SELF 白名单生效）
  *
@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -34,9 +35,10 @@ public class PlayerSelfProfileApi {
     private final JwtService jwtService;
 
     @GetMapping(value={"/player-profile"})
-    public Result<Player> getSelfProfile(@RequestHeader(value="Authorization", required=false) String auth) {
+    public Result<Player> getSelfProfile(@RequestHeader(value="Authorization", required=false) String auth,
+            @RequestParam(value="playerId", required=false) Long playerId) {
         Long userId = this.requireUserId(auth);
-        return Result.ok(this.playerService.getSelfProfile(userId));
+        return Result.ok(this.playerService.getEditableProfile(userId, playerId));
     }
 
     @PostMapping(value={"/player-profile"})

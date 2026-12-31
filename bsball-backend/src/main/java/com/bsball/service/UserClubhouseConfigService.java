@@ -37,6 +37,18 @@ public class UserClubhouseConfigService {
         UserClubhouseConfig entity = configRepository
                 .findFirstByUserIdAndTenantIdAndDeletedAtIsNull(userId, tenantId)
                 .orElse(null);
+        return parsedOrDefault(entity);
+    }
+
+    /** 未认领球员（无主人账号）的配置读取；首次读取同样不写库（Issue #862）。 */
+    public Map<String, Object> getOrCreateForPlayer(Long playerId, Long tenantId) {
+        UserClubhouseConfig entity = configRepository
+                .findFirstByPlayerIdAndTenantIdAndDeletedAtIsNull(playerId, tenantId)
+                .orElse(null);
+        return parsedOrDefault(entity);
+    }
+
+    private Map<String, Object> parsedOrDefault(UserClubhouseConfig entity) {
         if (entity != null) {
             Map<String, Object> parsed = parseOrDefault(entity.getConfigJson());
             if (parsed != null) {
@@ -55,23 +67,53 @@ public class UserClubhouseConfigService {
 
     @Transactional
     public Map<String, Object> saveShare(Long userId, Long tenantId, boolean enabled) {
-        Map<String, Object> body = new LinkedHashMap<>(getOrCreate(userId, tenantId));
-        body.put("share", Map.of("enabled", enabled));
-        return save(userId, tenantId, body, enabled);
+        return save(userId, tenantId, withShare(getOrCreate(userId, tenantId), enabled), enabled);
     }
 
     @Transactional
     public Map<String, Object> reset(Long userId, Long tenantId) {
-        Map<String, Object> body = new LinkedHashMap<>(ClubhouseMetricCatalog.defaultConfig());
-        body.put("share", Map.of("enabled", isShareEnabled(userId, tenantId)));
-        return save(userId, tenantId, body, false);
+        return save(userId, tenantId,
+                withShare(ClubhouseMetricCatalog.defaultConfig(), isShareEnabled(userId, tenantId)), false);
+    }
+
+    /** 未认领球员保存配置：旧前端未带 share 时回读旧值兜底。 */
+    @Transactional
+    public Map<String, Object> saveForPlayer(Long playerId, Long tenantId, Long operatorUserId,
+            Map<String, Object> body) {
+        return saveForPlayer(playerId, tenantId, operatorUserId, body, isShareEnabledForPlayer(playerId, tenantId));
+    }
+
+    /** 未认领球员只改公开分享开关（Issue #862：超管代管）。 */
+    @Transactional
+    public Map<String, Object> saveShareForPlayer(Long playerId, Long tenantId, Long operatorUserId,
+            boolean enabled) {
+        return saveForPlayer(playerId, tenantId, operatorUserId,
+                withShare(getOrCreateForPlayer(playerId, tenantId), enabled), enabled);
+    }
+
+    /** 未认领球员恢复默认配置并保留分享开关（Issue #862：超管代管）。 */
+    @Transactional
+    public Map<String, Object> resetForPlayer(Long playerId, Long tenantId, Long operatorUserId) {
+        return saveForPlayer(playerId, tenantId, operatorUserId,
+                withShare(ClubhouseMetricCatalog.defaultConfig(),
+                        isShareEnabledForPlayer(playerId, tenantId)), false);
     }
 
     /** 单独读取分享开关；旧配置无 share 字段或解析失败一律视为关闭。 */
     public boolean isShareEnabled(Long userId, Long tenantId) {
-        UserClubhouseConfig entity = configRepository
+        return shareEnabledFrom(configRepository
                 .findFirstByUserIdAndTenantIdAndDeletedAtIsNull(userId, tenantId)
-                .orElse(null);
+                .orElse(null));
+    }
+
+    /** 未认领球员读取分享开关；无配置或解析失败一律视为关闭。 */
+    public boolean isShareEnabledForPlayer(Long playerId, Long tenantId) {
+        return shareEnabledFrom(configRepository
+                .findFirstByPlayerIdAndTenantIdAndDeletedAtIsNull(playerId, tenantId)
+                .orElse(null));
+    }
+
+    private boolean shareEnabledFrom(UserClubhouseConfig entity) {
         if (entity == null || entity.getConfigJson() == null || entity.getConfigJson().isBlank()) {
             return false;
         }
@@ -90,6 +132,20 @@ public class UserClubhouseConfigService {
         Map<String, Object> normalized = normalize(body, shareFallbackEnabled);
         configRepository.upsert(userId, tenantId, write(normalized));
         return normalized;
+    }
+
+    private Map<String, Object> saveForPlayer(Long playerId, Long tenantId, Long operatorUserId,
+            Map<String, Object> body, boolean shareFallbackEnabled) {
+        Map<String, Object> normalized = normalize(body, shareFallbackEnabled);
+        configRepository.upsertForPlayer(playerId, tenantId, operatorUserId, write(normalized));
+        return normalized;
+    }
+
+    /** 在现有配置基础上覆盖分享开关，避免只改开关或恢复默认时丢失 share 字段。 */
+    private static Map<String, Object> withShare(Map<String, Object> base, boolean enabled) {
+        Map<String, Object> body = new LinkedHashMap<>(base);
+        body.put("share", Map.of("enabled", enabled));
+        return body;
     }
 
     private Map<String, Object> parseOrDefault(String json) {

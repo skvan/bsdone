@@ -112,6 +112,23 @@ ResolveTenant --> AsyncSave["recordAsync 写入 PortalVisitHit"]
 AsyncSave --> End(["返回 ok, visitorNew, recorded"])
 ```
 
+### 用户行为埋点上报接口（2026-12-28）
+- 端点：POST /portal/visit/track
+- 功能：批量接收门户/会员功能的页面进入、离开与关键动作事件，写入 `portal_track_event`（不改现有 `portal_visit_hit`）
+- 免登录：挂在 `/portal/visit` 前缀下（命中 guest 白名单 `/portal/visit` 与限流分支，默认 120 次/分/IP）；携带 `Authorization` 时按登录态自动关联 `user_id`
+- 请求体：
+
+```json
+{ "events": [ { "type": "page_view", "sessionId": "s-abcd1234", "pageKey": "PortalHome", "featureKey": "portal_home", "channel": "portal", "pagePath": "/:tenantCode", "refPageKey": "PortalStats" },
+              { "type": "page_leave", "sessionId": "s-abcd1234", "pageKey": "PortalHome", "durationMs": 12000 },
+              { "type": "action", "sessionId": "s-abcd1234", "pageKey": "PortalClubhouse", "featureKey": "clubhouse", "channel": "member", "actionKey": "clubhouse.share_open" } ] }
+```
+
+  - 每批最多 20 条；字段正则/长度校验失败的单条丢弃（不报错）；`featureKey` 非法置空；`channel` 非法/缺失缺省 `portal`；`pagePath` 去 `?`/`#` 截断 256；`durationMs` 仅 `page_leave` 生效（负值→0，上限 1800000）；`props` 仅 `action` 生效（仅标量、≤12 键、字符串 ≤64、≤1024 字节）
+  - 服务端覆盖：`tenant_id`（租户解析链，缺省默认租户）、`visitor_id`（`portal_vid` Cookie，缺失/非法则生成并下发）、`user_id`（`CurrentUserHolder`，不信任前端）、`event_date`/`created_at`（服务端时间）、`device_type`（UA 粗分 mobile/tablet/desktop/other）
+  - 防刷：爬虫/脚本 UA 整批丢弃返回 `recorded:0`；访客级限流（`CountAntiAbuseService.acquirePortalTrack`，默认 60 秒 240 条）超限停止入库；异步批量写入（`PortalTrackWriter`）
+- 响应：`Result.ok({ "recorded": n })`（n=实际入库条数；非法/限流/爬虫也返回 ok）
+
 ### 反馈收集接口
 - 端点：
   - GET /portal/feedback/captcha-image：获取验证码图片
@@ -192,6 +209,17 @@ Hourly --> UV
 Daily --> UV
 UV --> Resp["返回系列数据与指标"]
 ```
+
+### 用户行为分析接口（仅超管，2026-12-28）
+- 权限：菜单种子仅绑 admin 角色，`/sys/analytics` 不入租管 API/菜单白名单；未登录/非超管请求先被 `ApiPermissionFilter` 拦截返回 HTTP 403（过滤器统一文案）；`SysAnalyticsApi` 服务层守卫兜底（未登录 `Result 401`「请先登录」、非超管 `Result 403`「仅超级管理员可查看」）；超管在过滤器直通。
+- 公共参数：`from`、`to`（`yyyy-MM-dd`，两者同时提供才生效，颠倒交换，跨度上限 366 天；否则近 14 天）；`tenantId`（可选，≤0 或空 = 全部租户）；`channel`（可选：`portal` / `member`，其他值按全部处理）
+- 端点：
+  - GET /sys/analytics/overview：总览 KPI（pv/uv/sessions/loggedUsers/loggedUserRatio/newVisitorRatio/pagesPerSession/avgDurationMs/bounceRate）+ 按日趋势 `series`（补零）+ 用户构成 `composition`（auth 游客/登录 UV、visitorType 新/回访、device 设备分布、activeDays 活跃天数分桶、revisitRate 回访率）
+  - GET /sys/analytics/pages?sort=pv|uv|duration&limit=20：页面排行（pageKey/featureKey/pagePath/pv/uv/sessions/avgDurationMs/loggedUv/loggedRatio；limit 默认 20 上限 100）
+  - GET /sys/analytics/features：功能热度榜（featureKey/pv/uv/sessions/loggedUsers/actionCount/actionUsers/avgDurationMs/share）
+  - GET /sys/analytics/flows：访问路径（entries 入口页 Top10、exits 退出页 Top10、transitions 页面流转 Top20、paths 典型路径 Top10）
+- 实现：SysAnalyticsApi -> PortalAnalyticsService -> PortalTrackEventRepository（native SQL 聚合；口径见 `docs/superpowers/specs/用户行为埋点统计-设计-2026-12-28.md` §7）
+- 另：`POST /portal/visit/track` 同步收尾（见「用户行为埋点上报接口」）
 
 ### IP地理位置解析与预热
 - 管理接口：

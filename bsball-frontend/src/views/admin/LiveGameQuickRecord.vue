@@ -282,6 +282,7 @@ import { useI18n } from 'vue-i18n';
 import { createQuickRecordEngine } from '../../utils/quickRecord/engine.js';
 import { saveGame, reconstructHalfInning, seedPushedPlayEventCount } from '../../utils/quickRecord/persistence.js';
 import { offlineQueue } from '../../utils/quickRecord/offlineQueue.js';
+import { trackAction } from '../../utils/analyticsTracker';
 import { fetchRosterPlayers, gameApi, teamApi, eventApi, playerApi } from '../../api/business.js';
 import QrStatusBar from '../../components/admin/quick/QrStatusBar.vue';
 import QrSetupFlow from '../../components/admin/quick/QrSetupFlow.vue';
@@ -555,6 +556,7 @@ async function doSave({ status = 'live' } = {}) {
 async function onManualSave() {
   clearTimeout(autoSaveTimer);
   await doSave({ status: engine.value?.getState()?.gameEnd ? 'final' : 'live' });
+  if (saveState.value === 'saved') trackAction('quick_record.save');
 }
 
 // ── 离线暂存与恢复重放（#770 task5）──────────────────
@@ -859,6 +861,7 @@ async function onEndClick() {
   const st = engine.value.getState();
   await reconstructHalfInning(Number(gameId.value), engine.value, { inning: st.inning, isTop: st.isTop });
   await doSave({ status: 'final' });
+  if (saveState.value === 'saved') trackAction('quick_record.finish');
 }
 
 /** 返回赛程页（AdminGames：events/:eventId/games） */

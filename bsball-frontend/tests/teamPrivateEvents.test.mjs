@@ -24,7 +24,7 @@ test('MY TEAM 私人纪录分区：区块结构（标题/描述/新建按钮/比
   }
 });
 
-test('MY TEAM 私人纪录列表项：状态/比分/按钮分流（live|scheduled 继续记录，final 查看记录表；写入仅主队）', () => {
+test('MY TEAM 私人纪录列表项：状态/比分/按钮分流（live|scheduled 继续记录，final 查看记录表；写入仅归属队）', () => {
   const src = read('../src/components/portal/myteam/MyTeamStatsPanel.vue');
   for (const need of [
     "t('portal.myTeam.privateGames.continueRecord')",
@@ -37,10 +37,11 @@ test('MY TEAM 私人纪录列表项：状态/比分/按钮分流（live|schedule
     'opponentName(g)',
     // 任务 #73（M3 聚合）：本队可为客队，对手名按主/客判断取
     'g?.homeTeamId === props.team.id ? g?.awayTeamId : g?.homeTeamId',
-    // 任务 #72（M3 收尾）：写入仅主队——客队场次非 final 不渲染「继续记录」且跳转兜底 return
-    // （后端写守卫对客队 403，渲染层前置拦截防死路；final 的「查看记录表」按钮客队照旧可看）
-    "g?.homeTeamId === props.team.id && (g?.status === 'live' || g?.status === 'scheduled')",
-    'if (g?.homeTeamId !== props.team.id) return;'
+    // 归属判定：写入仅归属队（创建方）——归属队可为先攻客队或后攻主队，对方场次只读
+    // （后端写守卫按 owner_team_id 判定，渲染层按本队 owner 赛事 eventId 前置拦截防死路）
+    'g?.eventId != null && pgEventId.value != null && g.eventId === pgEventId.value',
+    "isOwnedPrivateGame(g) && (g?.status === 'live' || g?.status === 'scheduled')",
+    'if (!isOwnedPrivateGame(g)) return;'
   ]) {
     assert.ok(src.includes(need), `缺少列表项接线：${need}`);
   }
@@ -72,7 +73,7 @@ test('跳转契约（M3 聚合）：每场自带 eventId——快录/记录表�
   );
 });
 
-test('新建对话框契约：对手必选（同租户下拉滤本队）＋时间/场地可选（gameday 后端派生）', () => {
+test('新建对话框契约：对手必选（同租户下拉滤本队）＋先后攻可选（默认我方后攻）＋时间/场地可选', () => {
   const src = read('../src/components/portal/myteam/MyTeamStatsPanel.vue');
   for (const need of [
     'data-testid="pg-opponent-select"',
@@ -80,8 +81,15 @@ test('新建对话框契约：对手必选（同租户下拉滤本队）＋时�
     'o.id !== props.team.id',
     'value-format="YYYY-MM-DD HH:mm:ss"',
     "t('portal.myTeam.privateGames.chooseOpponent')",
-    'homeTeamId: props.team.id',
-    'awayTeamId: pgForm.awayTeamId'
+    // 先后攻选择（默认我方后攻＝主队；我方先攻时主客互换、ownerTeamId 仍为本队）
+    'data-testid="pg-batting-order"',
+    "t('portal.myTeam.privateGames.battingOrderLabel')",
+    "t('portal.myTeam.privateGames.battingSecond')",
+    "t('portal.myTeam.privateGames.battingFirst')",
+    'pgForm.battingFirst = false;',
+    'ownerTeamId: myTeamId',
+    'homeTeamId: myBatFirst ? opponentTeamId : myTeamId',
+    'awayTeamId: myBatFirst ? myTeamId : opponentTeamId'
   ]) {
     assert.ok(src.includes(need), `缺少对话框契约：${need}`);
   }
@@ -89,7 +97,27 @@ test('新建对话框契约：对手必选（同租户下拉滤本队）＋时�
   assert.ok(src.includes('if (pgForm.venue) payload.venue = pgForm.venue;'), '缺少可选 venue 条件封装');
 });
 
-test('business.js 端点契约：POST /game/private ＋ GET /team/{id}/private-games（manage 头）', () => {
+test('私人纪录删除：归属场次可删（确认后 DELETE /game/private/:id 并刷新列表与数据区）', () => {
+  const src = read('../src/components/portal/myteam/MyTeamStatsPanel.vue');
+  for (const need of [
+    'data-testid="pg-delete"',
+    'canQuickRecord && isOwnedPrivateGame(g)',
+    'deletePrivateGame(g)',
+    'ElMessageBox.confirm(',
+    "t('portal.myTeam.privateGames.deleteConfirm')",
+    "t('portal.myTeam.privateGames.deleteConfirmTitle')",
+    'gameApi.deletePrivate(g.id)',
+    "t('portal.myTeam.privateGames.deleted')",
+    'await loadPrivateGames();',
+    'await load();'
+  ]) {
+    assert.ok(src.includes(need), `缺少删除接线：${need}`);
+  }
+  const api = read('../src/api/business.js');
+  assert.ok(api.includes('deletePrivate: (id) => del(`/api/game/private/${id}`)'), '缺少 deletePrivate 端点封装');
+});
+
+test('business.js 端点契约：POST /game/private ＋ DELETE /game/private/{id} ＋ GET /team/{id}/private-games（manage 头）', () => {
   const src = read('../src/api/business.js');
   assert.ok(src.includes("post('/api/game/private', data)"), '缺少 createPrivate 端点');
   assert.ok(
@@ -135,7 +163,7 @@ test('数据区标题按口径分流（officialSection/privateSection）接入',
 
 test('i18n 五语同步：privateGames 命名空间（简体基准文案「私人」命名）', () => {
   const zhCn = read('../src/locales/zh-CN.json');
-  for (const need of ['"privateGames"', '私人纪录', '新建私人比赛', '继续记录', '查看记录表', '"officialSection"', '正式数据']) {
+  for (const need of ['"privateGames"', '私人纪录', '新建私人比赛', '继续记录', '查看记录表', '删除确认', '"officialSection"', '正式数据']) {
     assert.ok(zhCn.includes(need), `zh-CN 缺少：${need}`);
   }
   assert.ok(!zhCn.includes('私有比赛'), '命名统一「私人」，不得用「私有」');
@@ -144,8 +172,10 @@ test('i18n 五语同步：privateGames 命名空间（简体基准文案「私�
   assert.ok(!zhCn.includes('"vs": "对手"'), 'zh-CN 不得将 vs 译为「对手」');
   const keys = ['title', 'desc', 'create', 'empty', 'loadFailed', 'vs', 'statusScheduled', 'statusLive',
     'statusFinal', 'statusCancelled', 'continueRecord', 'viewRecordSheet', 'dialogTitle',
-    'opponentLabel', 'opponentPlaceholder', 'timeLabel', 'venueLabel', 'submit', 'cancel',
-    'chooseOpponent', 'created', 'noQuickAccess', 'noMenuAccess'];
+    'opponentLabel', 'opponentPlaceholder', 'battingOrderLabel', 'battingFirst', 'battingSecond',
+    'timeLabel', 'venueLabel', 'submit', 'cancel',
+    'chooseOpponent', 'created', 'noQuickAccess', 'noMenuAccess',
+    'delete', 'deleteConfirmTitle', 'deleteConfirm', 'deleted', 'deleteFailed'];
   for (const lang of ['zh-TW', 'en', 'ja', 'ko']) {
     const src = read(`../src/locales/${lang}.json`);
     for (const key of keys) {

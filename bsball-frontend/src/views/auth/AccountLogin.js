@@ -16,6 +16,7 @@ import { normalizeCaptchaType as ae } from '../../utils/captchaType';
 import { authApi as B } from '../../api/account';
 import { exportSfc as aa } from '../../utils/exportSfc';
 import { accountApi as me } from '../../api/account';
+import WechatAuthEntry from '../../components/portal/WechatAuthEntry.vue';
 import { useTenantRouter as ta } from '../../composables/useTenantRouter';
 import ge from '../../components/portal/PortalDragCaptcha.js';
 import '../../styles/legacy/auth-account-login.css';
@@ -592,7 +593,7 @@ var la={
         }
         ,8,["label"])]),_:1
       }
-      ,8,["modelValue"]),L.value?(g(),E("p",fa,u(L.value),1)):Z("",!0),C("p",Ca,[_(u(r(t)("accountLogin.noAccount"))+" ",1),l(b,{
+      ,8,["modelValue"]),L.value?(g(),E("p",fa,u(L.value),1)):Z("",!0),l(WechatAuthEntry,{mode:"login"}),C("p",Ca,[_(u(r(t)("accountLogin.noAccount"))+" ",1),l(b,{
         to:ke.value
       }
       ,{
