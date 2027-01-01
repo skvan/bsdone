@@ -3,8 +3,9 @@ import { test, expect } from '@playwright/test';
 // 【先红回归 spec】Issue #399 / #457：打席得分行的归属与当前块头部垒包残留。
 //
 // 场景 A（安打送分，拖拽回本垒）：
-//   B1 三垒安打 → B2 三振 → B3 一垒安打（三垒跑者留垒）→ B4 开打记一颗坏球
-//   → 拖拽三垒跑者回本垒（rdm 安全菜单「上一棒内推进（有打点）」）→ 得分行写入
+//   B1 三垒安打 → B2 三振 → B3 一垒安打（三垒跑者留垒）→ 拖拽三垒跑者回本垒
+//   （rdm 安全菜单「上一棒内推进（有打点）」）→ B4 开打记一颗坏球（#869：须在投出下一球前记录）
+//   → 得分行写入
 //   期望：得分行归属第 3 棒打席块；第 4 棒块头部不残留「三垒有人」。
 //   实际（v2.6/dev 74cc66c6）：得分行落在第 4 棒块；第 4 棒块头部 3B 亮。
 //   根因：得分行无「第N棒」打者键，buildPitchBlocks 按时间序把 B4 打席动作之后
@@ -131,33 +132,24 @@ async function recordBall(page) {
 }
 
 async function dragRunnerHome(page, runnerChipText) {
-  // 选含 .runners-group 的场地 svg（viewBox 0 0 480 …）；兜底取第一个
-  const svgs = page.locator('svg').filter({ has: page.locator('.runners-group') });
-  const count = await svgs.count();
-  let svg = null;
-  for (let i = 0; i < count; i++) {
-    const vb = await svgs.nth(i).getAttribute('viewBox');
-    if (vb && /(^|\s)0\s+0\s+480/.test(vb)) { svg = svgs.nth(i); break; }
-  }
-  if (!svg) svg = svgs.first();
-  const vb = (await svg.getAttribute('viewBox')).split(/\s+/).map(Number);
-  const box = await svg.boundingBox();
   const chip = page.locator('.runners-group g').filter({ hasText: runnerChipText }).first();
+  await expect(chip).toBeVisible({ timeout: 10000 });
+  // 默认视口 720 高时场地底部（三垒/本垒跑者）在首屏外，先滚动到可见区域
+  await chip.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
+  await page.waitForTimeout(150);
   const cb = await chip.boundingBox();
   const start = { x: cb.x + cb.width / 2, y: cb.y + cb.height / 2 };
-  const toClient = (x, y) => ({
-    x: box.x + (x - vb[0]) / vb[2] * box.width,
-    y: box.y + (y - vb[1]) / vb[3] * box.height
-  });
-  // 掉落判定 half = y < cy ? "safe" : "out"：拖到本垒区上半（y=530）确保 safe
-  const home = toClient(240, 530);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  for (let i = 1; i <= 15; i++) {
-    const t = i / 15;
-    await page.mouse.move(start.x + (home.x - start.x) * t, start.y + (home.y - start.y) * t);
-    await page.waitForTimeout(25);
-  }
+  await page.waitForTimeout(300);
+  await page.mouse.move(start.x + 28, start.y + 28, { steps: 5 });
+  await page.waitForTimeout(150);
+  // 用实际的本垒落点区（上半=安全）定位，避免 SVG preserveAspectRatio 留白导致固定坐标偏移
+  const zone = page.locator('rect.runner-drop-zone-rect[data-base="4"]:visible').first();
+  await expect(zone).toBeVisible({ timeout: 10000 });
+  const zb = await zone.boundingBox();
+  await page.mouse.move(zb.x + zb.width / 2, zb.y + zb.height * 0.22, { steps: 12 });
+  await page.waitForTimeout(150);
   await page.mouse.up();
   await page.waitForTimeout(700);
 }
@@ -194,17 +186,16 @@ test('issue-457 A: 安打送分的得分行应归属第3棒打席块，第4棒�
   await strikeout(page);
   // B3 一垒安打（滚地球）：三垒跑者留垒，T2P3 上一垒
   await pickHit(page, '滚地球', '一垒安打');
-  // B4 开打：记一颗坏球，让第4棒打席块先行出现
-  await recordBall(page);
-  // 拖拽三垒跑者（chip 文本为背号 "#1"）回本垒 → rdm 安全菜单 → 得分行写入
+  // #869：拖拽三垒跑者（chip 文本为背号 "#1"）回本垒 → rdm 安全菜单「上一棒内推进（有打点）」
+  // 须在投手投出下一球前记录（投出下一球后菜单不再提供该原因）
   await dragRunnerHome(page, '#1');
   const rdmItems = page.locator('.rdm__item');
-  if (await rdmItems.count()) {
-    const rbi = rdmItems.filter({ hasText: '有打点' });
-    if (await rbi.count()) await rbi.first().click();
-    else await rdmItems.first().click();
-    await page.waitForTimeout(600);
-  }
+  const rbi = rdmItems.filter({ hasText: '有打点' });
+  await expect(rbi.first(), '投手尚未投出下一球时应显示「上一棒内推进（有打点）」').toBeVisible();
+  await rbi.first().click();
+  await page.waitForTimeout(600);
+  // B4 开打：记一颗坏球，让第4棒打席块出现
+  await recordBall(page);
 
   await page.getByRole('button', { name: '保存比赛' }).click();
   await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(0);
@@ -271,8 +262,9 @@ test('issue-457 B: 满垒保送挤回得分文案归属第4棒块（tail 合并�
 });
 
 // 场景 C（牺牲打菜单拖拽送分，无打点引用）：
-//   B1 三垒安打 → B2 三振（上一棒打席落定）→ B3 记一颗坏球 → 拖拽三垒跑者回本垒
-//   → rdm 安全菜单「上一棒内推进（牺牲打）」。牺牲打补记对三振不可用（wf 不记打点）
+//   B1 三垒安打 → B2 三振（上一棒打席落定）→ 拖拽三垒跑者回本垒
+//   → rdm 安全菜单「上一棒内推进（牺牲打）」→ B3 记一颗坏球（#869：须在投出下一球前记录该原因）。
+//   牺牲打补记对三振不可用（wf 不记打点）
 //   → 得分行无打点引用，按「上一棒内推进」家族前缀回退最近已关打席块（第2棒）。
 //   期望：得分行归属第2棒块；第3棒当前块无得分行且头部三垒扣除。
 test('issue-457 C: 牺牲打菜单拖拽送分（无引用）归回上一棒打席块，当前块头部三垒扣除', async ({ page }) => {
@@ -281,13 +273,14 @@ test('issue-457 C: 牺牲打菜单拖拽送分（无引用）归回上一棒打�
 
   await pickHit(page, '平飞球', '三垒安打');
   await strikeout(page);
-  await recordBall(page);
   await dragRunnerHome(page, '#1');
   const rdmItems = page.locator('.rdm__item');
   const sac = rdmItems.filter({ hasText: '牺牲' });
   await expect(sac.first(), 'rdm 安全菜单应含「上一棒内推进（牺牲打）」项').toBeVisible();
   await sac.first().click();
   await page.waitForTimeout(600);
+  // B3 开打：记一颗坏球，让第3棒当前打席块出现（#869：投出下一球后不再提供「上一棒内推进」）
+  await recordBall(page);
 
   await page.getByRole('button', { name: '保存比赛' }).click();
   await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(0);
@@ -355,23 +348,28 @@ test('issue-457 A2: 拖拽得分后 undo→redo→restore 的归属稳定性', a
   await pickHit(page, '平飞球', '三垒安打');
   await strikeout(page);
   await pickHit(page, '滚地球', '一垒安打');
-  await recordBall(page);
   await dragRunnerHome(page, '#1');
   const rdmItems = page.locator('.rdm__item');
   const rbi = rdmItems.filter({ hasText: '有打点' });
   await expect(rbi.first(), 'rdm 安全菜单应含「上一棒内推进（有打点）」项').toBeVisible();
   await rbi.first().click();
   await page.waitForTimeout(600);
+  // B4 开打：记一颗坏球（#869：上一棒内推进须在投出下一球前记录）
+  await recordBall(page);
 
   await page.getByRole('button', { name: '保存比赛' }).click();
   await expect.poll(() => hooks.savedSnapshots.length).toBeGreaterThan(0);
   hooks.lastSnapshotJson = hooks.savedSnapshots.at(-1);
   const baseline = await readWatchBlocks(page);
 
-  // undo → redo → save
+  // undo → redo → save（连续两次：先撤坏球、再撤拖拽得分，确保覆盖得分行的撤销/重做）
   await page.goto('/bs-ball/bs-ball/admin/events/1/games/10/live');
   await expect(page.getByRole('button', { name: '击出' })).toBeVisible();
   await page.getByRole('button', { name: /撤销/ }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: /撤销/ }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: /重做/ }).click();
   await page.waitForTimeout(500);
   await page.getByRole('button', { name: /重做/ }).click();
   await page.waitForTimeout(500);

@@ -220,14 +220,6 @@ async function dragFielderToBase(page, pos, base) {
   await page.waitForTimeout(420);
 }
 
-async function clickBase(page, base) {
-  const group = page.locator('.runners-group > .runner-draggable-group').nth(base - 1);
-  await group.scrollIntoViewIfNeeded();
-  const box = await group.boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(250);
-}
-
 async function saveGame(page, bucket) {
   const before = bucket.snapshots.length;
   await page.getByRole('button', { name: '保存比赛' }).click();
@@ -353,23 +345,35 @@ test('拖拽时前方垒位有人保持阻塞：不能越过二垒跑者', async
   await waitForRunnerToken(page, 2);
 });
 
-test('同垒牵制暴传：选守备员后点目标垒完成推进', async ({ page }) => {
+test('#869：同垒选「投手牵制尝试」直接按牵制未果记账，不再弹结果选择框', async ({ page }) => {
   const bucket = { snapshots: [] };
   await openLiveGame(page, bucket);
   await throwBalls(page, 4);
   const menu = await dragRunner(page, 1, 1, 'safe');
   await expect(menu.getByText('投手牵制尝试')).toBeVisible();
   await pickMenuItem(page, '投手牵制尝试');
-  await page.getByRole('button', { name: '暴传失误推进' }).click();
+  await expect(page.locator('.el-message-box')).toHaveCount(0);
+  await expect(page.locator('.rdm__item:visible')).toHaveCount(0);
+  const snapshot = await saveGame(page, bucket);
+  expect(snapshot.playerStatsById['101'].pitching.pickoffAttempts).toBe(1);
+  expect(JSON.stringify(snapshot.eventLog)).toContain('牵制一垒（未造成进垒/出局）');
+});
+
+test('#869：拖拽进垒选「牵制失误推进」直接以目标垒完成并记牵制企图', async ({ page }) => {
+  const bucket = { snapshots: [] };
+  await openLiveGame(page, bucket);
+  await throwBalls(page, 4);
+  const menu = await dragRunner(page, 1, 2, 'safe');
+  await expect(menu.getByText('牵制失误推进')).toBeVisible();
+  await pickMenuItem(page, '牵制失误推进');
   const flow = page.locator('.les-flow-card');
   await expect(flow).toContainText('请点击失误责任守备员');
   await clickFielder(page, 'P');
-  await expect(flow).toContainText('选择目标垒');
-  await clickBase(page, 2);
   await expect(flow).toHaveCount(0);
   await expect(page.locator('[aria-label^="垒包"]')).toHaveAttribute('aria-label', '垒包：二垒有人');
   const snapshot = await saveGame(page, bucket);
   expect(snapshot.playerStatsById['101'].fielding.e).toBe(1);
+  expect(snapshot.playerStatsById['101'].pitching.pickoffAttempts).toBe(1);
 });
 
 test('拖拽选失误推进后直接使用拖拽目标垒，不再二次选目标垒', async ({ page }) => {

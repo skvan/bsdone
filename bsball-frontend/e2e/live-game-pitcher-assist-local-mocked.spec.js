@@ -228,14 +228,6 @@ async function pickMenu(page, text) {
   await page.waitForTimeout(300);
 }
 
-async function clickBase(page, base) {
-  const group = page.locator('.runners-group > .runner-draggable-group').nth(base - 1);
-  await group.scrollIntoViewIfNeeded();
-  const box = await group.boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(300);
-}
-
 test('同垒牵制出局：投手记牵制企图与助杀，一垒手记接杀', async ({ page }) => {
   const { savedLive, snapshots } = await setup(page);
   await walkBatter(page);
@@ -268,15 +260,15 @@ test('同垒牵制出局：投手记牵制企图与助杀，一垒手记接杀',
   expect(snapshot.playerStatsById['202'].fielding).toMatchObject({ po: 1 });
 });
 
-test('同垒牵制未果：投手只记牵制企图，不记助杀', async ({ page }) => {
-  const { savedLive } = await setup(page);
+test('同垒牵制未果：点「投手牵制尝试」直接记牵制企图与未果日志，不记助杀（#869）', async ({ page }) => {
+  const { savedLive, snapshots } = await setup(page);
   await walkBatter(page);
   const menu = await dragRunnerToBase(page, 1, 1, 'safe');
   await expect(menu.getByText('投手牵制尝试')).toBeVisible();
   await pickMenu(page, '投手牵制尝试');
-  const box = page.locator('.el-message-box');
-  await expect(box.getByRole('button', { name: '牵制未果（安全回垒）' })).toBeVisible();
-  await box.getByRole('button', { name: '牵制未果（安全回垒）' }).click();
+  // #869：不再弹「牵制结果」三选一弹框，默认牵制未果（安全回垒）
+  await expect(page.locator('.el-message-box')).toHaveCount(0);
+  await expect(page.locator('.rdm__item:visible')).toHaveCount(0);
   await page.waitForTimeout(300);
 
   await page.getByRole('button', { name: '保存比赛' }).click();
@@ -286,22 +278,23 @@ test('同垒牵制未果：投手只记牵制企图，不记助杀', async ({ pa
     (row) => row.teamId === 2 && row.playerId === 220 && row.isPitcher === 1,
   );
   expect(awayPitcher).toMatchObject({ pickoffAttempts: 1, a: 0, po: 0 });
+
+  await expect.poll(() => snapshots.length).toBeGreaterThan(0);
+  const snapshot = JSON.parse(snapshots.at(-1));
+  expect(JSON.stringify(snapshot.eventLog)).toContain('牵制一垒（未造成进垒/出局）');
+  expect(snapshot.playerStatsById['220'].pitching).toMatchObject({ pickoffAttempts: 1 });
 });
 
-test('同垒牵制暴传：投手记牵制企图与失误，不记助杀', async ({ page }) => {
+test('牵制暴传推进：拖拽进垒选「牵制失误推进」，投手记牵制企图与失误，不记助杀（#869）', async ({ page }) => {
   const { savedLive } = await setup(page);
   await walkBatter(page);
-  const menu = await dragRunnerToBase(page, 1, 1, 'safe');
-  await expect(menu.getByText('投手牵制尝试')).toBeVisible();
-  await pickMenu(page, '投手牵制尝试');
-  const box = page.locator('.el-message-box');
-  await expect(box.getByRole('button', { name: '暴传失误推进' })).toBeVisible();
-  await box.getByRole('button', { name: '暴传失误推进' }).click();
+  // #869：同垒「投手牵制尝试」不再提供暴传分支，改由拖拽进垒选「牵制失误推进」
+  const menu = await dragRunnerToBase(page, 1, 2, 'safe');
+  await expect(menu.getByText('牵制失误推进')).toBeVisible();
+  await pickMenu(page, '牵制失误推进');
   const flow = page.locator('.les-flow-card');
   await expect(flow).toContainText('请点击失误责任守备员');
   await page.locator('g.defender-hit[data-pos="P"]:visible').first().click();
-  await expect(flow).toContainText('选择目标垒');
-  await clickBase(page, 2);
   await expect(flow).toHaveCount(0);
   await expect(page.locator('[aria-label^="垒包"]')).toHaveAttribute('aria-label', '垒包：二垒有人');
 

@@ -779,10 +779,12 @@ function Wd(u,f,l){
     // 暴投/捕逸按真实投球顺序给：没投球不给；捕逸需先有投球；暴投还要求最近一球是坏球；
     // 同一球已记过 WP/PB 时隐藏（承接用「同一play内失误推进」），下一球 Ea() 重置后再出现
     o=o.filter(x=>x.id!=="safe_wp"&&x.id!=="safe_pb");
-    // 上一棒内推进固定置顶：覆盖已移除的「安打推进」「野手选择局面下推进」（#694）；
-    // 牺牲打由击球员结果 SF/SH 定义，跑者不再选「牺牲高飞/触击推进」（#654）
-    const advanceReasons=[...sl],advanceIds=new Set(advanceReasons.map(x=>x.id));
-    o=advanceReasons.concat(o.filter(x=>!advanceIds.has(x.id)));
+    // 上一棒内推进置顶：覆盖已移除的「安打推进」「野手选择局面下推进」（#694）；
+    // 牺牲打由击球员结果 SF/SH 定义，跑者不再选「牺牲高飞/触击推进」（#654）；
+    // #869：本打席投手已投出球（hasPitchThisAB）后，跑者进垒不再属于「上一棒内推进」，3 项全部移除
+    const lastPlayIds=new Set(sl.map(x=>x.id));
+    o=o.filter(x=>!lastPlayIds.has(x.id));
+    if(!l.hasPitchThisAB)o=[...sl,...o];
     const canWpPb=!!l.hasPitchThisAB&&!l.playWpCredited&&!l.playPbCredited
       ,add=[];
     if(canWpPb){
@@ -6147,35 +6149,10 @@ var sg={
         ,J(lu(e.id));
         return
       }
+      // #869：点「投手牵制尝试」默认牵制未果（安全回垒），不再弹结果选择框；
+      // 牵制出局走拖拽跑者出局入口（牵制/触杀出局），牵制暴传推进走拖拽进垒「牵制失误推进」
       if(e.id==="safe_ap"&&r===s){
-        Qa(!1);
-        LgPick([{
-          key:"none",label:"牵制未果（安全回垒）"
-        }
-        ,{
-          key:"out",label:"牵制出局"
-        }
-        ,{
-          key:"err",label:"暴传失误推进"
-        }
-        ],"投手牵制","请选择牵制结果（未造成进垒·出局 / 牵制出局 / 暴传失误推进）：").then(pk=>{
-          if(pk==="none"){
-            creditPickoffAttempt(),D(LgPickoffNone({pitcher:Se.value,base:s}));
-            return
-          }
-          if(pk==="out"){
-            l.flow={
-              type:"PICKOFF_OUT",runner:a,runnerBase:s,selectRunner:!1
-            }
-            ,J("请点击接球触杀的守备员（牵制出局）");
-            return
-          }
-          pk==="err"&&(l.flow={
-            type:"ADVANCE_FE",runner:a,runnerBase:s,outAtBase:r,selectRunner:!1,advanceFeStep:"pick_fielder",advanceFeReasonId:"safe_pk_err",advanceFeReasonCn:"牵制失误推进"
-          }
-          ,J(lu("safe_pk_err")))
-        }
-        );
+        Qa(!1),creditPickoffAttempt(),D(LgPickoffNone({pitcher:Se.value,base:s}));
         return
       }
       let rbiWho=null;

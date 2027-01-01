@@ -133,8 +133,9 @@ test('拖拽安全原因统一用上一棒内推进，移除安打/野选/牺牲
   assert.ok(!source.includes('safe_sac_fly'), '牺牲高飞推进（有打点）已移除');
   assert.ok(!source.includes('safe_sac_bunt'), '牺牲触击推进已移除');
   assert.ok(!source.includes('sacAdvanceReasons'), '牺牲推进原因临时数组已移除');
-  assert.match(source, /const advanceReasons=\[\.\.\.sl\],advanceIds=new Set/, '上一棒内推进组成固定前置组');
-  assert.match(source, /o=advanceReasons\.concat\(o\.filter\(x=>!advanceIds\.has\(x\.id\)\)\)/, '所有前向拖拽菜单固定置顶上一棒内推进原因');
+  assert.match(source, /const lastPlayIds=new Set\(sl\.map\(x=>x\.id\)\)/, '上一棒内推进原因 id 集合');
+  assert.match(source, /o=o\.filter\(x=>!lastPlayIds\.has\(x\.id\)\)/, '剔除静态清单中内嵌的上一棒内推进原因');
+  assert.match(source, /if\(!l\.hasPitchThisAB\)o=\[\.\.\.sl,\.\.\.o\]/, '仅本打席尚未投球时置顶上一棒内推进（#869）');
   assert.ok(!/e\.id==="safe_hit_rbi"/.test(source), '安打推进 RBI 分支已移除');
   assert.match(source, /e\.id==="safe_last_play_rbi"&&r===4&&\(rbiWho=creditLastBatterRbi\(\)\)/, '上一棒内推进（有打点）得分记 RBI');
 });
