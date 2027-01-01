@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -13,6 +14,13 @@ import java.util.stream.Collectors;
  * x/y/width/height。默认布局按数组顺序装箱，模块间距 16px。</p>
  */
 public final class ClubhouseModuleCatalog {
+    public static final String VISIBILITY_HIDDEN = "hidden";
+    public static final String VISIBILITY_PRIVATE = "private";
+    public static final String VISIBILITY_PUBLIC = "public";
+
+    /** 默认公开可见的模块：保持既有公开主页的个人荣誉与数据统计展示。 */
+    private static final Set<String> PUBLIC_BY_DEFAULT = Set.of("honors", "playerStats");
+
     public record ModuleDef(
             String key,
             String label,
@@ -50,7 +58,23 @@ public final class ClubhouseModuleCatalog {
         return MODULES;
     }
 
-    /** 默认模块配置：按数组顺序装箱，字段为 key/enabled/x/y/width/height。 */
+    /** 未显式指定可见性时的默认值：honors/playerStats 公开，其余仅自己可见。 */
+    public static String defaultVisibility(String key) {
+        return PUBLIC_BY_DEFAULT.contains(key) ? VISIBILITY_PUBLIC : VISIBILITY_PRIVATE;
+    }
+
+    /** 快捷入口永不公开，其余模块允许选择公开可见。 */
+    public static boolean allowsPublic(String key) {
+        return !"quickLinks".equals(key);
+    }
+
+    public static boolean isValidVisibility(String visibility) {
+        return VISIBILITY_HIDDEN.equals(visibility)
+                || VISIBILITY_PRIVATE.equals(visibility)
+                || VISIBILITY_PUBLIC.equals(visibility);
+    }
+
+    /** 默认模块配置：按数组顺序装箱，字段为 key/enabled/visibility/x/y/width/height。 */
     public static List<Map<String, Object>> defaultModules() {
         List<ClubhouseBoardLayout.ModulePlacement> placements = new ArrayList<>(MODULES.size());
         for (ModuleDef def : MODULES) {
@@ -62,6 +86,9 @@ public final class ClubhouseModuleCatalog {
             LinkedHashMap<String, Object> row = new LinkedHashMap<>();
             row.put("key", placement.key());
             row.put("enabled", placement.enabled());
+            row.put("visibility", placement.enabled()
+                    ? defaultVisibility(placement.key())
+                    : VISIBILITY_HIDDEN);
             row.put("x", placement.x());
             row.put("y", placement.y());
             row.put("width", placement.width());

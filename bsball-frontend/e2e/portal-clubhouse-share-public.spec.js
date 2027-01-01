@@ -79,7 +79,7 @@ const playerProfile = {
 };
 
 function publicDashboard(options = {}) {
-  return {
+  const payload = {
     player: { ...playerProfile, claimed: options.unclaimed ? false : true },
     teams,
     scope: {
@@ -99,6 +99,18 @@ function publicDashboard(options = {}) {
     stats,
     evaluation: { overall: { score: 80, grade: 'B+' } }
   };
+  if (options.publicModules) payload.publicModules = options.publicModules;
+  if (options.publicPerformance) {
+    payload.performance = {
+      available: true,
+      viz: 'kpi',
+      metricKey: 'batting.avg',
+      label: 'AVG',
+      summaryValue: '0.314',
+      items: []
+    };
+  }
+  return payload;
 }
 
 function playerStatsPayload() {
@@ -348,7 +360,7 @@ test('公开主页全面开放：免登录可看，仅球星卡/个人详情/个
   await expect(page.locator('.page-actions')).toContainText('返回门户');
   await expect(page.locator('.page-actions')).not.toContainText('设置');
   await expect(page.locator('.page-actions')).not.toContainText('账户');
-  await expect(page.locator('.page-actions')).not.toContainText('编辑布局');
+  await expect(page.locator('.page-actions')).not.toContainText('布局设置');
   await expect(page.locator('.page-actions')).not.toContainText('编辑资料');
   await expect(page.locator('.profile-edit-entry')).toHaveCount(0);
   await expect(page.locator('.scope-select')).toHaveCount(0);
@@ -369,6 +381,25 @@ test('公开主页全面开放：免登录可看，仅球星卡/个人详情/个
   // 公开页不再请求已下线的里程碑/落点模块
   expect(state.publicRequests.some((request) => request.includes('/clubhouse/milestones'))).toBe(false);
   expect(state.publicRequests.some((request) => request.includes('/clubhouse/sprays'))).toBe(false);
+});
+
+test('公开主页按 publicModules 渲染公开模块，私有/隐藏模块不请求也不渲染', async ({ page }) => {
+  await page.setViewportSize(VIEWPORT);
+  const state = await mockShareApi(page, {
+    publicModules: ['performance', 'playerStats'],
+    publicPerformance: true
+  });
+
+  await page.goto(`/bs-ball/${TENANT}/players/10/clubhouse`);
+
+  await expect(page.locator('[data-module-key="performance"]')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('[data-module-key="performance"]')).toContainText('0.314');
+  await expect(page.locator('[data-module-key="playerStats"]')).toBeVisible();
+  await expect(page.locator('[data-module-key="honors"]')).toHaveCount(0);
+  await expect(page.locator('.public-honors-panel')).toHaveCount(0);
+  await expect(page.locator('.profile-edit-entry')).toHaveCount(0);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse/honors'))).toBe(false);
+  expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse/player-stats'))).toBe(true);
 });
 
 test('旧个人详情页路径 /players/:id 已移除，不再渲染详情页', async ({ page }) => {

@@ -158,9 +158,18 @@ async function openBoard(page) {
   return state;
 }
 
-async function enterEditAndSelect(page, key) {
+async function openLayoutDrawer(page) {
   await page.locator('.layout-edit-entry').click();
+  const drawer = page.locator('.layout-settings-drawer');
+  await expect(drawer).toBeVisible();
+  return drawer;
+}
+
+async function enterEditAndSelect(page, key) {
+  const drawer = await openLayoutDrawer(page);
+  await drawer.locator('.layout-canvas-entry').click();
   await expect(page.locator('.layout-edit-banner')).toBeVisible();
+  await expect(drawer).toBeHidden();
   const module = page.locator(`[data-module-key="${key}"]`);
   await module.click();
   await expect(page.locator('.layout-selection-frame')).toBeVisible();
@@ -217,18 +226,18 @@ test('自由画布：按 v4 坐标渲染，八手柄齐全，拖动主体保存'
 test('拖动主体撞邻居停在最近合法位置，不重叠', async ({ page }) => {
   await openBoard(page);
   const performance = await enterEditAndSelect(page, 'performance');
-  const teams = page.locator('[data-module-key="teams"]');
-  const teamsBox = await teams.boundingBox();
   const perfBox = await performance.boundingBox();
   const startX = perfBox.x + perfBox.width / 2;
   const startY = perfBox.y + 40;
 
   await page.mouse.move(startX, startY);
   await page.mouse.down();
-  await page.mouse.move(teamsBox.x + 10, startY, { steps: 30 });
+  // 只拖入邻居边缘、不触发整块换位，验证碰撞停在最近合法位置
+  await page.mouse.move(startX + 150, startY, { steps: 30 });
   await page.mouse.up();
 
   const moved = await moduleGeometry(performance);
+  expect(moved.left).toBeGreaterThan(100);
   expect(moved.left).toBeLessThanOrEqual(184);
   expect(moved.left + moved.width + 16).toBeLessThanOrEqual(600);
 });
@@ -263,32 +272,50 @@ test('南手柄可缩小到目录最小高度，内容改为内部滚动', async
   expect(geometry.height).toBeGreaterThanOrEqual(220);
 });
 
+test('布局设置：桌面三态可见范围保存', async ({ page }) => {
+  const state = await openBoard(page);
+  const drawer = await openLayoutDrawer(page);
+  await expect(drawer.locator('.module-drag')).toHaveCount(3);
+  const perfRow = drawer.locator('.module-sort-row').filter({ hasText: '数据表现' });
+  await perfRow.locator('.el-radio-button').filter({ hasText: '公开可见' }).click();
+  await drawer.getByRole('button', { name: '保存' }).click();
+  await expect(drawer).toBeHidden();
+  await expect.poll(() => state.payload?.modules?.find((row) => row.key === 'performance')?.visibility).toBe('public');
+  expect(state.payload.modules.find((row) => row.key === 'performance').enabled).toBe(true);
+});
+
 test('断点 1339/1340：只有 1340px 才启用自由画布', async ({ page }) => {
   await openBoard(page);
   const board = page.locator('.dashboard-board');
 
   await page.setViewportSize({ width: 1339, height: 900 });
   await expect(board).not.toHaveClass(/is-free/);
-  await expect(page.locator('.layout-edit-entry')).toHaveCount(0);
+  await expect(page.locator('.layout-edit-entry')).toBeVisible();
+  let drawer = await openLayoutDrawer(page);
+  await expect(drawer.locator('.layout-canvas-entry')).toHaveCount(0);
+  await drawer.getByRole('button', { name: '取消' }).click();
+  await expect(drawer).toBeHidden();
 
   await page.setViewportSize({ width: 1340, height: 900 });
   await expect(board).toHaveClass(/is-free/);
   await expect(page.locator('.layout-edit-entry')).toBeVisible();
+  drawer = await openLayoutDrawer(page);
+  await expect(drawer.locator('.layout-canvas-entry')).toBeVisible();
   expect(await board.evaluate((el) => el.clientWidth)).toBe(1216);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test('紧凑与手机：隐藏编辑入口，忽略绝对坐标', async ({ page }) => {
-  await openBoard(page);
+test('紧凑与手机：布局入口统一，只能调整顺序和可见范围，不支持拖拽', async ({ page }) => {
+  const state = await openBoard(page);
   await page.setViewportSize({ width: 1100, height: 900 });
   await expect(page.locator('.dashboard-board')).not.toHaveClass(/is-free/);
-  await expect(page.locator('.layout-edit-entry')).toHaveCount(0);
+  await expect(page.locator('.layout-edit-entry')).toBeVisible();
   const compactColumns = await page.locator('.dashboard-board').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
   expect(compactColumns).toBe(2);
   expect(await page.locator('[data-module-key="performance"]').evaluate((el) => getComputedStyle(el).position)).toBe('static');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('.layout-edit-entry')).toHaveCount(0);
+  await expect(page.locator('.layout-edit-entry')).toBeVisible();
   await expect(page.locator('.resize-handle')).toHaveCount(0);
   const performanceBox = await page.locator('[data-module-key="performance"]').boundingBox();
   const teamsBox = await page.locator('[data-module-key="teams"]').boundingBox();
@@ -296,4 +323,24 @@ test('紧凑与手机：隐藏编辑入口，忽略绝对坐标', async ({ page 
   expect(performanceBox.y).toBeLessThan(teamsBox.y);
   expect(teamsBox.y).toBeLessThan(scheduleBox.y);
   expect(await page.locator('[data-module-key="performance"]').evaluate((el) => el.style.left)).toBe('');
+
+  const drawer = await openLayoutDrawer(page);
+  await expect(drawer.locator('.module-drag')).toHaveCount(0);
+  await expect(drawer.locator('.layout-canvas-entry')).toHaveCount(0);
+  const rows = drawer.locator('.module-sort-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('数据表现');
+  const perfRow = rows.nth(0);
+  await expect(perfRow.locator('.el-radio-button.is-active')).toContainText('仅自己可见');
+  await perfRow.locator('.el-radio-button').filter({ hasText: '公开可见' }).click();
+  await perfRow.getByRole('button', { name: '下移' }).click();
+  await expect(rows.nth(1)).toContainText('数据表现');
+  await drawer.getByRole('button', { name: '保存' }).click();
+  await expect(drawer).toBeHidden();
+  await expect.poll(() => state.payload?.modules?.[1]).toMatchObject({
+    key: 'performance',
+    visibility: 'public',
+    enabled: true
+  });
+  expect(state.payload.modules[0].key).toBe('teams');
 });

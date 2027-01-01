@@ -160,6 +160,139 @@ class ClubhouseServiceTest {
     }
 
     @Test
+    @DisplayName("公开主页可见性：仅公开模块下发数据，仅自己/隐藏不下发且公开接口 404")
+    @SuppressWarnings("unchecked")
+    void publicDashboardRespectsModuleVisibility() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        player.setUserId(7L);
+        player.setName("公开球员");
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(10L))
+                .thenReturn(List.of());
+        when(teamRepository.findAllById(any())).thenReturn(List.of());
+        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
+        setModuleVisibility(config, "ranks", "public");
+        setModuleVisibility(config, "evaluation", "public");
+        setModuleVisibility(config, "performance", "public");
+        setModuleVisibility(config, "schedule", "public");
+        setModuleVisibility(config, "recentGames", "public");
+        setModuleVisibility(config, "milestones", "public");
+        setModuleVisibility(config, "honors", "private");
+        setModuleVisibility(config, "playerStats", "hidden");
+        when(configService.getOrCreate(7L, 1L)).thenReturn(config);
+        when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of());
+        Map<String, Object> stats = emptyStats();
+        when(statsService.getPlayerStats(10L, "BASEBALL")).thenReturn(stats);
+        when(statsService.getPlayerGameLogForScope(10L, null, List.of(), 3, "BASEBALL", false))
+                .thenReturn(List.of());
+        Map<String, Object> evaluation = new LinkedHashMap<>();
+        evaluation.put("overall", Map.of("score", 80, "grade", "B+"));
+        evaluation.put("cards", List.of(Map.of("domain", "batting")));
+        when(evaluationService.buildScoped(10L, "BASEBALL", stats, null, List.of(), List.of(), "全租户生涯"))
+                .thenReturn(evaluation);
+
+        Map<String, Object> result = service.getPublicDashboard(10L, null, null, null, null);
+
+        assertEquals(List.of("ranks", "evaluation", "milestones", "performance", "schedule", "recentGames"),
+                result.get("publicModules"));
+        Map<String, Object> publicEvaluation = (Map<String, Object>) result.get("evaluation");
+        assertTrue(publicEvaluation.containsKey("cards"));
+        assertTrue(result.containsKey("performance"));
+        assertTrue(result.containsKey("recentGames"));
+        assertTrue(result.containsKey("schedule"));
+        assertTrue(result.containsKey("nextGame"));
+        // 未选择球队时 ranks 不构建，公开响应也不下发空 ranks
+        assertEquals(false, result.containsKey("ranks"));
+        assertEquals(false, result.containsKey("config"));
+        assertEquals(false, result.containsKey("moduleCatalog"));
+        assertThrows(BusinessException.class, () -> service.getPublicHonors(10L));
+        assertThrows(BusinessException.class,
+                () -> service.getPublicPlayerStatsDetail(10L, null, null, null, null));
+        assertThrows(BusinessException.class,
+                () -> service.getPublicPlayerStatsDrillDown(10L, "batting", "avg", 1, 20, null, null, null, null));
+        assertThrows(BusinessException.class,
+                () -> service.getPublicSprays(10L, null, null, null, "BASEBALL"));
+    }
+
+    @Test
+    @DisplayName("旧配置无 visibility：enabled=false 的模块在公开接口按隐藏返回 404")
+    void legacyDisabledModulesAreNotPublic() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        player.setUserId(7L);
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> modules = (List<Map<String, Object>>) config.get("modules");
+        for (Map<String, Object> row : modules) {
+            row.remove("visibility");
+            if ("honors".equals(row.get("key")) || "playerStats".equals(row.get("key"))) {
+                row.put("enabled", false);
+            }
+        }
+        when(configService.getOrCreate(7L, 1L)).thenReturn(config);
+
+        assertThrows(BusinessException.class, () -> service.getPublicHonors(10L));
+        assertThrows(BusinessException.class,
+                () -> service.getPublicPlayerStatsDetail(10L, null, null, null, null));
+        assertThrows(BusinessException.class,
+                () -> service.getPublicPlayerStatsDrillDown(10L, "batting", "avg", 1, 20, null, null, null, null));
+    }
+
+    @Test
+    @DisplayName("公开主页模块全部非公开：不下发 stats，球星卡只保留 score/grade")
+    @SuppressWarnings("unchecked")
+    void publicDashboardHidesStatsWhenNoStatsModulePublic() {
+        CurrentUserHolder.set(7L, 1L);
+        Player player = new Player();
+        player.setId(10L);
+        player.setTenantId(1L);
+        player.setUserId(7L);
+        player.setName("公开球员");
+        when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
+        when(playerTeamRepository.findByPlayerIdAndDeletedAtIsNullOrderBySortAscIdAsc(10L))
+                .thenReturn(List.of());
+        Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
+        setModuleVisibility(config, "honors", "private");
+        setModuleVisibility(config, "playerStats", "private");
+        when(configService.getOrCreate(7L, 1L)).thenReturn(config);
+        when(statsService.getPlayerEventSummaries(10L, null, null)).thenReturn(List.of());
+        Map<String, Object> stats = emptyStats();
+        when(statsService.getPlayerStats(10L, "BASEBALL")).thenReturn(stats);
+        Map<String, Object> overall = new LinkedHashMap<>();
+        overall.put("score", 81);
+        overall.put("grade", "B+");
+        overall.put("role", "POSITION_PLAYER");
+        overall.put("weights", Map.of("batting", 1));
+        Map<String, Object> evaluation = new LinkedHashMap<>();
+        evaluation.put("overall", overall);
+        evaluation.put("cards", List.of(Map.of("domain", "batting")));
+        when(evaluationService.buildScoped(10L, "BASEBALL", stats, null, List.of(), List.of(), "全租户生涯"))
+                .thenReturn(evaluation);
+
+        Map<String, Object> result = service.getPublicDashboard(10L, null, null, null, null);
+
+        assertEquals(List.of(), result.get("publicModules"));
+        assertEquals(false, result.containsKey("stats"));
+        assertEquals(false, result.containsKey("performance"));
+        assertEquals(false, result.containsKey("schedule"));
+        assertEquals(false, result.containsKey("recentGames"));
+        assertTrue(result.containsKey("teams"));
+        Map<String, Object> eval = (Map<String, Object>) result.get("evaluation");
+        Map<String, Object> cardOverall = (Map<String, Object>) eval.get("overall");
+        assertEquals(81, cardOverall.get("score"));
+        assertEquals("B+", cardOverall.get("grade"));
+        assertEquals(false, cardOverall.containsKey("role"));
+        assertEquals(false, cardOverall.containsKey("weights"));
+        assertEquals(false, eval.containsKey("cards"));
+    }
+
+    @Test
     @DisplayName("公开个人荣誉：全面开放，未认领可读，跨租户 404")
     void publicHonorsOpenToAll() {
         CurrentUserHolder.set(7L, 1L);
@@ -1051,6 +1184,7 @@ class ClubhouseServiceTest {
         assertEquals(false, unclaimedPlayer.containsKey("contactEmail"));
         assertEquals(false, unclaimed.containsKey("config"));
         assertEquals(false, unclaimed.containsKey("moduleCatalog"));
+        assertEquals(List.of("honors", "playerStats"), unclaimed.get("publicModules"));
         @SuppressWarnings("unchecked")
         Map<String, Object> unclaimedEval = (Map<String, Object>) unclaimed.get("evaluation");
         assertTrue(unclaimedEval.containsKey("overall"));
@@ -1068,6 +1202,7 @@ class ClubhouseServiceTest {
         assertEquals(false, claimed.containsKey("performance"));
         assertEquals(false, claimed.containsKey("schedule"));
         assertEquals(false, claimed.containsKey("recentGames"));
+        assertEquals(List.of("honors", "playerStats"), claimed.get("publicModules"));
 
         assertThrows(BusinessException.class, () -> service.getPublicDashboard(99L, null, null, null, null));
         CurrentUserHolder.set(9L, 2L);
@@ -1244,8 +1379,8 @@ class ClubhouseServiceTest {
     }
 
     @Test
-    @DisplayName("公开里程碑：模块关闭时不返回数据")
-    void publicMilestonesRequiresEnabledModule() {
+    @DisplayName("公开里程碑：仅公开可见时返回，仅自己/隐藏返回 404")
+    void publicMilestonesRequiresPublicVisibility() {
         CurrentUserHolder.set(7L, 1L);
         Player player = new Player();
         player.setId(10L);
@@ -1254,14 +1389,14 @@ class ClubhouseServiceTest {
         when(playerRepository.findById(10L)).thenReturn(Optional.of(player));
         Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
         config.put("share", Map.of("enabled", true));
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> modules = (List<Map<String, Object>>) config.get("modules");
-        modules.stream()
-                .filter(row -> "milestones".equals(row.get("key")))
-                .forEach(row -> row.put("enabled", false));
         when(configService.getOrCreate(7L, 1L)).thenReturn(config);
 
         assertThrows(BusinessException.class, () -> service.getPublicMilestones(10L));
+
+        setModuleVisibility(config, "milestones", "public");
+        Map<String, Object> milestones = Map.of("available", true);
+        when(milestoneService.build(10L, null, config)).thenReturn(milestones);
+        assertEquals(milestones, service.getPublicMilestones(10L));
     }
 
     @Test
@@ -1343,6 +1478,7 @@ class ClubhouseServiceTest {
                 .thenReturn(PageResult.of(List.of(), 0L));
         Map<String, Object> config = ClubhouseMetricCatalog.defaultConfig();
         config.put("share", Map.of("enabled", true));
+        setModuleVisibility(config, "spray", "public");
         when(configService.getOrCreate(7L, 1L)).thenReturn(config);
         when(statsService.getPlayerEventSummaries(10L, 1L, null))
                 .thenReturn(List.of(eventSummary(11L, "花城联赛", "BASEBALL")));
@@ -1639,6 +1775,17 @@ class ClubhouseServiceTest {
         when(statsService.getStandings(11L, null, null, "BASEBALL", 1, 100))
                 .thenReturn(PageResult.of(List.of(), 0L));
         when(configService.getOrCreate(7L, 1L)).thenReturn(ClubhouseMetricCatalog.defaultConfig());
+    }
+
+    private static void setModuleVisibility(Map<String, Object> config, String key, String visibility) {
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> modules = (List<Map<String, Object>>) config.get("modules");
+        modules.stream()
+                .filter(row -> key.equals(row.get("key")))
+                .forEach(row -> {
+                    row.put("visibility", visibility);
+                    row.put("enabled", !"hidden".equals(visibility));
+                });
     }
 
     private PlayerEventSummaryDTO eventSummary(Long eventId, String eventName) {
