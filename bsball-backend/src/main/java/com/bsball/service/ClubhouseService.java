@@ -194,9 +194,13 @@ public class ClubhouseService {
         return eventHonorsService.playerHonors(player.getId(), player.getTenantId());
     }
 
-    /** 公开个人主页个人荣誉：全面开放（含未认领球员），仅返回该球员的生涯荣誉。 */
+    /** 公开个人主页个人荣誉：仅 honors 模块公开可见时返回。 */
     public PlayerHonorsDto getPublicHonors(Long playerId) {
-        return honorsFor(resolvePublicPlayer(playerId));
+        Player player = resolvePublicPlayer(playerId);
+        return withTenantContext(player.getTenantId(), () -> {
+            requirePublicModule(loadConfig(player), "honors");
+            return honorsFor(player);
+        });
     }
 
     public Map<String, Object> getSprays(Long userId, Long teamId, Long eventId, String requestedGameMode) {
@@ -245,13 +249,17 @@ public class ClubhouseService {
         Player player = resolvePublicPlayer(playerId);
         return withTenantContext(player.getTenantId(), () -> {
             Map<String, Object> config = loadConfig(player);
+            Set<String> publicKeys = publicModuleKeys(config);
+            Set<String> modulesToBuild = new LinkedHashSet<>(publicKeys);
+            // 球星卡始终需要 evaluation.overall；模块是否公开由 publicDashboardView 控制
+            modulesToBuild.add("evaluation");
             Map<String, Object> dashboard = buildDashboard(player, null, config,
-                    Set.of("evaluation"), teamId, leagueId, eventId, requestedGameMode);
-            return publicDashboardView(dashboard);
+                    modulesToBuild, teamId, leagueId, eventId, requestedGameMode);
+            return publicDashboardView(dashboard, publicKeys);
         });
     }
 
-    /** 公开生涯里程碑：里程碑模块启用时返回（未认领球员读球员维配置，无则默认）。 */
+    /** 公开生涯里程碑：仅 milestones 模块公开可见时返回（未认领球员读球员维配置，无则默认）。 */
     public Map<String, Object> getPublicMilestones(Long playerId) {
         Player player = resolvePublicPlayer(playerId);
         return withTenantContext(player.getTenantId(), () -> {
@@ -261,7 +269,7 @@ public class ClubhouseService {
         });
     }
 
-    /** 公开打击落点：打击落点模块启用时返回（未认领球员读球员维配置，无则默认）。 */
+    /** 公开打击落点：仅 spray 模块公开可见时返回（未认领球员读球员维配置，无则默认）。 */
     public Map<String, Object> getPublicSprays(Long playerId, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
@@ -287,12 +295,14 @@ public class ClubhouseService {
                 () -> buildPlayerStatsDetail(target, teamId, leagueId, eventId, requestedGameMode));
     }
 
-    /** 公开个人主页「数据统计」模块：全面开放，任意球员均可查看（含未认领）。 */
+    /** 公开个人主页「数据统计」模块：仅 playerStats 模块公开可见时返回。 */
     public Map<String, Object> getPublicPlayerStatsDetail(Long playerId, Long teamId, Long leagueId,
             Long eventId, String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        return withTenantContext(player.getTenantId(),
-                () -> buildPlayerStatsDetail(player, teamId, leagueId, eventId, requestedGameMode));
+        return withTenantContext(player.getTenantId(), () -> {
+            requirePublicModule(loadConfig(player), "playerStats");
+            return buildPlayerStatsDetail(player, teamId, leagueId, eventId, requestedGameMode);
+        });
     }
 
     /** 个人主页按场钻取：domain=batting/pitching/fielding，在当前范围内分页。 */
@@ -378,13 +388,16 @@ public class ClubhouseService {
         }
     }
 
-    /** 公开个人主页按场钻取：全面开放，任意球员均可查看（含未认领）。 */
+    /** 公开个人主页按场钻取：仅 playerStats 模块公开可见时返回。 */
     public PageResult<Map<String, Object>> getPublicPlayerStatsDrillDown(Long playerId, String domain,
             String metric, Integer page, Integer pageSize, Long teamId, Long leagueId, Long eventId,
             String requestedGameMode) {
         Player player = resolvePublicPlayer(playerId);
-        return withTenantContext(player.getTenantId(), () -> drillDownFor(player, domain, metric, page,
-                pageSize, teamId, leagueId, eventId, requestedGameMode));
+        return withTenantContext(player.getTenantId(), () -> {
+            requirePublicModule(loadConfig(player), "playerStats");
+            return drillDownFor(player, domain, metric, page, pageSize, teamId, leagueId, eventId,
+                    requestedGameMode);
+        });
     }
 
     private Map<String, Object> buildPlayerStatsDetail(Player player, Long teamId, Long leagueId,
@@ -461,7 +474,7 @@ public class ClubhouseService {
     }
 
     private void requirePublicModule(Map<String, Object> config, String moduleKey) {
-        if (!enabledModuleKeys(config).contains(moduleKey)) {
+        if (!publicModuleKeys(config).contains(moduleKey)) {
             throw publicNotFound();
         }
     }
@@ -471,46 +484,107 @@ public class ClubhouseService {
     }
 
     /**
-     * 公开个人主页固定展示口径（非本人）：仅保留球星卡（evaluation.overall 的评分/等级）、
-     * 个人信息与数据统计模块所需基础字段；不下发其他模块数据与主人配置（模块/分享开关）。
+     * 公开个人主页展示口径（非本人）：球星卡始终保留 evaluation.overall；公开可见的模块
+     * 才下发对应数据，未公开模块（含仅自己可见/隐藏）不下发；主人配置本身仍不暴露。
      */
-    private Map<String, Object> publicDashboardView(Map<String, Object> dashboard) {
+    private Map<String, Object> publicDashboardView(Map<String, Object> dashboard, Set<String> publicKeys) {
         LinkedHashMap<String, Object> out = new LinkedHashMap<>();
         out.put("player", dashboard.get("player"));
         out.put("teams", dashboard.get("teams"));
         out.put("scope", dashboard.get("scope"));
         out.put("events", dashboard.get("events"));
         out.put("gameModes", dashboard.get("gameModes"));
-        out.put("stats", dashboard.get("stats"));
+        // stats 仅在统计/表现模块公开时下发（表现模块矩阵也需要基础统计）
+        if (publicKeys.contains("performance") || publicKeys.contains("playerStats")) {
+            out.put("stats", dashboard.get("stats"));
+        }
+        out.put("publicModules", new ArrayList<>(publicKeys));
         Object evaluation = dashboard.get("evaluation");
         if (evaluation instanceof Map<?, ?> map) {
-            LinkedHashMap<String, Object> overallOnly = new LinkedHashMap<>();
-            overallOnly.put("overall", map.get("overall"));
-            out.put("evaluation", overallOnly);
+            if (publicKeys.contains("evaluation")) {
+                out.put("evaluation", evaluation);
+            } else {
+                out.put("evaluation", cardSummaryEvaluation(map));
+            }
+        }
+        if (publicKeys.contains("performance")) {
+            out.put("performance", dashboard.get("performance"));
+        }
+        if (publicKeys.contains("ranks") && dashboard.get("ranks") != null) {
+            out.put("ranks", dashboard.get("ranks"));
+        }
+        if (publicKeys.contains("schedule")) {
+            out.put("nextGame", dashboard.get("nextGame"));
+            out.put("schedule", dashboard.get("schedule"));
+        }
+        if (publicKeys.contains("recentGames")) {
+            out.put("recentGames", dashboard.get("recentGames"));
         }
         return out;
     }
 
-    private Set<String> enabledModuleKeys(Map<String, Object> config) {
+    /** 未公开评价模块时，球星卡只需要 overall 的 score/grade。 */
+    private Map<String, Object> cardSummaryEvaluation(Map<?, ?> evaluation) {
+        LinkedHashMap<String, Object> out = new LinkedHashMap<>();
+        Object overall = evaluation.get("overall");
+        if (overall instanceof Map<?, ?> overallMap) {
+            LinkedHashMap<String, Object> summary = new LinkedHashMap<>();
+            if (overallMap.containsKey("score")) {
+                summary.put("score", overallMap.get("score"));
+            }
+            if (overallMap.containsKey("grade")) {
+                summary.put("grade", overallMap.get("grade"));
+            }
+            out.put("overall", summary);
+        } else {
+            out.put("overall", overall);
+        }
+        return out;
+    }
+
+    /** 公开可见模块 key（按配置顺序）；快捷入口永不公开；空配置按默认配置兜底。 */
+    private Set<String> publicModuleKeys(Map<String, Object> config) {
+        Map<String, Object> effective = config != null ? config : ClubhouseMetricCatalog.defaultConfig();
         Set<String> keys = new LinkedHashSet<>();
-        Object rawModules = config == null ? null : config.get("modules");
+        Object rawModules = effective.get("modules");
         if (rawModules instanceof List<?> modules) {
             for (Object item : modules) {
-                if (item instanceof Map<?, ?> row
-                        && Boolean.TRUE.equals(row.get("enabled"))
-                        && row.get("key") != null) {
-                    keys.add(String.valueOf(row.get("key")));
+                if (!(item instanceof Map<?, ?> row) || row.get("key") == null) {
+                    continue;
+                }
+                String key = String.valueOf(row.get("key"));
+                if (!ClubhouseModuleCatalog.allowsPublic(key)) {
+                    continue;
+                }
+                if (ClubhouseModuleCatalog.VISIBILITY_PUBLIC.equals(moduleRowVisibility(row, key))) {
+                    keys.add(key);
                 }
             }
         } else {
             for (ClubhouseModuleCatalog.ModuleDef def : ClubhouseModuleCatalog.all()) {
-                if (def.enabledByDefault()) {
+                if (ClubhouseModuleCatalog.allowsPublic(def.key())
+                        && ClubhouseModuleCatalog.VISIBILITY_PUBLIC.equals(
+                                ClubhouseModuleCatalog.defaultVisibility(def.key()))) {
                     keys.add(def.key());
                 }
             }
         }
-        keys.remove("quickLinks");
         return keys;
+    }
+
+    /** 兼容旧配置（无 visibility）：enabled=false 视为隐藏，否则按模块默认可见性。 */
+    private static String moduleRowVisibility(Map<?, ?> row, String key) {
+        Object raw = row.get("visibility");
+        if (raw instanceof String text) {
+            String visibility = text.trim();
+            if (ClubhouseModuleCatalog.isValidVisibility(visibility)) {
+                return visibility;
+            }
+        }
+        if (Boolean.FALSE.equals(row.get("enabled"))) {
+            return ClubhouseModuleCatalog.VISIBILITY_HIDDEN;
+        }
+        return ClubhouseModuleCatalog.defaultVisibility(key);
     }
 
     private Player findPlayer(Long userId) {

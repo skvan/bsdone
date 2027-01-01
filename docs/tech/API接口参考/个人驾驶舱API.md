@@ -49,7 +49,7 @@
   - 球队 + 生涯/联盟/赛事：该球队在对应赛事集合内的合计；不使用赛事总合计代替。
   - 球队维度只统计球员在该队出场的比赛；各范围均只计入排行的比赛（`include_stats_in_ranking`），且仅正式赛事（`event_scope=official`，私人比赛不计入公开统计）。
   - 零数据契约：球队维度查询返回完整字段（计数为 `0`、比率类为 `"0"`、投手 `goFo` 为 `"-"`）；全部球队 + 赛事无个人统计时返回三个空 Map，某领域无数据时该领域为空 Map。前端按 `gp` / `ab` / `pa` / `ip` 判断空态，不把 `0` / `0.000` 当成真实表现展示。
-- `config`：当前用户配置（version 4；`modules[]` 含 `x`/`y`/`width`/`height` 像素几何，默认见 PUT 示例；`share.enabled` 为公开主页开关，默认 `false`）。
+- `config`：当前用户配置（version 4；`modules[]` 含维护顺序、`visibility` 三态可见范围与 `x`/`y`/`width`/`height` 像素几何，默认见 PUT 示例；`share.enabled` 为历史兼容字段，默认 `false`，不再控制公开可见性）。
 - `moduleCatalog[]`：模块白名单；含 `key`、`label`、`defaultWidth`、`defaultHeight`、`minWidth`、`minHeight`、`maxWidth`（1216）、`maxHeight`（1600），共 11 个模块（含 `honors` 个人荣誉、`playerStats` 数据统计）。
 - `milestoneCatalog[]`：生涯里程碑指标白名单；含 `key`、`label`、`shortLabel`、`domain`、`unit`、`defaultSelected`、`thresholds[]`。
 - `catalog[]`：指标白名单；含 `key`、`label`、`domain`、`viz[]`、`rankable`、`available`。
@@ -79,7 +79,7 @@
   - 算法细节（场次降权、ESS 收缩、近期角色、橄榄型目标分位 5/20/45/70/85/95/99、联盟桶 d/K）见 [个人驾驶舱评价算法](../个人驾驶舱评价算法.md)。
   - `overall`：`score` / `grade`（按角色权重合并分项 adjusted 后经 overall 校准曲线换算）、`reliability` / `confidenceLabel`、`role`（`POSITION_PLAYER` / `PITCHER` / `TWO_WAY`，由最近 10 场出场判定）、`weights`（归一化分项权重）、`sampleSize`（各分项 n_eff，无数据为 0）；无任何可用分项时 `score=null`。
 - 生涯里程碑数据不在驾驶舱首屏返回；前端仅在里程碑模块启用时调用 `GET /api/account/clubhouse/milestones` 按需加载，字段见下文独立接口。
-- 个人荣誉（`honors` 模块）不在首屏返回；前端在 `honors` 模块启用时调用 `GET /api/account/clubhouse/honors` 按需加载（公开主页固定只读展示时调用公开 honors 接口）；全租户生涯已结束赛事的最佳阵容入选与个人奖项，不随顶部范围筛选变化。
+- 个人荣誉（`honors` 模块）不在首屏返回；前端在 `honors` 模块可见（非隐藏）时调用 `GET /api/account/clubhouse/honors` 按需加载（公开主页仅在 `publicModules` 包含 `honors` 时调用公开 honors 接口）；全租户生涯已结束赛事的最佳阵容入选与个人奖项，不随顶部范围筛选变化。
 - 打击落点同样不在首屏返回；前端仅在 `spray` 模块启用时调用 `GET /api/account/clubhouse/sprays`（带当前 `teamId`/`leagueId`/`eventId`/`gameMode`）按需加载，模块隐藏时零请求。
 - 数据统计（`playerStats` 模块）同样不在首屏返回；前端仅在模块启用时调用 `GET /api/account/clubhouse/player-stats`（带当前 `teamId`/`leagueId`/`eventId`/`gameMode`）按需加载，模块隐藏时零请求；指标钻取走 `GET /api/account/clubhouse/player-stats/drill-down/{domain}`。
 - `nextGame` / `schedule[]`：当前球队/联盟/赛事范围内的未开赛或进行中比赛，按日期/时间升序，最多 6 场。
@@ -175,31 +175,31 @@
 
 ## 公开个人主页（免登录只读，全面开放）
 
-公开主页按球员 ID 取数，不需要登录，**所有球员（含未认领）均对外公开**；仅球员不存在/已删除或请求租户与球员租户不一致时返回 404（统一文案，不区分原因，避免枚举；已登录系统超管跨租户/全局 token 预览除外，数据按球员所属租户查询）。非本人固定只读展示四块：球星卡（依赖 `evaluation.overall` 的评分/等级）、个人信息（`player` 资料字段）、个人荣誉（`honors` 接口，仅有荣誉时展示）与数据统计（`player-stats`）；聚合响应仍不下发其他模块数据与主人配置。响应统一带 `Cache-Control: no-store`。超管在公开主页路由默认进入完整编辑版（见「认证与前置条件」）；加 `?preview=1` 才按本节公开只读视图展示。
+公开主页按球员 ID 取数，不需要登录，**所有球员（含未认领）均对外公开**；仅球员不存在/已删除或请求租户与球员租户不一致时返回 404（统一文案，不区分原因，避免枚举；已登录系统超管跨租户/全局 token 预览除外，数据按球员所属租户查询）。公开主页固定展示球星卡（依赖 `evaluation.overall` 的评分/等级）与个人信息（`player` 资料字段及代表球队/赛事/范围元数据），并按主人配置数组中 `visibility=public` 的模块顺序展示公开模块；`hidden`/`private` 模块既不在公开页渲染，其数据也不会随公开聚合接口下发，对应按需接口返回 404。默认仅 `honors` 与 `playerStats` 为公开可见。主人配置本身（`config`）仍不下发。响应统一带 `Cache-Control: no-store`。超管在公开主页路由默认进入完整编辑版（见「认证与前置条件」）；加 `?preview=1` 才按本节公开只读视图展示。
 
 ### GET /api/player/{playerId}/clubhouse
 
-参数与 `/api/account/clubhouse` 一致（`teamId` / `leagueId` / `eventId` / `gameMode`）。公开视图仅返回所需字段：`player`（含 `claimed` 与资料字段）、`teams`、`scope`、`events`、`gameModes`、`stats` 与 `evaluation.overall`（仅总览字段，不含 `cards`）；不下发 `config`、`moduleCatalog`、`milestoneCatalog`、`performance`、`ranks`、`schedule`、`nextGame`、`recentGames`。链接可携带范围参数，公开页按该范围锁定展示。门户旧个人详情页（原 `/players/:id`）已移除，球队页/数据排行/自由球员/个人档案等入口直接指向 `/players/:id/clubhouse`（统一公开个人主页）。
+参数与 `/api/account/clubhouse` 一致（`teamId` / `leagueId` / `eventId` / `gameMode`）。公开视图返回字段：`player`（含 `claimed` 与资料字段）、`teams`/`scope`/`events`/`gameModes`（个人信息与范围栏固定所需的元数据）、`publicModules`（按配置顺序排列的公开模块 key 数组）与 `evaluation`；`evaluation` 未公开时仅返回 `overall.score`/`overall.grade`（供球星卡展示，不含 `cards`/角色/权重），`evaluation` 公开时返回完整评价数据。`stats` 仅在 `performance` 或 `playerStats` 模块公开可见时下发；`performance`、`ranks`、`schedule`、`nextGame`、`recentGames` 仅在对应模块公开可见时下发；`config`、`moduleCatalog`、`milestoneCatalog` 仍不下发。链接可携带范围参数，公开页按该范围锁定展示。门户旧个人详情页（原 `/players/:id`）已移除，球队页/数据排行/自由球员/个人档案等入口直接指向 `/players/:id/clubhouse`（统一公开个人主页）。
 
 ### GET /api/player/{playerId}/clubhouse/milestones
 
-兼容保留：已认领球员按主人 `user_id` 维度配置、未认领球员按 `player_id` 维度配置（无记录则默认配置，Issue #862），启用 `milestones` 模块时返回，结构同 `/api/account/clubhouse/milestones`；否则 404。公开主页当前不调用该接口。
+按配置口径读取（已认领按主人 `user_id`、未认领按 `player_id`，无记录默认配置）：仅 `milestones` 模块为 `public` 时返回（结构同 `/api/account/clubhouse/milestones`），隐藏/仅自己可见返回 404。公开主页仅在 `publicModules` 包含 `milestones` 时调用。
 
 ### GET /api/player/{playerId}/clubhouse/sprays
 
-兼容保留：配置口径同上，启用 `spray` 模块时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/sprays`；否则 404。公开主页当前不调用该接口。
+配置口径同上：仅 `spray` 模块为 `public` 时返回，范围参数同聚合接口；结构同 `/api/account/clubhouse/sprays`；隐藏/仅自己可见返回 404。公开主页仅在 `publicModules` 包含 `spray` 时调用。
 
 ### GET /api/player/{playerId}/clubhouse/honors
 
-全面开放：任意球员（含未认领）均可读取，不校验分享开关或模块开关；仅球员不存在/已删除或跨租户时 404。无范围参数，返回结构同 `/api/account/clubhouse/honors`（`PlayerHonorsDto`）；公开主页在存在荣誉时展示该模块。
+仅 `honors` 模块为 `public` 时返回（默认公开）；隐藏/仅自己可见返回 404。不校验分享开关；球员不存在/已删除或跨租户返回 404。无范围参数，返回结构同 `/api/account/clubhouse/honors`（`PlayerHonorsDto`）；公开主页在存在荣誉时展示该模块。
 
 ### GET /api/player/{playerId}/clubhouse/player-stats
 
-全面开放：任意球员（含未认领）均可读取，不再校验分享开关或模块开关；范围参数同聚合接口，结构同 `/api/account/clubhouse/player-stats`。
+仅 `playerStats` 模块为 `public` 时返回（默认公开）；隐藏/仅自己可见返回 404。不校验分享开关；范围参数同聚合接口，结构同 `/api/account/clubhouse/player-stats`。
 
 ### GET /api/player/{playerId}/clubhouse/player-stats/drill-down/{domain}
 
-全面开放：任意球员（含未认领）均可读取，参数与结构同 `/api/account/clubhouse/player-stats/drill-down/{domain}`。
+仅 `playerStats` 模块为 `public` 时返回（默认公开）；隐藏/仅自己可见返回 404。参数与结构同 `/api/account/clubhouse/player-stats/drill-down/{domain}`。
 
 ## PUT /api/account/clubhouse/share
 
@@ -215,7 +215,7 @@
 
 ## PUT /api/account/clubhouse/config
 
-保存模块顺序/开关、桌面像素坐标与尺寸、表现图与队内排名选择；支持可选查询参数 `playerId`（仅超管），配置归属分流同 `PUT /api/account/clubhouse/share`。
+保存模块顺序、三态可见范围、桌面像素坐标与尺寸、表现图与队内排名选择；支持可选查询参数 `playerId`（仅超管），配置归属分流同 `PUT /api/account/clubhouse/share`。
 
 请求体示例：
 
@@ -224,17 +224,17 @@
   "version": 4,
   "layout": "v4-board",
   "modules": [
-    { "key": "ranks", "enabled": true, "x": 0, "y": 0, "width": 1216, "height": 220 },
-    { "key": "evaluation", "enabled": true, "x": 0, "y": 236, "width": 1216, "height": 700 },
-    { "key": "honors", "enabled": true, "x": 0, "y": 952, "width": 1216, "height": 420 },
-    { "key": "spray", "enabled": true, "x": 0, "y": 1388, "width": 1216, "height": 520 },
-    { "key": "milestones", "enabled": true, "x": 0, "y": 1924, "width": 1216, "height": 500 },
-    { "key": "performance", "enabled": true, "x": 0, "y": 2440, "width": 800, "height": 500 },
-    { "key": "playerStats", "enabled": true, "x": 0, "y": 2956, "width": 1216, "height": 720 },
-    { "key": "teams", "enabled": true, "x": 0, "y": 3692, "width": 400, "height": 300 },
-    { "key": "schedule", "enabled": true, "x": 416, "y": 3692, "width": 800, "height": 560 },
-    { "key": "recentGames", "enabled": true, "x": 0, "y": 4268, "width": 800, "height": 320 },
-    { "key": "quickLinks", "enabled": true, "x": 816, "y": 4268, "width": 400, "height": 220 }
+    { "key": "ranks", "enabled": true, "visibility": "private", "x": 0, "y": 0, "width": 1216, "height": 220 },
+    { "key": "evaluation", "enabled": true, "visibility": "private", "x": 0, "y": 236, "width": 1216, "height": 700 },
+    { "key": "honors", "enabled": true, "visibility": "public", "x": 0, "y": 952, "width": 1216, "height": 420 },
+    { "key": "spray", "enabled": true, "visibility": "private", "x": 0, "y": 1388, "width": 1216, "height": 520 },
+    { "key": "milestones", "enabled": true, "visibility": "private", "x": 0, "y": 1924, "width": 1216, "height": 500 },
+    { "key": "performance", "enabled": true, "visibility": "private", "x": 0, "y": 2440, "width": 800, "height": 500 },
+    { "key": "playerStats", "enabled": true, "visibility": "public", "x": 0, "y": 2956, "width": 1216, "height": 720 },
+    { "key": "teams", "enabled": true, "visibility": "private", "x": 0, "y": 3692, "width": 400, "height": 300 },
+    { "key": "schedule", "enabled": true, "visibility": "private", "x": 416, "y": 3692, "width": 800, "height": 560 },
+    { "key": "recentGames", "enabled": true, "visibility": "private", "x": 0, "y": 4268, "width": 800, "height": 320 },
+    { "key": "quickLinks", "enabled": true, "visibility": "private", "x": 816, "y": 4268, "width": 400, "height": 220 }
   ],
   "milestones": {
     "metricKeys": ["batting.h", "batting.rbi", "batting.sb", "batting.gp", "pitching.ip", "pitching.so"]
@@ -251,13 +251,14 @@
 ```
 
 - 画布逻辑宽度 1216px，任意两个启用模块至少间隔 16px；坐标/尺寸均为整数像素。前端拖动吸附 8px。
-- `modules` 数组顺序 = 手机/紧凑端顺序与设置抽屉顺序；桌面自由布局只看 `x/y/width/height`。
-- 只接受白名单 key，且不能重复，否则返回 400。`enabled` 必须是布尔值；缺省视为 `true`。允许十一个模块全部关闭。
+- `modules` 数组顺序 = 手机/紧凑端顺序与布局设置抽屉顺序；桌面自由布局只看 `x/y/width/height`。
+- 只接受白名单 key，且不能重复，否则返回 400。`visibility` 为 `hidden` / `private` / `public`（三态可见范围）；`enabled` 为兼容布尔字段，缺省视为 `true`，服务端输出时与 `visibility !== "hidden"` 保持一致；允许十一个模块全部隐藏（`visibility=hidden` 或旧 `enabled=false`）。
+- 未携带 `visibility` 的旧请求按 `enabled` 与模块默认可见性归一化（`enabled=false` → `hidden`；否则 `honors`/`playerStats` 为 `public`、其余为 `private`）。`quickLinks` 不允许 `public`（返回 400）。
 - `x` / `y`：整数，`x >= 0`、`y >= 0`、`x + width <= 1216`、`y <= 12000`；越界、负数、小数或字符串返回 400。
 - `width`：整数，范围为该模块 `minWidth`–1216；`height`：整数，范围为该模块 `minHeight`–1600。默认/最小值见 `moduleCatalog` 的 `defaultWidth/defaultHeight/minWidth/minHeight`。
 - 桌面高度是固定外框高度，内容超出时模块内部滚动；手机/紧凑端忽略几何按内容自适应。内容不自动撑高，避免与邻居重叠。
 - 启用模块之间重叠（含不足 16px 间距）时，服务端按数组顺序把后出现模块下移到已占用区域底部（x=0），返回规范化后的配置；禁用模块保留几何但不参与检测。
-- 缺失的模块会按默认顺序追加到所有模块底部，保证始终保存完整十一个模块。
+- 缺失的模块会按默认顺序追加到所有模块底部，保证始终保存完整十一个模块（新追加模块 `visibility` 取模块默认值）。
 - `milestones.metricKeys`：1–6 项、不可重复、只能使用里程碑白名单指标；缺失或空数组回退默认 6 项。
 - `modules` 缺省时按默认模块保存，兼容旧客户端。
 - 服务端统一输出 `version=4` / `layout=v4-board`；客户端传入的 `layout`/`version` 不作为可信输入。
@@ -269,7 +270,7 @@
 
 ### 旧配置兼容
 
-`version: 1` / `layout: v3-fixed`、`version: 2` 以及 `version: 3` / `layout: v3-modular` 的已存配置在读取时保留 `performance`、`ranks`、模块顺序与开关，把旧列宽/行高迁移为像素几何并按数组装箱，返回 v4；GET 不写库，下次保存时落库。旧列宽转像素为 `round(span * (1216 + 16) / 12) - 16`；旧高度 0 取目录默认高度，非 0 取 `rows * 10` 并收敛到最小/最大高度。
+`version: 1` / `layout: v3-fixed`、`version: 2` 以及 `version: 3` / `layout: v3-modular` 的已存配置在读取时保留 `performance`、`ranks`、模块顺序、开关与可见性（旧配置无 `visibility` 时按 `enabled` 与模块默认值派生），把旧列宽/行高迁移为像素几何并按数组装箱，返回 v4；GET 不写库，下次保存时落库。旧列宽转像素为 `round(span * (1216 + 16) / 12) - 16`；旧高度 0 取目录默认高度，非 0 取 `rows * 10` 并收敛到最小/最大高度。
 
 ## POST /api/account/clubhouse/config/reset
 
@@ -338,7 +339,7 @@
 | 当前账号未关联球员档案 | 404（前端不弹警告，直接跳转 `/:tenantCode/region` 大区选择页） |
 | 公开主页球员不存在、已删除或跨租户 | 404（统一文案，不区分原因；未认领与分享开关关闭不再返回 404） |
 | 指标、图表、排名数量或重复项非法 | 400 |
-| 未知或重复的模块 key、非布尔 enabled | 400 |
+| 未知或重复的模块 key、非布尔 enabled、非法 visibility、快捷入口设置 public | 400 |
 | 模块坐标/尺寸越界、低于最小宽高、超过 1216×1600、负坐标或非整数 | 400 |
 | 里程碑指标超过 6 项、非数组、未知或重复 | 400 |
 | MY PAGE 比赛日期缺失/格式无效/日期无效 | 400 |
