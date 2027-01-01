@@ -2102,7 +2102,7 @@ var $n={
             }
             ,{
               default:n(()=>[t(c,{
-                label:"出生地"
+                label:"所在地"
               }
               ,{
                 default:n(()=>[t(_,{

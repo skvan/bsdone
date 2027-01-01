@@ -79,8 +79,10 @@
           <div class="hero-tags">
             <span v-for="position in player.positions || []" :key="position" class="tag">{{ position }}</span>
             <span class="tag">{{ throwBatLabel }}</span>
+            <span v-if="playerAge != null" class="tag">{{ translate('player.meta.ageLine', { v: playerAge }) }}</span>
             <span v-if="player.height || player.weight" class="tag">{{ player.height || '-' }}cm / {{ player.weight || '-' }}kg</span>
             <span v-if="player.gender === 1 || player.gender === 2" class="tag">{{ translate(player.gender === 1 ? 'accountProfile.genderMale' : 'accountProfile.genderFemale') }}</span>
+            <span class="tag">{{ translate('clubhouse.header.birthPlace') }} · {{ player.birthPlace || translate('clubhouse.common.notFilled') }}</span>
           </div>
           <div class="hero-team">
             <span class="crest">{{ heroTeamCrest }}</span>
@@ -107,13 +109,6 @@
           </button>
         </div>
       </section>
-
-      <div v-if="!readonly" class="identity-band">
-        <div class="id-item"><span>{{ translate('clubhouse.header.position') }}</span><b>{{ primaryPosition }}</b></div>
-        <div class="id-item"><span>{{ translate('clubhouse.header.throwBat') }}</span><b>{{ throwBatLabel }}</b></div>
-        <div class="id-item"><span>{{ translate('clubhouse.header.heightWeight') }}</span><b><em>{{ player.height || '-' }}</em> / {{ player.weight || '-' }}</b></div>
-        <div class="id-item"><span>{{ translate('clubhouse.header.birthPlace') }}</span><b>{{ player.birthPlace || translate('clubhouse.common.notFilled') }}</b></div>
-      </div>
 
       <template v-if="readonly">
         <section class="panel public-profile-panel" data-module-key="playerInfo">
@@ -1172,7 +1167,7 @@ function moduleLabel(key, fallback) {
   return labelKey ? translate(labelKey) : fallback;
 }
 const freeBoardQuery = window.matchMedia('(min-width: 1340px)');
-// 生产构建通过 VITE_CLUBHOUSE_LAYOUT_EDITING=false 关闭布局编辑（测试/本地默认开启）
+// 构建可通过 VITE_CLUBHOUSE_LAYOUT_EDITING=false 关闭布局编辑（当前生产/测试均开启）
 const layoutEditingEnabled = import.meta.env.VITE_CLUBHOUSE_LAYOUT_EDITING !== 'false';
 const canEditLayout = computed(() => layoutEditingEnabled && !readonly.value);
 const compactBoardQuery = window.matchMedia('(min-width: 981px) and (max-width: 1339px)');
@@ -1287,7 +1282,7 @@ const publicProfileItems = computed(() => {
   if (profile.height || profile.weight) {
     add('clubhouse.header.heightWeight', `${profile.height || '-'}cm / ${profile.weight || '-'}kg`);
   }
-  add('player.bio.born', [profile.birthDate, profile.birthPlace].filter(Boolean).join(' · '));
+  add('player.bio.born', profile.birthDate);
   add('player.bio.draft', profile.draft);
   add('player.bio.education', profile.education);
   add('player.bio.debut', profile.debut);
@@ -1376,6 +1371,23 @@ function throwBatText(throwHand, batHand) {
   });
 }
 const throwBatLabel = computed(() => throwBatText(player.value.throwHand, player.value.batHand));
+function ageFromBirthDate(raw) {
+  const match = String(raw || '').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const birth = new Date(year, month - 1, day);
+  if (birth.getFullYear() !== year || birth.getMonth() !== month - 1 || birth.getDate() !== day) return null;
+  const now = new Date();
+  const nowMonth = now.getMonth() + 1;
+  const nowDay = now.getDate();
+  let age = now.getFullYear() - year;
+  if (nowMonth < month || (nowMonth === month && nowDay < day)) age -= 1;
+  return age >= 0 && age <= 150 ? age : null;
+}
+const playerAge = computed(() => ageFromBirthDate(player.value.birthDate));
 const cardFaceProps = computed(() => {
   const logoTeam = scopeTeam.value || availableTeams.value[0];
   return {
@@ -3745,14 +3757,6 @@ onBeforeUnmount(() => {
 .pcard-zoom-close:hover { border-color: rgba(255, 255, 255, .5); }
 .pcard-zoom-close:focus-visible { outline: 2px solid var(--bs-accent-ink); outline-offset: 2px; }
 
-.identity-band { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 20px; padding: 20px 6px; background: var(--bs-surface); border: 1px solid var(--bs-hairline-soft); border-radius: 18px; box-shadow: var(--bs-shadow-sm); }
-.id-item { min-width: 0; padding: 0 28px; border-right: 1px solid var(--bs-hairline); }
-.id-item:last-child { border-right: 0; }
-.id-item span { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--bs-text-muted); }
-.id-item span::before { content: ""; width: 12px; height: 2px; border-radius: 2px; background: var(--bs-accent); }
-.id-item b { display: block; margin-top: 8px; overflow: hidden; font-size: 19px; font-weight: 700; line-height: 1.25; color: var(--bs-ink); white-space: nowrap; text-overflow: ellipsis; }
-.id-item b em { font-style: normal; font-family: var(--bs-font-num); font-size: 22px; }
-
 .rank-band { margin-top: 22px; background: var(--bs-surface); border: 1px solid var(--bs-hairline-soft); border-radius: 18px; box-shadow: var(--bs-shadow-sm); padding: 18px 22px 17px; }
 .rank-band-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; }
 .rank-band-head h2 { margin: 5px 0 0; font-family: var(--bs-font-serif); font-size: 23px; line-height: 1.2; font-weight: 700; color: var(--bs-ink); }
@@ -4152,12 +4156,6 @@ html[data-portal-theme="dark"] .sch-event.teal { color: #7fd1c8; background: rgb
   .hero h1 { font-size: 44px; }
   .hero-27 { font-size: 260px; right: -20px; }
   .card-stage { min-height: 0; margin-top: 20px; padding-bottom: 38px; justify-content: center; }
-  .identity-band { grid-template-columns: 1fr 1fr; padding: 6px 2px; }
-  .id-item { padding: 14px 16px; border-right: 1px solid var(--bs-hairline); border-bottom: 1px solid var(--bs-hairline); }
-  .id-item:nth-child(even) { border-right: 0; }
-  .id-item:nth-last-child(-n+2) { border-bottom: 0; }
-  .id-item span { font-size: 10px; letter-spacing: .12em; }
-  .id-item b { font-size: 16px; }
   .rank-band { padding: 16px; }
   .rank-band-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
   .rank-feature { padding: 0; border-right: 0; }
