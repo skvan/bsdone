@@ -398,14 +398,16 @@
             </g>
             <g v-if="sprayMode === 'heat'" aria-hidden="true">
               <template v-for="(point, index) in sprayPoints" :key="`dot-${index}`">
-                <circle
-                  v-if="point.hit"
-                  :cx="point.x"
-                  :cy="point.y"
-                  r="7.5"
-                  class="spray-dot-hit"
-                  :class="{ 'is-hr': point.hr }"
-                />
+                <template v-if="point.hit">
+                  <circle
+                    :cx="point.x"
+                    :cy="point.y"
+                    r="11"
+                    class="spray-dot-hit"
+                    :class="{ 'is-hr': point.hr }"
+                  />
+                  <text v-if="point.hitLabel" :x="point.x" :y="point.y" class="spray-dot-label">{{ point.hitLabel }}</text>
+                </template>
                 <path v-else :d="sprayCross(point)" class="spray-dot-out" />
               </template>
             </g>
@@ -414,14 +416,16 @@
                 <path v-if="flight.path" :d="flight.path" class="spray-flight" :style="{ stroke: flight.color }" />
                 <circle v-if="!flight.done" :cx="flight.head.x" :cy="flight.head.y" r="4.2" class="spray-flight-ball" />
                 <template v-else>
-                  <circle
-                    v-if="flight.point.hit"
-                    :cx="flight.point.x"
-                    :cy="flight.point.y"
-                    r="6"
-                    class="spray-flight-land"
-                    :style="{ fill: flight.color }"
-                  />
+                  <template v-if="flight.point.hit">
+                    <circle
+                      :cx="flight.point.x"
+                      :cy="flight.point.y"
+                      r="11"
+                      class="spray-flight-land"
+                      :style="{ fill: flight.color }"
+                    />
+                    <text v-if="flight.point.hitLabel" :x="flight.point.x" :y="flight.point.y" class="spray-dot-label">{{ flight.point.hitLabel }}</text>
+                  </template>
                   <path v-else :d="sprayCross(flight.point)" class="spray-dot-out" />
                 </template>
               </template>
@@ -456,9 +460,10 @@
                   <small>/ {{ type.balls }}</small>
                 </span>
               </div>
-              <div v-if="sprayMode === 'heat'" class="spray-legend-keys">
-                <span><i class="is-hit"></i>{{ translate('clubhouse.spray.hits') }}</span>
-                <span><i class="is-hr"></i>{{ translate('clubhouse.spray.homeRuns') }}</span>
+              <div class="spray-legend-keys">
+                <span v-for="item in sprayHitLegend" :key="item.mark">
+                  <i class="is-hit" :class="{ 'is-hr': item.hr }">{{ item.mark }}</i>{{ item.label }}
+                </span>
                 <span><i class="is-out"></i>{{ translate('clubhouse.spray.outs') }}</span>
               </div>
             </div>
@@ -1098,7 +1103,7 @@ import {
 import { CARD_BASE_WIDTH, CARD_BASE_HEIGHT, cardGradeMaterial } from '../../components/portal/clubhouseCardGrade.js';
 import { isAuthSessionError, resolveAssetUrl } from '../../api/request';
 import { battedGeo, battedShapeOf, battedShapeColor } from '../../utils/battedBallFlight';
-import { SPRAY_HOME, sprayPolar, sprayWedgePath, sprayPiePath, sprayZoneViews } from '../../utils/sprayZones';
+import { SPRAY_HOME, sprayHitLabel, sprayPolar, sprayWedgePath, sprayPiePath, sprayZoneViews } from '../../utils/sprayZones';
 import { useTenantRouter } from '../../composables/useTenantRouter';
 import {
   BOARD_WIDTH,
@@ -2900,10 +2905,16 @@ function sprayCross(point) {
 }
 const spraySummary = computed(() => sprayPayload.value?.summary || {});
 const sprayViewBox = computed(() => (isNarrowCard.value ? '-220 -90 920 730' : '-300 -150 1080 780'));
-const sprayPoints = computed(() => (sprayPayload.value?.points || []).map((point) => ({
-  ...point,
-  hr: point.resultCode === 'HR' || point.resultCode === 'IPHR'
-})));
+const sprayPoints = computed(() => (sprayPayload.value?.points || []).map((point) => {
+  const hitLabel = sprayHitLabel(point.resultCode);
+  return { ...point, hitLabel, hr: hitLabel === 'H' };
+}));
+const sprayHitLegend = computed(() => [
+  { mark: '1', label: translate('stats.col.oneB') },
+  { mark: '2', label: translate('stats.col.twoB') },
+  { mark: '3', label: translate('stats.col.threeB') },
+  { mark: 'H', label: translate('clubhouse.spray.homeRuns'), hr: true }
+]);
 const sprayZones = computed(() => sprayZoneViews(sprayPayload.value?.zones));
 const sprayTypes = computed(() => sprayPayload.value?.types || []);
 const sprayReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -3948,6 +3959,7 @@ button.public-affil-link { cursor: pointer; text-decoration: underline; text-und
 .spray-zone { mix-blend-mode: screen; stroke: rgba(255, 255, 255, .35); stroke-width: 1; }
 .spray-dot-hit { fill: var(--bs-accent); stroke: var(--bs-ink); stroke-width: .9; }
 .spray-dot-hit.is-hr { stroke: var(--bs-accent-ink); stroke-width: 2.2; }
+.spray-dot-label { font-family: var(--bs-font-num); font-size: 14px; font-weight: 800; fill: var(--bs-on-accent); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .spray-dot-out { fill: none; stroke: var(--bs-text-muted); stroke-width: 1.7; stroke-linecap: round; }
 .spray-zone-code { font-family: var(--bs-font-sans); font-size: 18px; font-weight: 700; fill: var(--bs-ink); paint-order: stroke; stroke: var(--bs-surface); stroke-width: 3.5; }
 .spray-zone-hit { font-family: var(--bs-font-num); font-size: 20px; font-weight: 700; fill: var(--bs-accent-ink); paint-order: stroke; stroke: var(--bs-surface); stroke-width: 3.5; }
@@ -3960,10 +3972,11 @@ button.public-affil-link { cursor: pointer; text-decoration: underline; text-und
 .spray-legend-row b { font-family: var(--bs-font-num); font-size: 11px; color: var(--bs-text); }
 .spray-legend-row em { font-family: var(--bs-font-num); font-style: normal; font-size: 13px; font-weight: 700; color: var(--bs-ink); }
 .spray-legend-row small { font-family: var(--bs-font-num); font-size: 10px; color: var(--bs-text-faint); }
-.spray-legend-keys { display: flex; gap: 14px; padding: 8px 8px 0; font-size: 10px; color: var(--bs-text-muted); }
+.spray-legend-keys { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 8px 8px 0; font-size: 10px; color: var(--bs-text-muted); }
 .spray-legend-keys span { display: inline-flex; align-items: center; gap: 5px; }
 .spray-legend-keys i { width: 8px; height: 8px; border-radius: 50%; background: var(--bs-accent); }
-.spray-legend-keys i.is-hr { border: 2px solid var(--bs-accent-ink); }
+.spray-legend-keys i.is-hit { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; font-family: var(--bs-font-num); font-size: 10px; font-weight: 800; font-style: normal; line-height: 1; color: var(--bs-on-accent); }
+.spray-legend-keys i.is-hr { border: 2px solid var(--bs-accent-ink); box-sizing: border-box; }
 .spray-legend-keys i.is-out { position: relative; border-radius: 0; background: none; }
 .spray-legend-keys i.is-out::before, .spray-legend-keys i.is-out::after { content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 1.5px; background: var(--bs-text-muted); transform: rotate(45deg); }
 .spray-legend-keys i.is-out::after { transform: rotate(-45deg); }

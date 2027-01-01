@@ -140,7 +140,8 @@ test('驾驶舱 clubhouse.* 三语齐全、源码引用与词条一一对应', (
   // Issue #862：新增 clubhouse.header.superEditBadge 超管编辑标识（263 → 264）
   // Issue #877：个人主页去掉 clubhouse.common.notFilled 与编辑弹窗选秀/首秀词条（264 → 261）
   // Issue #880：新增布局设置可见范围/画布入口/保存提示 5 个词条（261 → 266）
-  assert.equal(zhKeys.length, 266, '驾驶舱词条数量应为 266');
+  // Issue #875：打击落点安打标记改为 1/2/3/H，移除不再使用的 clubhouse.spray.hits 词条（266 → 265）
+  assert.equal(zhKeys.length, 265, '驾驶舱词条数量应为 265');
   assert.deepEqual(referenced, zhKeySet, '驾驶舱词条应与源码引用一一对应');
   for (const locale of ['zh-CN', 'zh-TW', 'en']) {
     const localeFlat = flat(locales[locale]);

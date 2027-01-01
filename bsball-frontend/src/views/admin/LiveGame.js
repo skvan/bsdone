@@ -97,6 +97,7 @@ import {
   toHitSprayPayload as LgSprayPayload
 } from '../../utils/hitSprayRecord';
 import { clampHitSpotToField as LgClampHitSpot } from '../../utils/hitSprayField';
+import { sprayHitLabel as LgSprayHitLabel } from '../../utils/sprayZones';
 import { shouldCreditError, filterErrorReasons, selectErrorFielder, normalizeErrorFlow } from '../../utils/liveGameErrorCredit';
 import { resolveDoublePlay as LgResolveDoublePlay, canStartDoublePlay as LgCanStartDoublePlay, canStartTriplePlay as LgCanStartTriplePlay, BASE_NAME as LgDpBaseName } from '../../utils/liveGameDoublePlay';
 import { resolveBatterForceAdvance, resolveGroundOutForceAdvance } from '../../utils/liveGameForceAdvance';
@@ -4199,7 +4200,7 @@ var hm=["aria-label"],ym={
 ,Hv=["viewBox"],Dv={
   class:"hsh-markers"
 }
-,Mv=["cx","cy","r","fill"],Uv=["cx","cy","r","fill","opacity"],Gv=["cx","cy"],Vv=["x","y"],Wv=Wn({
+,Mv=["cx","cy","r","fill"],Uv=["cx","cy","r","fill","opacity"],Gv=["cx","cy"],Vv=["x","y"],LgHitLabelDyn=["x","y","font-size"],Wv=Wn({
   __name:"HitSprayHeatmap",props:{
     records:{
       
@@ -4223,6 +4224,9 @@ var hm=["aria-label"],ym={
     const f=u;
     function l(S){
       return Bd(S)
+    }
+    function hitLabel(S){
+      return LgSprayHitLabel(S.resultCode)
     }
     $(()=>{
       const S={
@@ -4303,7 +4307,10 @@ var hm=["aria-label"],ym={
     ,null,8,Mv),n("circle",{
       cx:F.sprayX,cy:F.sprayY,r:o(F),fill:l(F.resultCode),opacity:_(N,u.records.length),stroke:"#ffffff","stroke-width":"3.4"
     }
-    ,null,8,Uv),F.rbi&&F.rbi>0?(h(),C("circle",{
+    ,null,8,Uv),hitLabel(F)?(h(),C("text",{
+      key:2,class:"hsh-hit-label",x:F.sprayX,y:F.sprayY,"text-anchor":"middle","dominant-baseline":"central","font-size":Math.round(o(F)*.92),fill:"#fff","font-weight":"700","pointer-events":"none"
+    }
+    ,H(hitLabel(F)),9,LgHitLabelDyn)):W("",!0),F.rbi&&F.rbi>0?(h(),C("circle",{
       key:0,cx:F.sprayX+o(F)-4.5,cy:F.sprayY-o(F)+4.5,r:"10",fill:"#FFD700",stroke:"#000","stroke-width":"1.1"
     }
     ,null,8,Gv)):W("",!0),u.showCoords?(h(),C("text",{
