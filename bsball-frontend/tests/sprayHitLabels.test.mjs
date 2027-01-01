@@ -8,6 +8,8 @@ import { sprayHitLabel, isSprayHit } from '../src/utils/sprayZones.js';
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const clubhouse = read('../src/views/portal/PortalClubhouse.vue');
 const hitReplay = read('../src/components/common/GameDetailHitReplay.vue');
+const liveGame = read('../src/views/admin/LiveGame.js');
+const readJson = (rel) => JSON.parse(read(rel));
 
 test('一垒/二垒/三垒/本垒打分别映射为 1/2/3/H', () => {
   assert.equal(sprayHitLabel('H1'), '1');
@@ -46,5 +48,14 @@ test('比赛详情打击落点回放：安打圆形内同样标注 1/2/3/H，出
   assert.ok(hitReplay.includes('HIT_LEGEND'), '缺少安打图例数据');
   for (const key of ['RESULT_LABELS.H1', 'RESULT_LABELS.H2', 'RESULT_LABELS.H3', 'RESULT_LABELS.HR']) {
     assert.ok(hitReplay.includes(key), `图例缺少 ${key}`);
+  }
+});
+
+test('实时录入击球落点分布弹窗：安打圆内同样标注 1/2/3/H，图例同步', () => {
+  assert.ok(liveGame.includes('LgSprayHitLabel'), 'LiveGame 未接入 sprayHitLabel');
+  assert.equal((liveGame.match(/class:"hsh-hit-label"/g) || []).length, 1, '落点分布弹窗应输出安打标记字符');
+  for (const [locale, expected] of [['zh-CN', '1 一垒打'], ['zh-TW', '1 一壘安打'], ['en', '1 single']]) {
+    const heat = readJson(`../src/locales/${locale}.json`).liveGame.heatmap;
+    assert.ok(heat.legendHit.includes(expected), `${locale} legendHit 未说明 1/2/3/H`);
   }
 });

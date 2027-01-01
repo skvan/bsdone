@@ -3546,7 +3546,7 @@
       "noData": "No data",
       "empty": "No hit-location records yet",
       "legendTitle": "Legend",
-      "legendHit": "Hits (H1/H2/H3/HR)",
+      "legendHit": "Hits (1 single / 2 double / 3 triple / H home run)",
       "legendOut": "Outs / Catches",
       "legendError": "Errors"
     },

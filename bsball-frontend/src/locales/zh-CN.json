@@ -3553,7 +3553,7 @@
       "noData": "暂无数据",
       "empty": "还没有击球落点记录",
       "legendTitle": "图例",
-      "legendHit": "安打（H1/H2/H3/HR）",
+      "legendHit": "安打（1 一垒打 / 2 二垒打 / 3 三垒打 / H 本垒打）",
       "legendOut": "出局/接杀",
       "legendError": "失误"
     },

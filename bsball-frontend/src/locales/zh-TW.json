@@ -3553,7 +3553,7 @@
       "noData": "暫無數據",
       "empty": "還沒有擊球落點記錄",
       "legendTitle": "圖例",
-      "legendHit": "安打（H1/H2/H3/HR）",
+      "legendHit": "安打（1 一壘安打 / 2 二壘安打 / 3 三壘安打 / H 全壘打）",
       "legendOut": "出局/接殺",
       "legendError": "失誤"
     },
