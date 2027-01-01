@@ -3041,8 +3041,6 @@
       "positions": "守备位置",
       "positionsPlaceholder": "仅用于个人展示，可多选",
       "education": "学历",
-      "draft": "选秀",
-      "debut": "首秀",
       "intro": "简介",
       "nameRequired": "请填写姓名",
       "saved": "个人资料已保存",
@@ -3218,9 +3216,6 @@
       "resetTitle": "恢复默认",
       "resetMessage": "恢复默认数据设置？当前选择将被覆盖。",
       "resetConfirm": "恢复"
-    },
-    "common": {
-      "notFilled": "未填写"
     },
     "share": {
       "kicker": "分享 · SHARE CLUBHOUSE",

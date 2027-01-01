@@ -64,7 +64,7 @@ const playerProfile = {
   nameEn: 'PUBLIC PLAYER',
   nickname: '小公开',
   number: '27',
-  positions: ['CF'],
+  positions: ['CF', 'SS'],
   throwHand: '右投',
   batHand: '右打',
   intro: '个人主场分享冒烟',
@@ -209,8 +209,8 @@ async function mockShareApi(page, options = {}) {
     nameEn: 'PUBLIC PLAYER',
     nickname: '小公开',
     gender: 1,
-    positions: ['CF'],
-    profilePositions: ['CF'],
+    positions: ['CF', 'SS'],
+    profilePositions: ['CF', 'SS'],
     throwHand: 'R',
     batHand: 'R',
     height: 178,
@@ -455,9 +455,15 @@ test('超管访问公开球员主页：进入完整可编辑我的主场，操�
   await expect(page.locator('.public-badge')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('.super-edit-badge')).toHaveCount(0);
   await expect(page.locator('.public-profile-panel')).toBeVisible();
+  await expect(page.locator('.hero-tags')).toContainText('CF/SS');
   await expect(page.locator('.hero-tags')).toContainText(/年龄：\d+岁/);
-  await expect(page.locator('.hero-tags')).toContainText('所在地 · 广州');
+  await expect(page.locator('.hero-tags')).toContainText('广州');
+  await expect(page.locator('.hero-tags')).not.toContainText('所在地');
+  await expect(page.locator('.hero-tags')).not.toContainText('未填写');
+  await expect(page.locator('.public-profile-list')).toContainText('CF/SS');
   await expect(page.locator('.public-profile-list')).not.toContainText('广州');
+  await expect(page.locator('.public-profile-list')).not.toContainText('选秀');
+  await expect(page.locator('.public-profile-list')).not.toContainText('首秀');
   await expect(page.locator('.public-stats-panel')).toBeVisible();
   await expect(page.locator('.layout-edit-entry')).toHaveCount(0);
   await expect(page.locator('.my-page-entry')).toHaveCount(0);
@@ -470,12 +476,17 @@ test('/me：编辑资料入口修改所在地并保存（SELF 通道）', async 
   await loginAs(page, LOCAL_USER);
 
   await page.goto(`/bs-ball/${TENANT}/me`);
+  await expect(page.locator('.hero-tags')).toContainText('CF/SS');
   await expect(page.locator('.hero-tags')).toContainText(/年龄：\d+岁/);
-  await expect(page.locator('.hero-tags')).toContainText('所在地 · 广州');
+  await expect(page.locator('.hero-tags')).toContainText('广州');
+  await expect(page.locator('.hero-tags')).not.toContainText('所在地');
+  await expect(page.locator('.hero-tags')).not.toContainText('未填写');
   await expect(page.locator('.identity-band')).toHaveCount(0);
   await page.locator('.profile-edit-entry').click();
   const dialog = page.locator('.profile-edit-dialog');
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.el-form-item').filter({ hasText: '选秀' })).toHaveCount(0);
+  await expect(dialog.locator('.el-form-item').filter({ hasText: '首秀' })).toHaveCount(0);
   const birthItem = dialog.locator('.el-form-item').filter({ hasText: '所在地' });
   await expect(birthItem.locator('input')).toHaveValue('广州');
   await birthItem.locator('input').fill('深圳');
