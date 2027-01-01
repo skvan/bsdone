@@ -203,6 +203,9 @@ test('UI 门禁：QrSetupFlow 主队双模式 tab + 输入建档走建档链 + �
     '受限单提交路径主/客同构（ensureRosterSubmitted，side 参数化）');
   // 客队模式兼容：awayMode 仍默认 numbers，建档链共用
   assert.ok(flow.includes("const awayMode = ref('numbers')"));
+  // Issue #873：快速记录输入建档走临时球员接口（不入球队名册），不再走正式 player/create
+  assert.ok(flow.includes('playerApi.createQuickTemp(props.gameId, data)'), '输入建档走快速记录临时球员接口');
+  assert.ok(!flow.includes('playerApi.create(data)'), '输入建档不得再直接调用正式 player/create');
 });
 
 test('UI 门禁：主队 tab 复用 tabRoster/tabNumbers 五语键（无新增主队专属键）', () => {
@@ -231,6 +234,8 @@ test('UI 门禁：换人浮层临时加人通道 + 页面私人赛判定 + 注�
   assert.ok(page.includes(':allow-create-player="canAddTempPlayer"'), '浮层入口由页面门控');
   assert.ok(page.includes("=== 'team_private'"), '私人赛判定 eventScope（GameResponseDTO 不带，读 Event）');
   assert.ok(page.includes('syncBenchPool(side, [{ playerId, name, number, position:'), '建档后注入板凳池（不依赖名册）');
+  // Issue #873：录制中临时加人同样走快速记录临时球员接口（不入球队名册）
+  assert.ok(page.includes('playerApi.createQuickTemp(gameId.value, data)'), '临时加人走快速记录临时球员接口');
 });
 
 test('engine 门禁：restoreFromSnapshot 板凳还原与 subAware 解耦（benchAware 判定）', () => {

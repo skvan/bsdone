@@ -182,7 +182,7 @@
 // （名册池＝板凳减现有阵容，由引擎 getSubstitutionView() 过滤）→ 确认摘要；
 // 结果经 pick({team, slot, outPlayerId, inPlayerId}) 上抛，由页面调 engine.substitute 后刷新视图。
 // #770 C：私人赛（allowCreatePlayer）在阶段 1 开放「临时加人」建档通道——背号(+姓名) →
-// player/create（本队，payload 与 setup.js createPlayersByNumbers 同口径）→ 页面
+// 快速记录临时球员建档（Issue #873：quick-temp-player，与本队/对手两队同口径；临时球员不入球队名册）→ 页面
 // syncBenchPool 注入板凳池 → 本组件从新视图恢复该队直接进入槽位选择（既有换人流：
 // 门禁/undo/台账不变）；403（ResourceGuard）浮层内嵌引导卡，非 403 失败行内提示。
 import { ref, computed, watch, nextTick } from 'vue';
@@ -195,7 +195,7 @@ const props = defineProps({
   view: { type: Object, default: null },
   // #770 C：仅私人赛（eventScope==='team_private'）为 true，展示「临时加人」建档入口；受限赛事隐藏
   allowCreatePlayer: { type: Boolean, default: false },
-  // 注入建档函数 (data) => Promise<Result>（页面传 playerApi.create）；403 → e.apiCode
+  // 注入建档函数 (data) => Promise<Result>（页面传快速记录临时球员建档）；403 → e.apiCode
   createPlayer: { type: Function, default: null }
 });
 

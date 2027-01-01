@@ -287,7 +287,9 @@ export async function installQuickMocks(page, {
       reconstructs.push(req.postDataJSON());
       return json({ success: true });
     }
-    if (path === '/player/create' && method === 'POST') {
+    // Issue #873：快速记录临时球员建档（赛前输入建档 / 录制中临时加人统一走此路径；
+    // 旧 POST /player/create 不再由快速记录调用——未 mock 即测试失败，锁定新契约）
+    if (path === '/game/10/quick-temp-player' && method === 'POST') {
       playerCreates.push(req.postDataJSON());
       return json({ id: nextPlayerId++ });
     }

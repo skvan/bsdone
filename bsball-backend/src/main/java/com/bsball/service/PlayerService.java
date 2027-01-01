@@ -143,6 +143,33 @@ public class PlayerService {
         if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
             throw new BusinessException(403, "\u65e0\u6743\u67e5\u770b\u8be5\u7403\u961f\u7684\u7403\u5458");
         }
+        return this.queryTeamPlayerOptions(tid, teamId);
+    }
+
+    /**
+     * 阵容选人池口径的球队球员选项（Issue #873）：球队不在当前可见范围时返回空列表而非 403。
+     * <p>与 {@link #listTeamPlayerOptions(long)} 的区别仅在于不可见球队的处理：本方法供赛事选人池
+     * {@code roster-players} 未受限分支与快速记录/阵容页使用——受限球队负责人拉取对手球队名册时
+     * 回空（不触发全局「权限不足」提示，不泄露对手名册）；{@code /player/team-options} 仍走原方法保持 403。</p>
+     *
+     * @param teamId 球队 ID
+     * @return 该队当前在役球员选项（已排除快速记录临时球员）；不可见球队返回空列表
+     */
+    public List<TeamPlayerOptionDto> listTeamPlayerOptionsForPool(long teamId) {
+        if (teamId <= 0L) {
+            throw new BusinessException(400, "\u5fc5\u987b\u4f20\u5165\u7403\u961f ID\uff08teamId\uff09");
+        }
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid);
+        if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
+            return List.of();
+        }
+        return this.queryTeamPlayerOptions(tid, teamId);
+    }
+
+    /** 球队球员选项查询与 DTO 映射（调用方已完成可见范围判定）。 */
+    private List<TeamPlayerOptionDto> queryTeamPlayerOptions(long tid, long teamId) {
         List<Object[]> rows = this.playerTeamRepository.findTeamPlayerOptionFields(tid, teamId);
         ArrayList<TeamPlayerOptionDto> out = new ArrayList<TeamPlayerOptionDto>(rows.size());
         for (Object[] r : rows) {
@@ -276,6 +303,8 @@ public class PlayerService {
         return (root, q, cb) -> {
             ArrayList<Predicate> preds = new ArrayList<Predicate>();
             preds.add(cb.isNull((Expression)root.get("deletedAt")));
+            // Issue #873：快速记录临时球员不进入球员列表/球队名册（按 ids 显式取球员的补集分支保留）
+            preds.add(cb.isFalse(root.get("quickRecordTemp")));
             if (!global) {
                 preds.add(cb.equal((Expression)root.get("tenantId"), (Object)tid));
             }
@@ -582,6 +611,8 @@ public class PlayerService {
 
     @Transactional(rollbackFor={Exception.class})
     public Player create(Player entity) {
+        // Issue #873：快速记录临时球员只能走 QuickTempPlayerService 专用通道，普通新增一律按正式名册球员建档
+        entity.setQuickRecordTemp(Boolean.FALSE);
         if (entity.getName() != null) {
             String n = entity.getName().trim();
             entity.setName(n.isEmpty() ? null : n);
@@ -637,6 +668,8 @@ public class PlayerService {
         entity.setTenantId(existing.getTenantId());
         entity.setCreatedBy(existing.getCreatedBy());
         entity.setCurrentJoinRecordId(existing.getCurrentJoinRecordId());
+        // Issue #873：临时球员标记由服务端维护，编辑整体保存时继承原值
+        entity.setQuickRecordTemp(existing.getQuickRecordTemp());
         // 个人展示守位由本人 SELF 通道维护，管理台整体保存时须继承原值
         entity.setProfilePositions(existing.getProfilePositions());
         // 联系方式展示开关由本人 SELF 通道维护（Issue #463），管理台整体保存时须继承原值：
@@ -734,6 +767,7 @@ public class PlayerService {
         draft.setTenantId(tid);
         draft.setUserId(userId);
         draft.setStatus("active");
+        draft.setQuickRecordTemp(Boolean.FALSE);
         // 对齐 admin create() 做法：裁剪客户端可注入字段——
         // 置空 id 以防注入走 update 语义；显式置空 ROSTER 语义字段（自助建档未入队，
         // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。自助/认领建档收 gender，normalize 钳制兜底。
@@ -1451,6 +1485,7 @@ public class PlayerService {
                 continue;
             }
             this.applyTenantFromTeam(p);
+            p.setQuickRecordTemp(Boolean.FALSE);
             // 批次 3b（spec §6.9）：逐行代建守卫——受限身份仅可为本队 / 本联盟域内球队代建（越权整体 403 并事务回滚）。
             this.resourceGuard.assertCanCreateUnclaimedPlayer(p.getTeamId());
             // 命中源①/②统一：键为空（name 或 birthDate 任一为空）不参与去重，照常建档。
@@ -1460,6 +1495,8 @@ public class PlayerService {
                 if (overwrite) {
                     p.setId(existing.getId());
                     p.setCreatedAt(existing.getCreatedAt());
+                    // Issue #873：导入覆盖继承临时球员标记，不得把临时球员洗成正式名册球员（反之亦然）
+                    p.setQuickRecordTemp(existing.getQuickRecordTemp());
                     // 个人展示守位由本人维护，导入覆盖不得清空
                     p.setProfilePositions(existing.getProfilePositions());
                     // 联系方式对外展示开关由本人维护，导入覆盖不得把隐藏开关重置为默认公开

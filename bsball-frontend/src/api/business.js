@@ -218,6 +218,8 @@ export const playerApi = {
   drillDownPitching: (id, params) => fetchList(`/api/player/${id}/stats/drill-down/pitching`, params),
   drillDownFielding: (id, params) => fetchList(`/api/player/${id}/stats/drill-down/fielding`, params),
   create: (data) => post('/api/player/create', data),
+  // Issue #873：快速记录临时球员建档（不入球队名册，保留该场比赛数据）；gameId 用于录制守卫与主客队校验
+  createQuickTemp: (gameId, data) => post(`/api/game/${gameId}/quick-temp-player`, data),
   update: (id, data) => put(`/api/player/update/${id}`, data),
   delete: (id) => del(`/api/player/delete/${id}`),
   removeFromTeam: (id, teamId) => post(`/api/player/remove-from-team/${id}`, { teamId }),

@@ -104,6 +104,7 @@ API-->>Client : "Result<Map>"
   - 排序 sort
 - 生命周期与状态
   - 状态 status：默认 active
+  - 快速记录临时球员 quickRecordTemp（Issue #873，迁移 `V20270101100000__player_quick_record_temp.sql` 增加 `bs_player.quick_record_temp` boolean NOT NULL DEFAULT false）：TRUE=快速记录（赛前输入建档/录制中临时加人）创建的临时球员，保留在该场比赛记分表/统计中，但不进入球队名册、选人池与名册数据列表；`POST /player/create`、批量导入新增与自助建档强制 false，`update` 保留原值
   - 继承自 BaseEntity 的生命周期字段（如创建时间、更新时间、删除标记等）由基类提供
   - 当前加入记录 currentJoinRecordId：指向最近一次 join/transfer 演进记录（由球队经历流转统一回写）
 - 其他

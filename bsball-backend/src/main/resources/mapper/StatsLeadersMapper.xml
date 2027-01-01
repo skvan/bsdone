@@ -1179,6 +1179,7 @@
           AND pt.is_current = true
           AND pt.team_id = #{teamId}
           AND p.tenant_id = #{tenantId}
+          AND COALESCE(p.quick_record_temp, false) = false
     </sql>
 
     <select id="countTeamPlayerStats" resultType="long">
@@ -1190,6 +1191,7 @@
           AND pt.is_current = true
           AND pt.team_id = #{teamId}
           AND p.tenant_id = #{tenantId}
+          AND COALESCE(p.quick_record_temp, false) = false
     </select>
 
     <select id="selectTeamPlayerStatsPage" resultType="map">

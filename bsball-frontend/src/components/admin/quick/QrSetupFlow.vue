@@ -271,8 +271,8 @@
 // 三步设置：①主队名单（名册点选 / 输入建档）→ ②客队名单（仅号码快速建档 / 名册选择）
 // → ③确认开赛（组装门① payload → POST lineup-snapshot → 页面重新 bootstrap 进录制）。
 // 规则与 I/O 契约在 utils/quickRecord/setup.js；本组件负责编排、进度与引导。
-// 后端契约（已核对）：player/create {teamId,number}→data.id；submitRoster 全量替换须并上既有名单；
-// 门① 校验 {side}Lineup/Bench 行 id + FieldingPitcherId ∈ 报名名单（受限赛事），违规 400。
+// 后端契约（已核对）：quick-temp-player {teamId,number,name?}→data.id（Issue #873：临时球员不入球队名册）；
+// submitRoster 全量替换须并上既有名单；门① 校验 {side}Lineup/Bench 行 id + FieldingPitcherId ∈ 报名名单（受限赛事），违规 400。
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -427,7 +427,8 @@ async function loadPool(side) {
 }
 
 // ── 输入建档回调（主队输入模式 / 客队号码模式共用 createPlayer）─────────
-const createPlayer = (data) => playerApi.create(data);
+// Issue #873：走快速记录临时球员接口（标记 quick_record_temp，不进球队名册，保留该场比赛数据）
+const createPlayer = (data) => playerApi.createQuickTemp(props.gameId, data);
 
 /** 建档全部成功公共路径（主/客同构，仅 side 与 goStep 目标不同）：打序=输入顺序；
  *  先发投手默认 1 号（可改）；受限赛事并单提交名单（ensureRosterSubmitted 单提交）；

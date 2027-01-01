@@ -651,6 +651,15 @@ EventService --> EventRepository
 - 返回：`Result.ok({})`。
 - 参考：`GameApi.deletePrivate`、`GameService.deletePrivateGame`
 
+### POST /game/{gameId}/quick-temp-player（快速记录临时球员建档，Issue #873）
+
+- 用途：快速记录赛前「输入建档」（主队 / 客队）与录制中换人浮层「临时加人」统一走本端点，替代原 `POST /player/create`；建档球员标记 `bs_player.quick_record_temp=true`——保留在该场比赛的阵容/记分表/统计中，但**不进入球队名册**（`/player/list`（非 ids 分支）、`roster-players` 选人池、`/player/team-options`、`/team/{teamId}/player-stats` 名册数据均排除；`/player/list?ids=` 显式补集仍返回，供记分表补全姓名）。
+- 权限（服务层 `QuickTempPlayerService` 守卫，未登记 `sys_api`，同 `POST /game/private` 先例）：`ResourceGuard.assertCanRecordGame(gameId)`（私人比赛＝归属队负责人/管理员；正式比赛沿用 quick_record OR 通道）→ 比赛存在/未删/同租户 → `teamId` 必须为本场主队或客队之一 → **正式赛事额外保留 `assertCanCreateUnclaimedPlayer(teamId)`**（受限身份仍只能为本队建档，客队 403「无权代建该球员」）；私人赛事（`event_scope=team_private`）由录制守卫放行主客两队临时建档。
+- 请求体：`{teamId, number, name?}`（`number` 去首尾空白后必填、≤64 字符；`name` 空白归一为 null）。
+- 行为：创建 `bs_player`（`quick_record_temp=true`、`status=active`）并按主注册经历建 `bs_player_team` 当前段（保留背号镜像、`/player/{id}` 数据范围、正式赛事秩序册提交校验与门①/门② 可用），不写球队履历流转事件。
+- 返回：`Result.ok({id})`（同 `POST /player/create`）。
+- 参考：`GameApi.createQuickTempPlayer`、`QuickTempPlayerService`、`Player.quickRecordTemp`
+
 ### GET /team/{teamId}/private-games（MY TEAM 私人纪录分区数据源）
 
 - 守卫：`assertCanManageTeam(teamId)`——依据 EffectiveScope（不受限 admin 直通；受限身份须绑定球队含 teamId，否则 403），与是否显式传 `X-Scope-Context: manage` 头无关；该头仅影响 player-stats 等端点的口径分流与窄读（任务 #815 评审：原表述不准确）。

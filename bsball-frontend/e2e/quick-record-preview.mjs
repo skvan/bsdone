@@ -312,6 +312,7 @@ function installParameterizedMocks(page, { eventId, gameId, snapshotJson }) {
     }
     if (path === `/game/${gameId}/earned-runs/reconstruct` && method === 'POST') return json({ success: true });
     if (path === '/player/create' && method === 'POST') return json({ id: 300 });
+    if (path === `/game/${gameId}/quick-temp-player` && method === 'POST') return json({ id: 300 });
     if (path === `/event/${eventId}`) return json({ id: Number(eventId), name: 'Local E2E Event' });
     if (path === '/team/select-options') {
       return json([
