@@ -77,12 +77,12 @@
           <p class="hero-en">{{ player.nameEn || 'PLAYER' }} <template v-if="player.number">· #{{ player.number }}</template></p>
           <p class="hero-intro">{{ player.intro || translate('clubhouse.header.emptyIntro') }}</p>
           <div class="hero-tags">
-            <span v-for="position in player.positions || []" :key="position" class="tag">{{ position }}</span>
-            <span class="tag">{{ throwBatLabel }}</span>
+            <span v-if="positionsLabel" class="tag">{{ positionsLabel }}</span>
+            <span v-if="throwBatLabel" class="tag">{{ throwBatLabel }}</span>
             <span v-if="playerAge != null" class="tag">{{ translate('player.meta.ageLine', { v: playerAge }) }}</span>
-            <span v-if="player.height || player.weight" class="tag">{{ player.height || '-' }}cm / {{ player.weight || '-' }}kg</span>
+            <span v-if="heightWeightLabel" class="tag">{{ heightWeightLabel }}</span>
             <span v-if="player.gender === 1 || player.gender === 2" class="tag">{{ translate(player.gender === 1 ? 'accountProfile.genderMale' : 'accountProfile.genderFemale') }}</span>
-            <span class="tag">{{ translate('clubhouse.header.birthPlace') }} · {{ player.birthPlace || translate('clubhouse.common.notFilled') }}</span>
+            <span v-if="birthPlaceLabel" class="tag" :title="translate('clubhouse.header.birthPlace')">{{ birthPlaceLabel }}</span>
           </div>
           <div class="hero-team">
             <span class="crest">{{ heroTeamCrest }}</span>
@@ -1038,12 +1038,6 @@
           <el-form-item :label="translate('clubhouse.profileEdit.education')">
             <el-input v-model="profileForm.education" maxlength="80" />
           </el-form-item>
-          <el-form-item :label="translate('clubhouse.profileEdit.draft')">
-            <el-input v-model="profileForm.draft" maxlength="120" />
-          </el-form-item>
-          <el-form-item :label="translate('clubhouse.profileEdit.debut')">
-            <el-input v-model="profileForm.debut" maxlength="40" />
-          </el-form-item>
           <el-form-item class="profile-edit-full" :label="translate('clubhouse.profileEdit.intro')">
             <el-input v-model="profileForm.intro" type="textarea" :rows="3" maxlength="500" />
           </el-form-item>
@@ -1194,8 +1188,6 @@ const profileForm = reactive({
   batHand: '',
   profilePositions: [],
   education: '',
-  draft: '',
-  debut: '',
   intro: ''
 });
 const capturing = ref(false);
@@ -1277,15 +1269,11 @@ const publicProfileItems = computed(() => {
   };
   if (profile.name && profile.shortName && profile.name !== profile.shortName) add('player.bio.fullName', profile.name);
   add('player.bio.nickname', profile.nickname);
-  add('clubhouse.header.position', primaryPosition.value);
+  add('clubhouse.header.position', positionsLabel.value);
   add('clubhouse.header.throwBat', throwBatLabel.value);
-  if (profile.height || profile.weight) {
-    add('clubhouse.header.heightWeight', `${profile.height || '-'}cm / ${profile.weight || '-'}kg`);
-  }
+  add('clubhouse.header.heightWeight', heightWeightLabel.value);
   add('player.bio.born', profile.birthDate);
-  add('player.bio.draft', profile.draft);
   add('player.bio.education', profile.education);
-  add('player.bio.debut', profile.debut);
   return items;
 });
 const publicTeams = computed(() => (data.value?.teams || [])
@@ -1356,13 +1344,25 @@ const heroTeamSub = computed(() => {
   if (scopeTeam.value) return teamEventLabel(scopeTeam.value);
   return heroTeamNames.value.length ? translate('clubhouse.header.crossTeam') : translate('clubhouse.header.notJoinedTeam');
 });
-const primaryPosition = computed(() => (player.value.positions || [])[0] || translate('clubhouse.common.notFilled'));
-function handSideText(raw) {
-  const side = String(raw || '').replace(/[投打]$/, '');
+const positionsLabel = computed(() => (Array.isArray(player.value.positions) ? player.value.positions : [])
+  .map((position) => String(position || '').trim())
+  .filter(Boolean)
+  .join('/'));
+const heightWeightLabel = computed(() => {
+  const height = String(player.value.height ?? '').trim();
+  const weight = String(player.value.weight ?? '').trim();
+  const parts = [];
+  if (height) parts.push(`${height}cm`);
+  if (weight) parts.push(`${weight}kg`);
+  return parts.join(' / ');
+});
+const birthPlaceLabel = computed(() => String(player.value.birthPlace || '').trim());
+function handSideText(raw, fallback = '-') {
+  const side = String(raw || '').trim().replace(/[投打]$/, '');
   if (side === 'L') return translate('clubhouse.header.handLeft');
   if (side === 'R') return translate('clubhouse.header.handRight');
   if (side === 'B') return translate('clubhouse.header.handBoth');
-  return side || '-';
+  return side || fallback;
 }
 function throwBatText(throwHand, batHand) {
   return translate('clubhouse.header.throwBatValue', {
@@ -1370,7 +1370,12 @@ function throwBatText(throwHand, batHand) {
     batHand: handSideText(batHand)
   });
 }
-const throwBatLabel = computed(() => throwBatText(player.value.throwHand, player.value.batHand));
+const throwBatLabel = computed(() => {
+  const throwHand = handSideText(player.value.throwHand, '');
+  const batHand = handSideText(player.value.batHand, '');
+  if (!throwHand || !batHand) return '';
+  return translate('clubhouse.header.throwBatValue', { throwHand, batHand });
+});
 function ageFromBirthDate(raw) {
   const match = String(raw || '').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[T\s])/);
   if (!match) return null;
@@ -1394,7 +1399,7 @@ const cardFaceProps = computed(() => {
     player: player.value,
     grade: evaluationOverall.value.grade || '',
     score: evaluationOverall.value.score ?? null,
-    positionLabel: primaryPosition.value,
+    positionLabel: positionsLabel.value,
     throwBatLabel: throwBatLabel.value,
     teamName: heroTeamName.value,
     teamLogo: resolveAssetUrl(logoTeam?.logo),
@@ -1655,8 +1660,6 @@ function fillProfileForm(source) {
   profileForm.batHand = normalizeProfileHand(profile.batHand);
   profileForm.profilePositions = positions.filter((code) => PROFILE_POSITION_OPTIONS.includes(code));
   profileForm.education = profile.education || '';
-  profileForm.draft = profile.draft || '';
-  profileForm.debut = profile.debut || '';
   profileForm.intro = profile.intro || '';
 }
 
@@ -1698,8 +1701,6 @@ async function saveProfile() {
       batHand: profileForm.batHand || '',
       profilePositions: [...profileForm.profilePositions],
       education: profileForm.education.trim(),
-      draft: profileForm.draft.trim(),
-      debut: profileForm.debut.trim(),
       intro: profileForm.intro.trim()
     });
     profileEditorOpen.value = false;

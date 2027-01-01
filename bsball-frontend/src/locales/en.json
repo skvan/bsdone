@@ -3034,8 +3034,6 @@
       "positions": "Positions",
       "positionsPlaceholder": "For profile display only; multiple allowed",
       "education": "Education",
-      "draft": "Draft",
-      "debut": "Debut",
       "intro": "Bio",
       "nameRequired": "Enter a name",
       "saved": "Profile saved",
@@ -3211,9 +3209,6 @@
       "resetTitle": "Reset to defaults",
       "resetMessage": "Reset data settings to defaults? Your current selections will be overwritten.",
       "resetConfirm": "Reset"
-    },
-    "common": {
-      "notFilled": "Not set"
     },
     "share": {
       "kicker": "Share · SHARE CLUBHOUSE",
