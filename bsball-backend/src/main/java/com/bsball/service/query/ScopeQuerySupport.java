@@ -80,7 +80,10 @@ public class ScopeQuerySupport {
             ids.addAll(this.eventRepository.findIdsByLeagueIdInAndTenantId(s.getLeagueIds(), tenantId));
         }
         if (!s.getTeamIds().isEmpty() && this.eventTeamRepository != null) {
+            // Issue #873：参赛登记派生已排除 team_private；私人赛事改由归属球队 owner_team_id 派生
             ids.addAll(this.eventTeamRepository.findEventIdsByTeamIdInAndTenantId(s.getTeamIds(), Long.valueOf(tenantId)));
+            ids.addAll(this.eventRepository
+                    .findPrivateEventIdsByOwnerTeamIdInAndTenantId(s.getTeamIds(), Long.valueOf(tenantId)));
         }
         return List.copyOf(ids);
     }

@@ -514,7 +514,7 @@ Exec --> End(["返回结果"])
 | POST | /event/{eventId}/teams/{teamId}/lock | 锁定报名名单（留痕 lockedBy/lockedAt） | 办赛方 |
 | POST | /event/{eventId}/teams/{teamId}/unlock | 解锁报名名单 | 办赛方 |
 | GET | /event/{eventId}/teams/{teamId}/roster | 查看报名名单明细（姓名/头像/背号快照/位置/是否仍在队） | 登录+同租户 |
-| GET | /event/{eventId}/teams/{teamId}/roster-players | 阵容选人池（受限=该队报名名单球员；未受限=本队 current 全量在役） | 登录+同租户 |
+| GET | /event/{eventId}/teams/{teamId}/roster-players | 阵容选人池：受限=该队报名名单；未受限=该队正式 current 全量在役（公开名册口径，排除虚拟球员）。私人赛事仅归属球队负责人/管理员可读；若 `teamId` 为本队快速球队，返回该快速球队的归属球队虚拟球员（Issue #873） | 登录+同租户 |
 | GET | /team/{teamId}/player-invite-candidates | 球员候选搜索：本租户未删且**当前不在本队**的球员（排除已在本队者）；keyword 匹配姓名/昵称/简称；附认领状态、现属球队；分页，pageSize 上限 100，按 id 升序 | 可管理该球队 |
 | POST | /team/{teamId}/player-claim-invite | 创建入队（body: `{playerId?, expireHours?, maxUses?, remark?}`；`playerId`=未认领球员→直接追加球队经历并置 `current=true`（保留既有当前球队），返回 `mode=direct_joined/already_joined`；无 `playerId`→通用 token，供已认领球员本人接受（接受时以 `draft` 草稿建档，支持 `gender`（0/1/2，非必填，越界钳 0）） | 可管理该球队 |
 | GET | /team/{teamId}/player-claim-invites | 入队邀请列表（含 token 供复制链接、绑定球员名、状态/使用次数/有效期） | 可管理该球队 |
@@ -537,7 +537,17 @@ Exec --> End(["返回结果"])
 - 启用条件：赛事存在任意有效参赛记录（含仅邀请）即对该赛事全部比赛启用；无参赛记录的赛事不受影响。
 - 门①（阵容保存）：`POST /game/{id}/lineup-snapshot` 校验两队列+替补+守备投手 ⊆ 对应球队名单（详见《比赛管理API》）。
 - 门②（统计写入）：`save-live`/`save-result`/`/game/stats/*` 逐条校验，仅拦截"为本场首次引入名单外球员"。
-- 前端选人池经 `roster-players` 端点接入：受限时只返回报名球员；未报名/未提交名单的球队池为空（UI 提示区分）。
+- 前端选人池经 `roster-players` 端点接入：受限时只返回报名球员；未报名/未提交名单的球队池为空（UI 提示区分）。Issue #873：未受限赛事按公开名册口径返回该队正式在役球员（不按管理可见球队过滤、不抛 403）；私人赛事的 `roster-players` 仅允许归属球队负责人/管理员读取，并以归属关系区分正式球队与快速球队（快速球队返回本队虚拟球员）`GET /player/team-options` 对不可见球队仍保持 403。
+
+### 快速球队与虚拟球员（Issue #873，MY TEAM 私人快速记录）
+
+- `bs_team.team_scope`（`official` 默认 / `quick`）+ `quick_owner_team_id`：快速球队归属创建球队，仅归属球队负责人/管理员可见可用；所有常规球队列表/选择器/门户/管理/赛事报名/正式比赛校验仅取 `team_scope='official'`。
+- `bs_player.player_scope`（`official` 默认 / `quick`）+ `quick_owner_team_id` + `quick_team_id`：虚拟球员不建 `bs_player_team` 正式经历，不进入球员列表/名册/邀请/认领/导入/个人主页评分/统计；仅归属球队在本队快速记录/私人比赛记分表上下文通过 `player/list?teamId=quickTeamId`、`player/list?ids=...` 读取（其他账号过滤为空）。
+- `GET /team/{ownerTeamId}/quick-teams`：归属球队的快速球队清单（守卫：球队负责人/管理员 + `quick_record` 授权，管理员直通）。
+- `POST /team/{ownerTeamId}/quick-teams`（body `{name}`）：新建快速球队（`team_scope='quick'`，不建负责人、不进门户/联盟）。
+- `POST /game/{gameId}/quick-temp-player`（body `{teamId, number, name?}`）：仅 `event_scope='team_private'` 私人比赛可调用；创建 `player_scope='quick'` 虚拟球员（归属队=赛事 owner，`quick_team_id`=若该侧为快速球队）；正式赛事返回 400「仅私人比赛支持快速球员」。返回 `{id}`。
+- 正式赛事门①/门②/统计写入拒绝快速球队与虚拟球员（400「快速球队不能用于正式比赛」/「快速球员不能用于正式比赛」）。
+- 虚拟球员统计仅在该场私人比赛记分表/比赛详情可见，不进入 MY TEAM 球员数据/成长曲线与任何官方统计/个人主场评分。
 
 ### 典型错误码
 - 400：球队不存在或不属于当前租户 / 请选择要邀请的球队 / 备注不能超过 500 字 / 请先确认参加后再提交名单 / 以下球员当前不在本队：… / 已谢绝参赛，请联系办赛方重新邀请 / 已确认参赛，不能直接谢绝 / 请至少选择 1 名球员 / 仅已确认参赛的球队可撤销报名 / 球队已有比赛开赛，不能撤销报名

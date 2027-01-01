@@ -30,7 +30,8 @@ extends JpaRepository<PlayerTeam, Long> {
     @Query(value="select count(e) from PlayerTeam e where e.deletedAt is null and e.playerId = :playerId and e.current = true and e.teamId in :teamIds")
     public long countCurrentEntryInTeams(@Param(value="playerId") Long playerId, @Param(value="teamIds") Collection<Long> teamIds);
 
-    @Query(value="select p.id, p.name, e.number, e.positions, p.batHand, p.throwHand, p.status from PlayerTeam e, Player p where e.deletedAt is null and p.deletedAt is null and p.id = e.playerId and e.current = true and e.tenantId = :tid and e.teamId = :teamId order by coalesce(p.sort, 0) asc, p.id asc")
+    /** 球队选人池/阵容选项：排除快速记录虚拟球员（Issue #873，不进名册）。 */
+    @Query(value="select p.id, p.name, e.number, e.positions, p.batHand, p.throwHand, p.status from PlayerTeam e, Player p where e.deletedAt is null and p.deletedAt is null and p.id = e.playerId and e.current = true and e.tenantId = :tid and e.teamId = :teamId and p.playerScope = 'official' order by coalesce(p.sort, 0) asc, p.id asc")
     public List<Object[]> findTeamPlayerOptionFields(@Param(value="tid") long tid, @Param(value="teamId") long teamId);
 
     /**

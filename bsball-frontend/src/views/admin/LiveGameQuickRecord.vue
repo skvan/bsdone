@@ -37,6 +37,7 @@
             :event-id="eventId"
             :game-mode="gameInfo?.gameMode"
             :team-ids="setupTeamIds"
+            :event-scope="eventScope"
             @completed="bootstrap"
           />
         </template>
@@ -344,6 +345,8 @@ async function bootstrap() {
     const game = await gameApi.get(gid);
     if (!game) throw new Error(t('admin.quickRecord.loadFailed'));
     gameInfo.value = game;
+    // Issue #873：先判定赛事作用域（私人赛决定赛前建档走虚拟球员接口 + 临时加人入口）
+    await loadEventScope();
     const snapshotJson = await gameApi.getLiveSnapshot(gid);
     const snapshot = snapshotJson ? safeParseSnapshot(snapshotJson) : null;
     if (!snapshot || (!Array.isArray(snapshot.homeLineup) && !Array.isArray(snapshot.awayLineup))) {
@@ -351,7 +354,8 @@ async function bootstrap() {
       phase.value = 'prepMissing';
       return;
     }
-    const names = await teamApi.selectOptions().catch(() => []);
+    // Issue #873：球队名走门户公开口径（正式球队 + 当前账号可用快速球队）
+    const names = await teamApi.selectOptionsPublic().catch(() => []);
     const nameOf = (id) => names.find((o) => Number(o?.id) === Number(id))?.name ?? '';
     const awayTeamId = Number(snapshot.setupForm?.awayTeamId) || Number(game.awayTeamId) || null;
     const homeTeamId = Number(snapshot.setupForm?.homeTeamId) || Number(game.homeTeamId) || null;
@@ -397,8 +401,6 @@ async function bootstrap() {
     refresh();
     // T3 换人：名册池异步灌板凳（环境动作不动 undo/日志；失败静默不阻塞录制）
     void syncBenchFromRoster();
-    // #770 C：私人赛判定（换人浮层「临时加人」入口开关；GameResponseDTO 不带 eventScope）
-    void loadEventScope();
   } catch (err) {
     loadError.value = err?.message ?? t('admin.quickRecord.loadFailed');
     phase.value = 'error';
@@ -426,14 +428,17 @@ async function syncBenchFromRoster() {
 // ── #770 C 临时加人：私人赛（eventScope==='team_private'）才开放换人浮层建档入口 ──
 // GameResponseDTO 不带 eventScope → 读 Event（GET /api/event/{id} 无权限注解可读）；
 // 读取失败保守隐藏（受限赛事语义优先，宁可少入口不可多入口）。
+const eventScope = ref('');
 const canAddTempPlayer = ref(false);
 
 async function loadEventScope() {
+  eventScope.value = '';
   canAddTempPlayer.value = false;
   if (!eventId.value) return;
   try {
     const event = await eventApi.get(eventId.value);
-    canAddTempPlayer.value = String(event?.eventScope ?? '') === 'team_private';
+    eventScope.value = String(event?.eventScope ?? '');
+    canAddTempPlayer.value = eventScope.value === 'team_private';
   } catch { /* 失败保守隐藏 */ }
 }
 
@@ -832,11 +837,12 @@ function onSubPick({ team, slot, outPlayerId, inPlayerId }) {
   run('substitute', { team, slot, outPlayerId, inPlayerId });
 }
 
-// ── #770 C 临时加人：建档（playerApi.create）→ 引擎 syncBenchPool 注入板凳池。
+// ── #770 C 临时加人：建档（Issue #873 私人比赛走 quick-temp-player 虚拟球员，不入正式名册/档案）→
+// 引擎 syncBenchPool 注入板凳池。
 // syncBenchPool 是环境动作（不推快照、不动 undo/日志）：建档不可撤销属明确语义；
 // 注入后 afterAction() 触发 debounce 自动保存，临时球员随快照 quickRecordBench/awayBench
 // 双形状落库，续录 restoreFromSnapshot（benchAware 恒还原）不丢人。
-const createTempPlayer = (data) => playerApi.create(data);
+const createTempPlayer = (data) => playerApi.createQuickTemp(gameId.value, data);
 
 function onSubPlayerCreated({ side, playerId, number, name }) {
   engine.value?.syncBenchPool(side, [{ playerId, name, number, position: '' }]);

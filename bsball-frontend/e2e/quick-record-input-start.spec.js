@@ -27,8 +27,9 @@ test.describe('快速记录输入式开局与临时加人（local mocked）', ()
     // 输入 3 行（全角背号＋姓名 / 纯号码）→ 提交建档
     await page.locator('.qsn__textarea').fill('1 张主\n２ 李副\n7');
     await page.locator('.qsn__submit').click();
-    // 3 次 player/create：teamId=12（主队）；有名行含 name、无名行保持旧形状
+    // 3 次正式 player/create：teamId=12（主队）；有名行含 name、无名行保持旧形状
     await expect.poll(() => m.playerCreates.length, { timeout: 15000 }).toBe(3);
+    expect(m.playerCreatePaths.every((p) => p === '/player/create')).toBe(true);
     expect(m.playerCreates[0]).toEqual({ teamId: 12, number: '1', name: '张主' });
     expect(m.playerCreates[1]).toEqual({ teamId: 12, number: '2', name: '李副' });
     expect(m.playerCreates[2]).toEqual({ teamId: 12, number: '7' });
@@ -38,6 +39,7 @@ test.describe('快速记录输入式开局与临时加人（local mocked）', ()
     await page.getByRole('button', { name: '预填 1-9' }).click();
     await page.locator('.qsn__submit').click();
     await expect.poll(() => m.playerCreates.length, { timeout: 15000 }).toBe(12);
+    expect(m.playerCreatePaths.every((p) => p === '/player/create')).toBe(true);
     await page.getByRole('button', { name: '开始录制' }).click();
     await expect(page.locator('.qpp__key--ball')).toBeVisible({ timeout: 15000 });
 
@@ -52,6 +54,21 @@ test.describe('快速记录输入式开局与临时加人（local mocked）', ()
     expect(payload.homeFieldingPitcherId).toBe(300);
     expect(payload.awayFieldingPitcherId).toBe(303);
     expect(payload.homeLineup.some((r) => Number(r.id) === 300)).toBe(true);
+  });
+
+  test('Issue #873 私人赛设置流输入建档：走 quick-temp-player 虚拟球员（不建正式名册）', async ({ page }) => {
+    const { installQuickMocks, setAdminAuth, QUICK_URL } = await import('./quick-record-helpers.js');
+    const m = await installQuickMocks(page, { snapshotJson: '', eventScope: 'team_private' });
+    await setAdminAuth(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(QUICK_URL);
+    await expect(page.locator('.qsf__steps')).toBeVisible();
+    await page.getByRole('tab', { name: '输入建档' }).click();
+    await page.locator('.qsn__textarea').fill('1 张主');
+    await page.locator('.qsn__submit').click();
+    await expect.poll(() => m.playerCreates.length, { timeout: 15000 }).toBe(1);
+    expect(m.playerCreatePaths).toEqual(['/game/10/quick-temp-player']);
+    expect(m.playerCreates[0]).toEqual({ teamId: 12, number: '1', name: '张主' });
   });
 
   test('C 私人赛临时加人：建档入口 → player/create → 换上 → 统计落行 + 快照持久化', async ({ page }) => {
@@ -71,12 +88,13 @@ test.describe('快速记录输入式开局与临时加人（local mocked）', ()
     const addAway = page.locator('.qsub__add-btn', { hasText: '客队E2E' });
     await expect(addAway).toBeVisible();
 
-    // 临时加人建档：背号+姓名 → POST /player/create {teamId:15,...} → 自动进入该队槽位选择
+    // 临时加人建档：背号+姓名 → Issue #873 私人赛走 quick-temp-player（虚拟球员）→ 自动进入该队槽位选择
     await addAway.click();
     await page.locator('#qsub-add-number').fill('66');
     await page.locator('#qsub-add-name').fill('临时兵');
     await page.locator('.qsub__confirm').click();
     await expect.poll(() => m.playerCreates.length, { timeout: 15000 }).toBe(1);
+    expect(m.playerCreatePaths).toEqual(['/game/10/quick-temp-player']);
     expect(m.playerCreates[0]).toEqual({ teamId: 15, number: '66', name: '临时兵' });
     await expect(page.locator('.qsub__row').first()).toBeVisible({ timeout: 5000 });
 

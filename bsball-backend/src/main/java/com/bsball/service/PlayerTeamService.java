@@ -344,6 +344,10 @@ public class PlayerTeamService {
         if (!Objects.equals(team.getTenantId(), player.getTenantId())) {
             throw new BusinessException(400, "球队与当前租户不一致");
         }
+        // Issue #873：快速球队不能挂正式球员经历（仅虚拟球员 player_scope=quick 使用）
+        if (!Team.SCOPE_OFFICIAL.equals(team.getTeamScope())) {
+            throw new BusinessException(400, "快速球队不能添加正式球员");
+        }
         return team;
     }
 

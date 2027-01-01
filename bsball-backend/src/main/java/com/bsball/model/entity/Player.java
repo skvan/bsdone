@@ -114,6 +114,15 @@ extends BaseEntity {
     @Column(nullable=false)
     @Comment(value="平台资产归还标记：TRUE=已归还系统租户/平台回收（历史数据处置权，仅超管可最终销毁）")
     private Boolean platformOwned = Boolean.FALSE;
+    public static final String SCOPE_OFFICIAL = "official";
+    public static final String SCOPE_QUICK = "quick";
+    @Column(nullable=false)
+    @Comment(value="球员作用域：official=正式球员（默认），quick=快速记录虚拟球员（不建正式名册）")
+    private String playerScope = SCOPE_OFFICIAL;
+    @Comment(value="虚拟球员归属的真实球队ID（仅归属球队快速记录上下文可用可见）")
+    private Long quickOwnerTeamId;
+    @Comment(value="虚拟球员所属快速球队ID（team_scope=quick 的 bs_team.id；本队/正式对手临时球员可为空）")
+    private Long quickTeamId;
     // 非持久化：球队经历（简历式多段），仅用于接口输出，由 PlayerTeamService 填充
     @Transient
     private List<PlayerTeamEntryDto> teamEntries;
@@ -470,6 +479,36 @@ extends BaseEntity {
     @Generated
     public void setPlatformOwned(Boolean platformOwned) {
         this.platformOwned = platformOwned;
+    }
+
+    @Generated
+    public String getPlayerScope() {
+        return this.playerScope;
+    }
+
+    @Generated
+    public void setPlayerScope(String playerScope) {
+        this.playerScope = playerScope;
+    }
+
+    @Generated
+    public Long getQuickOwnerTeamId() {
+        return this.quickOwnerTeamId;
+    }
+
+    @Generated
+    public void setQuickOwnerTeamId(Long quickOwnerTeamId) {
+        this.quickOwnerTeamId = quickOwnerTeamId;
+    }
+
+    @Generated
+    public Long getQuickTeamId() {
+        return this.quickTeamId;
+    }
+
+    @Generated
+    public void setQuickTeamId(Long quickTeamId) {
+        this.quickTeamId = quickTeamId;
     }
 
     public List<PlayerTeamEntryDto> getTeamEntries() {

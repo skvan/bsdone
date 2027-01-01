@@ -30,8 +30,9 @@ extends JpaRepository<EventTeam, Long> {
 
     /**
      * 任务 #36：由「自有球队集合」派生可见赛事 ID（同租户、未软删的参赛登记）。
-     * <p>供 ScopeQuerySupport.visibleEventIds 的 teamIds 分支使用；与联盟派生取联集。</p>
+     * <p>Issue #873：私人赛事（team_private）不再由参赛登记派生可见性（仅归属球队通过 owner_team_id 可见），
+     * 避免被选为对手的真实球队看到他队私人比赛。</p>
      */
-    @Query(value="select distinct et.eventId from EventTeam et where et.deletedAt is null and et.tenantId = :tenantId and et.teamId in :teamIds")
+    @Query(value="select distinct et.eventId from EventTeam et, Event e where et.eventId = e.id and et.deletedAt is null and e.deletedAt is null and coalesce(e.eventScope, 'official') <> 'team_private' and et.tenantId = :tenantId and et.teamId in :teamIds")
     public List<Long> findEventIdsByTeamIdInAndTenantId(@Param(value="teamIds") Collection<Long> teamIds, @Param(value="tenantId") Long tenantId);
 }

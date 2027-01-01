@@ -124,6 +124,10 @@ public class GameApi {
 
     @GetMapping(value={"/{gameId}/stats"})
     public Result<PageResult<GamePlayerStat>> listByGame(@PathVariable Long gameId) {
+        // Issue #873：比赛统计读沿用 GameService.get 可见性（私人比赛仅归属球队/管理员可读，非 manage 返回 null）
+        if (this.gameService.get(gameId) == null) {
+            throw new com.bsball.exception.BusinessException(403, "无权查看该比赛");
+        }
         List<GamePlayerStat> data = this.gamePlayerStatService.listByGame(gameId);
         return Result.ok(PageResult.of(data, (long)data.size()));
     }

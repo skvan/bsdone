@@ -78,7 +78,7 @@ test('新建对话框契约：对手必选（同租户下拉滤本队）＋先�
   for (const need of [
     'data-testid="pg-opponent-select"',
     'pgOpponentChoices',
-    'o.id !== props.team.id',
+    'mergeOpponentChoices(pgOpponents.value, pgQuickTeams.value, props.team.id)',
     'value-format="YYYY-MM-DD HH:mm:ss"',
     "t('portal.myTeam.privateGames.chooseOpponent')",
     // 先后攻选择（默认我方后攻＝主队；我方先攻时主客互换、ownerTeamId 仍为本队）

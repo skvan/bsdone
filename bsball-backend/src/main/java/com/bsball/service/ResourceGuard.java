@@ -101,10 +101,14 @@ public class ResourceGuard {
      * 归属队可为后攻主队或先攻客队，与主客棒次解耦）。</p>
      */
     private boolean canManageGameByTeam(EffectiveScope s, Game g, Event ev) {
-        if (eventTeamRepository == null || ev.getId() == null) return false;
-        Long[] sides = Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())
-                ? new Long[]{privateOwnerTeamId(g, ev)}
-                : new Long[]{g.getHomeTeamId(), g.getAwayTeamId()};
+        if (ev.getId() == null) return false;
+        // Issue #873：私人比赛仅归属队（owner_team_id）可写/可读，不再依赖 bs_event_team 登记行
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            Long ownerTeamId = privateOwnerTeamId(g, ev);
+            return ownerTeamId != null && s.canManageTeam(ownerTeamId.longValue());
+        }
+        if (eventTeamRepository == null) return false;
+        Long[] sides = new Long[]{g.getHomeTeamId(), g.getAwayTeamId()};
         for (Long teamId : sides) {
             if (teamId == null || !s.canManageTeam(teamId)) continue;
             if (eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(ev.getId(), teamId).isPresent()) return true;

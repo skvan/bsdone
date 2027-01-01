@@ -277,15 +277,20 @@
     >
       <el-form label-width="86px" @submit.prevent>
         <el-form-item :label="t('portal.myTeam.privateGames.opponentLabel')" required>
-          <el-select
-            v-model="pgForm.awayTeamId"
-            filterable
-            :placeholder="t('portal.myTeam.privateGames.opponentPlaceholder')"
-            style="width: 100%"
-            data-testid="pg-opponent-select"
-          >
-            <el-option v-for="o in pgOpponentChoices" :key="o.id" :label="o.name" :value="o.id" />
-          </el-select>
+          <div style="display: flex; gap: 8px; width: 100%;">
+            <el-select
+              v-model="pgForm.awayTeamId"
+              filterable
+              :placeholder="t('portal.myTeam.privateGames.opponentPlaceholder')"
+              style="flex: 1; min-width: 0;"
+              data-testid="pg-opponent-select"
+            >
+              <el-option v-for="o in pgOpponentChoices" :key="o.id" :label="o.name" :value="o.id" />
+            </el-select>
+            <el-button plain data-testid="pg-quick-team-create" @click="createQuickTeam">
+              {{ t('portal.myTeam.privateGames.newQuickTeam') }}
+            </el-button>
+          </div>
         </el-form-item>
         <el-form-item :label="t('portal.myTeam.privateGames.battingOrderLabel')">
           <el-radio-group v-model="pgForm.battingFirst" data-testid="pg-batting-order">
@@ -344,13 +349,14 @@ import { Plus, Setting } from '@element-plus/icons-vue';
 import { PortalLeadersTable } from '../statsEventCascade.js';
 import AdminPagination from '../../admin/AdminPagination.js';
 import GameDetailFieldSettingsDrawer from '../../admin/GameDetailFieldSettingsDrawer.js';
-import { teamPlayerStats, myTeamRegistrations, gameApi, statsApi } from '../../../api/business';
+import { teamPlayerStats, myTeamRegistrations, gameApi, statsApi, quickTeamApi } from '../../../api/business';
 import { useStatsTableMeta, qa, Qa, Za, ci, ol } from '../../../composables/useStatsTableMeta';
 import { readLocalJson, writeLocalJson } from '../../../utils/statsDisplayStorage';
 import { formatPositionDisplay } from '../../../utils/positionFormat';
 import { useTenantRouter } from '../../../composables/useTenantRouter';
 import { useAuthStore } from '../../../stores/auth';
 import { hasQuickRecordGate } from '../../../utils/quickRecordGate';
+import { mergeOpponentChoices } from '../../../utils/myTeamPrivateGames';
 
 const props = defineProps({
   team: { type: Object, required: true },
@@ -410,6 +416,7 @@ const pgGames = ref([]);
 const pgEventId = ref(null);
 const pgPrivateEventName = ref(null);
 const pgOpponents = ref([]);
+const pgQuickTeams = ref([]);
 const pgError = ref(null);
 const pgDialogVisible = ref(false);
 const pgSubmitting = ref(false);
@@ -417,7 +424,8 @@ const pgDeletingId = ref(null);
 const pgForm = reactive({ awayTeamId: null, battingFirst: false, gameTime: '', venue: '' });
 // 快录闸门（任务 #40 拍板口径）：quick 路由守卫同款判定，防死路预判
 const canQuickRecord = computed(() => hasQuickRecordGate(auth.user, (code) => auth.hasPerm(code)));
-const pgOpponentChoices = computed(() => (pgOpponents.value ?? []).filter((o) => o.id !== props.team.id));
+// Issue #873：对手候选 = 正式球队 + 本队快速球队（仅本队可用）
+const pgOpponentChoices = computed(() => mergeOpponentChoices(pgOpponents.value, pgQuickTeams.value, props.team.id));
 
 const numericSettings = reactive({ decimalPlaces: 2, rateDisplayStyle: 'leadingZero', showTrailingZeros: true });
 const localSettings = ref(readLocalSettings());
@@ -662,11 +670,13 @@ async function loadPrivateGames() {
     pgPrivateEventName.value = data?.privateEventName ?? null;
     pgGames.value = data?.games ?? [];
     pgOpponents.value = data?.opponentOptions ?? [];
+    pgQuickTeams.value = data?.quickTeams ?? [];
   } catch (e) {
     pgEventId.value = null;
     pgPrivateEventName.value = null;
     pgGames.value = [];
     pgOpponents.value = [];
+    pgQuickTeams.value = [];
     pgError.value = e?.apiCode === 403 ? t('portal.myTeam.privateGames.loadDenied') : t('portal.myTeam.privateGames.loadFailed');
   }
 }
@@ -675,7 +685,7 @@ async function loadPrivateGames() {
 // 任务 #73（M3 聚合）：本队可为客队（对手=主队）或主队（对手=客队），按主客判断取对手
 function opponentName(g) {
   const oppId = g?.homeTeamId === props.team.id ? g?.awayTeamId : g?.homeTeamId;
-  const hit = (pgOpponents.value ?? []).find((o) => o.id === oppId);
+  const hit = (pgOpponentChoices.value ?? []).find((o) => o.id === oppId);
   return hit?.name ?? '—';
 }
 
@@ -716,6 +726,32 @@ function openCreateDialog() {
   pgForm.gameTime = '';
   pgForm.venue = '';
   pgDialogVisible.value = true;
+}
+
+/** Issue #873：新建本队快速球队（虚拟，仅本队可用），创建后直接选中为对手。 */
+async function createQuickTeam() {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      t('portal.myTeam.privateGames.newQuickTeamPrompt'),
+      t('portal.myTeam.privateGames.newQuickTeamTitle'),
+      {
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel'),
+        inputValidator: (v) => (String(v ?? '').trim() ? true : t('portal.myTeam.privateGames.newQuickTeamRequired'))
+      }
+    );
+    const name = String(value ?? '').trim();
+    if (!name) return;
+    const created = await quickTeamApi.create(props.team.id, name);
+    if (created?.id != null) {
+      pgQuickTeams.value = [...pgQuickTeams.value, created];
+      pgForm.awayTeamId = created.id;
+      ElMessage.success(t('portal.myTeam.privateGames.newQuickTeamCreated'));
+    }
+  } catch (e) {
+    if (e === 'cancel' || e === 'close') return;
+    ElMessage.error(e?.message ?? t('portal.myTeam.privateGames.newQuickTeamFailed'));
+  }
 }
 
 async function submitPrivateGame() {

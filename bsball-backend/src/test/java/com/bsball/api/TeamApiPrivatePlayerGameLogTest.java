@@ -13,7 +13,6 @@ import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.PlayerGameLogEntryDTO;
 import com.bsball.model.entity.Team;
 import com.bsball.repository.EventRepository;
-import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.ResourceGuard;
@@ -51,8 +50,6 @@ class TeamApiPrivatePlayerGameLogTest {
     @Mock
     private TeamRepository teamRepository;
     @Mock
-    private EventTeamRepository eventTeamRepository;
-    @Mock
     private ResourceGuard resourceGuard;
     @Mock
     private TenantQueryPolicyService tenantQueryPolicyService;
@@ -64,7 +61,7 @@ class TeamApiPrivatePlayerGameLogTest {
     @BeforeEach
     void setUp() {
         api = new TeamApi(teamService, eventRepository, gameRepository, teamRepository,
-                eventTeamRepository, resourceGuard, tenantQueryPolicyService, statsService);
+                resourceGuard, tenantQueryPolicyService, statsService);
     }
 
     @Test

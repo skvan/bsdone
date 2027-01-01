@@ -11,11 +11,9 @@ import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.GameResponseDTO;
 import com.bsball.model.dto.TeamOptionDto;
 import com.bsball.model.entity.Event;
-import com.bsball.model.entity.EventTeam;
 import com.bsball.model.entity.Game;
 import com.bsball.model.entity.Team;
 import com.bsball.repository.EventRepository;
-import com.bsball.repository.EventTeamRepository;
 import com.bsball.repository.GameRepository;
 import com.bsball.repository.TeamRepository;
 import com.bsball.service.ResourceGuard;
@@ -32,8 +30,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 /**
- * MY TEAM 私人纪录聚合（任务 #73 M3，D-1 拍板=聚合）：两路合并——本队为 owner 的私人赛事
- * ∨ 本队 confirmed 登记派生的私人赛事；按 gameTime 升序（nullsLast）＋ id 次序排序。
+ * MY TEAM 私人纪录（Issue #873）：仅本队 owner 的私人赛事/比赛可见；按 gameTime 升序（nullsLast）＋ id 排序。
  * PR #813 评审 Blocker 2：入口按 tid 校验球队归属（requireTeam 口径）＋ owner 路带租户过滤。
  * 纯单元测试（Mockito mock，不启动 Spring）。
  */
@@ -53,8 +50,6 @@ class TeamApiPrivateGameTest {
     @Mock
     private TeamRepository teamRepository;
     @Mock
-    private EventTeamRepository eventTeamRepository;
-    @Mock
     private ResourceGuard resourceGuard;
     @Mock
     private TenantQueryPolicyService tenantQueryPolicyService;
@@ -66,81 +61,67 @@ class TeamApiPrivateGameTest {
     @BeforeEach
     void setUp() {
         api = new TeamApi(teamService, eventRepository, gameRepository, teamRepository,
-                eventTeamRepository, resourceGuard, tenantQueryPolicyService, statsService);
+                resourceGuard, tenantQueryPolicyService, statsService);
     }
 
     @Test
-    @DisplayName("M3 聚合：B 队（客队）查自己参赛的私人比赛（A vs B）可见——games 每项自带 eventId，eventId/privateEventName 为 null（非 owner）")
+    @DisplayName("Issue #873：非 owner（曾作为对手的球队）不聚合他队私人赛事——games 空，不查比赛")
     @SuppressWarnings("unchecked")
-    void privateGames_registeredAwayTeamSeesItsPrivateGames() {
+    void privateGames_nonOwner_seesNoGames() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(teamRepository.findById(TEAM_B)).thenReturn(java.util.Optional.of(team(TEAM_B, TENANT_ID)));
         when(eventRepository.findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(TEAM_B, TENANT_ID, Event.SCOPE_TEAM_PRIVATE))
                 .thenReturn(java.util.Optional.empty());
-        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(TEAM_B))
-                .thenReturn(List.of(reg(EVENT_ID, EventTeam.STATUS_CONFIRMED)));
-        when(eventRepository.findAllById(List.of(EVENT_ID))).thenReturn(List.of(privateEvent(EVENT_ID, TEAM_A)));
-        when(gameRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(EVENT_ID))
-                .thenReturn(List.of(game(1L, "2026-03-02"), game(2L, null), game(3L, "2026-03-01")));
         when(teamRepository.findForSelectByTenantId(TENANT_ID))
                 .thenReturn(List.of(option(TEAM_A, "广州猎豹"), option(TEAM_B, "海珠蓝鸟")));
+        when(teamRepository.findQuickTeamOptionsByOwner(TENANT_ID, TEAM_B)).thenReturn(List.of());
 
         Map<String, Object> data = api.privateGames(TEAM_B).getData();
 
-        // 非 owner：eventId/privateEventName 为 null（新建私人比赛的挂载点不指向他队赛事）
         assertNull(data.get("eventId"));
         assertNull(data.get("privateEventName"));
-        List<GameResponseDTO> games = (List<GameResponseDTO>) data.get("games");
-        assertEquals(3, games.size());
-        // 排序：gameTime 升序，null 排最后（g3(03-01) → g1(03-02) → g2(null)）
-        assertEquals(List.of(3L, 1L, 2L), games.stream().map(GameResponseDTO::getId).toList());
-        // 每项自带 eventId（跳转按项取）；主客队 id 齐全（前端主/客判断取对手名）
-        assertEquals(EVENT_ID, games.get(0).getEventId());
-        assertEquals(TEAM_A, games.get(0).getHomeTeamId());
-        assertEquals(TEAM_B, games.get(0).getAwayTeamId());
-        // 对手名映射：opponentOptions 含对手 A 队、排除本队 B
+        assertTrue(((List<?>) data.get("games")).isEmpty());
         List<TeamOptionDto> opponents = (List<TeamOptionDto>) data.get("opponentOptions");
         assertEquals(List.of(TEAM_A), opponents.stream().map(TeamOptionDto::id).toList());
+        verifyNoInteractions(gameRepository);
     }
 
     @Test
-    @DisplayName("M3 聚合：owner 队两路命中同一赛事天然去重——eventId/privateEventName 指向 owner 赛事")
+    @DisplayName("Issue #873：owner 仅返回本队 owner 赛事（按 gameTime 升序），opponentOptions 含正式球队 + quickTeams")
     @SuppressWarnings("unchecked")
     void privateGames_ownerPathAndRegistrationPathDedupe() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(teamRepository.findById(TEAM_A)).thenReturn(java.util.Optional.of(team(TEAM_A, TENANT_ID)));
         when(eventRepository.findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(TEAM_A, TENANT_ID, Event.SCOPE_TEAM_PRIVATE))
                 .thenReturn(java.util.Optional.of(privateEvent(EVENT_ID, TEAM_A)));
-        // owner 路保底：登记行同样 confirmed（两路同赛事 put 覆盖去重），不移除登记行仍可见
-        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(TEAM_A))
-                .thenReturn(List.of(reg(EVENT_ID, EventTeam.STATUS_CONFIRMED)));
-        when(eventRepository.findAllById(List.of(EVENT_ID))).thenReturn(List.of(privateEvent(EVENT_ID, TEAM_A)));
         when(gameRepository.findByEventIdAndDeletedAtIsNullOrderByIdAsc(EVENT_ID))
                 .thenReturn(List.of(game(1L, "2026-03-02"), game(2L, "2026-03-01")));
         when(teamRepository.findForSelectByTenantId(TENANT_ID))
                 .thenReturn(List.of(option(TEAM_A, "广州猎豹"), option(TEAM_B, "海珠蓝鸟")));
+        when(teamRepository.findQuickTeamOptionsByOwner(TENANT_ID, TEAM_A))
+                .thenReturn(List.of(option(300L, "周末快速队")));
 
         Map<String, Object> data = api.privateGames(TEAM_A).getData();
 
         assertEquals(EVENT_ID, data.get("eventId"));
         assertEquals("私人赛5", data.get("privateEventName"));
         List<GameResponseDTO> games = (List<GameResponseDTO>) data.get("games");
-        // 去重：同一赛事两路命中只合并一份比赛
         assertEquals(List.of(2L, 1L), games.stream().map(GameResponseDTO::getId).toList());
+        List<TeamOptionDto> quickTeams = (List<TeamOptionDto>) data.get("quickTeams");
+        assertEquals(List.of(300L), quickTeams.stream().map(TeamOptionDto::id).toList());
     }
 
     @Test
-    @DisplayName("M3 聚合：pending 登记行不派生私人赛事——games 空，不触比赛查询")
+    @DisplayName("Issue #873：非 owner 无 owner 赛事 → games 空，不触比赛查询")
     @SuppressWarnings("unchecked")
     void privateGames_pendingRegistrationDoesNotDerivePrivateEvent() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(teamRepository.findById(TEAM_B)).thenReturn(java.util.Optional.of(team(TEAM_B, TENANT_ID)));
         when(eventRepository.findByOwnerTeamIdAndTenantIdAndEventScopeAndDeletedAtIsNull(TEAM_B, TENANT_ID, Event.SCOPE_TEAM_PRIVATE))
                 .thenReturn(java.util.Optional.empty());
-        when(eventTeamRepository.findByTeamIdAndDeletedAtIsNullOrderByIdDesc(TEAM_B))
-                .thenReturn(List.of(reg(EVENT_ID, EventTeam.STATUS_INVITED)));
         when(teamRepository.findForSelectByTenantId(TENANT_ID))
                 .thenReturn(List.of(option(TEAM_A, "广州猎豹"), option(TEAM_B, "海珠蓝鸟")));
+        when(teamRepository.findQuickTeamOptionsByOwner(TENANT_ID, TEAM_B)).thenReturn(List.of());
 
         Map<String, Object> data = api.privateGames(TEAM_B).getData();
 
@@ -160,7 +141,7 @@ class TeamApiPrivateGameTest {
 
         assertEquals(400, ex.getCode());
         assertEquals("球队不存在或不属于当前租户", ex.getMessage());
-        verifyNoInteractions(eventRepository, gameRepository, eventTeamRepository);
+        verifyNoInteractions(eventRepository, gameRepository);
     }
 
     @Test
@@ -174,7 +155,7 @@ class TeamApiPrivateGameTest {
         BusinessException ex = assertThrows(BusinessException.class, () -> api.privateGames(TEAM_A));
 
         assertEquals(400, ex.getCode());
-        verifyNoInteractions(eventRepository, gameRepository, eventTeamRepository);
+        verifyNoInteractions(eventRepository, gameRepository);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -187,13 +168,6 @@ class TeamApiPrivateGameTest {
         e.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         e.setOwnerTeamId(ownerTeamId);
         return e;
-    }
-
-    private EventTeam reg(long eventId, String status) {
-        EventTeam r = new EventTeam();
-        r.setEventId(eventId);
-        r.setStatus(status);
-        return r;
     }
 
     private Team team(long id, long tenantId) {

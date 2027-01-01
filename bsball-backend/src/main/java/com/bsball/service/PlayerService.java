@@ -143,6 +143,34 @@ public class PlayerService {
         if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
             throw new BusinessException(403, "\u65e0\u6743\u67e5\u770b\u8be5\u7403\u961f\u7684\u7403\u5458");
         }
+        return this.queryTeamPlayerOptions(tid, teamId);
+    }
+
+    /**
+     * 阵容选人池口径的正式球队球员选项（Issue #873）：不按管理上下文可见球队过滤，返回该队正式名册。
+     * <p>球员名单属门户公开数据；{@code /player/team-options} 仍走 {@link #listTeamPlayerOptions(long)} 保持 403。</p>
+     */
+    public List<TeamPlayerOptionDto> listTeamPlayerOptionsForPool(long teamId) {
+        if (teamId <= 0L) {
+            throw new BusinessException(400, "\u5fc5\u987b\u4f20\u5165\u7403\u961f ID\uff08teamId\uff09");
+        }
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        return this.queryTeamPlayerOptions(tid, teamId);
+    }
+
+    /** 快速球队虚拟球员选项（Issue #873，仅归属球队快速记录上下文调用）。 */
+    public List<TeamPlayerOptionDto> listQuickTeamPlayerOptions(long teamId, long ownerTeamId) {
+        long tid = this.tenantQueryPolicyService.requiredTenantId();
+        List<Player> rows = this.playerRepository.findQuickTeamPlayers(tid, Long.valueOf(ownerTeamId), Long.valueOf(teamId));
+        ArrayList<TeamPlayerOptionDto> out = new ArrayList<TeamPlayerOptionDto>(rows.size());
+        for (Player p : rows) {
+            out.add(new TeamPlayerOptionDto(p.getId(), p.getName(), p.getNumber(), p.getPositionsList(),
+                    p.getBatHand(), p.getThrowHand(), p.getStatus()));
+        }
+        return out;
+    }
+
+    private List<TeamPlayerOptionDto> queryTeamPlayerOptions(long tid, long teamId) {
         List<Object[]> rows = this.playerTeamRepository.findTeamPlayerOptionFields(tid, teamId);
         ArrayList<TeamPlayerOptionDto> out = new ArrayList<TeamPlayerOptionDto>(rows.size());
         for (Object[] r : rows) {
@@ -191,6 +219,14 @@ public class PlayerService {
         boolean global = this.tenantQueryPolicyService.isGlobalQueryMode();
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        // Issue #873：快速球队（虚拟）名册查询——仅归属球队负责人/管理员可读，其他账号返回空页
+        if (teamId != null && teamId > 0L) {
+            Team quickTeam = this.teamRepository.findById(teamId).orElse(null);
+            if (quickTeam != null && Team.SCOPE_QUICK.equals(quickTeam.getTeamScope())) {
+                return this.listQuickTeamPlayers(quickTeam, tid, scope, global, page, pageSize,
+                        keyword, regionSelection);
+            }
+        }
         List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid);
         List<Long> selfPlayerIds = this.claimedPlayerIds(tid);
         if (!global && visibleTeamIds != null && visibleTeamIds.isEmpty() && selfPlayerIds.isEmpty()) {
@@ -210,13 +246,17 @@ public class PlayerService {
             if (global) {
                 list = rows;
             } else {
-                List<Player> tenantRows = rows.stream().filter(p -> Objects.equals(p.getTenantId(), tid)).toList();
+                List<Player> tenantRows = rows.stream()
+                        .filter(p -> Objects.equals(p.getTenantId(), tid))
+                        .filter(p -> !Player.SCOPE_QUICK.equals(p.getPlayerScope()) || this.canAccessQuickPlayer(p, scope))
+                        .toList();
                 if (visibleTeamIds == null) {
                     list = tenantRows;
                 } else {
                     Map<Long, Set<Long>> currentTeams = this.playerTeamService.currentTeamIdsByPlayerIds(tenantRows.stream().map(Player::getId).toList());
                     list = tenantRows.stream()
-                            .filter(p -> selfPlayerIds.contains(p.getId())
+                            .filter(p -> Player.SCOPE_QUICK.equals(p.getPlayerScope())
+                                    || selfPlayerIds.contains(p.getId())
                                     || this.visibleInScope(visibleTeamIds, currentTeams.get(p.getId())))
                             .toList();
                 }
@@ -276,6 +316,7 @@ public class PlayerService {
         return (root, q, cb) -> {
             ArrayList<Predicate> preds = new ArrayList<Predicate>();
             preds.add(cb.isNull((Expression)root.get("deletedAt")));
+            preds.add(cb.equal((Expression)root.get("playerScope"), (Object)Player.SCOPE_OFFICIAL));
             if (!global) {
                 preds.add(cb.equal((Expression)root.get("tenantId"), (Object)tid));
             }
@@ -409,6 +450,36 @@ public class PlayerService {
         return false;
     }
 
+    /** Issue #873：虚拟球员仅归属球队负责人（或不受限管理员）可读；其他账号一律不可见。 */
+    private boolean canAccessQuickPlayer(Player p, EffectiveScope scope) {
+        return p != null && Player.SCOPE_QUICK.equals(p.getPlayerScope())
+                && p.getQuickOwnerTeamId() != null && scope != null
+                && scope.canManageTeam(p.getQuickOwnerTeamId().longValue());
+    }
+
+    /** 快速球队名册查询（Issue #873）：仅归属球队负责人/管理员可见，返回该快速球队虚拟球员分页。 */
+    private PageResult<Player> listQuickTeamPlayers(Team quickTeam, long tid, EffectiveScope scope, boolean global,
+            Integer page, Integer pageSize, String keyword, ChinaRegionGroups.Selection regionSelection) {
+        boolean allowed = global || (scope != null && quickTeam.getQuickOwnerTeamId() != null
+                && scope.canManageTeam(quickTeam.getQuickOwnerTeamId().longValue()));
+        if (!allowed || regionSelection != null) {
+            return PageResult.of(List.of(), 0L);
+        }
+        List<Player> rows = this.playerRepository.findQuickTeamPlayers(tid, quickTeam.getQuickOwnerTeamId(), quickTeam.getId());
+        if (keyword != null && !keyword.isBlank()) {
+            String k = keyword.trim().toLowerCase();
+            rows = rows.stream().filter(p -> (p.getName() != null && p.getName().toLowerCase().contains(k))
+                    || (p.getShortName() != null && p.getShortName().toLowerCase().contains(k))
+                    || (p.getNickname() != null && p.getNickname().toLowerCase().contains(k))).toList();
+        }
+        long total = rows.size();
+        int p = page != null && page > 0 ? page : 1;
+        int ps = PaginationSupport.resolvePageSize(pageSize);
+        int from = Math.min((p - 1) * ps, rows.size());
+        int to = Math.min(from + ps, rows.size());
+        return PageResult.of(rows.subList(from, to), total);
+    }
+
     public Player get(Long id) {
         Player p = this.playerRepository.findById(id).orElse(null);
         if (p == null || p.getDeletedAt() != null) {
@@ -419,6 +490,13 @@ public class PlayerService {
             return null;
         }
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        if (Player.SCOPE_QUICK.equals(p.getPlayerScope())) {
+            if (!this.canAccessQuickPlayer(p, scope)) {
+                return null;
+            }
+            this.playerTeamService.attachEntries(p);
+            return p;
+        }
         List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid);
         // 认领人始终可查看本人档案（不受球队范围限制）
         Long currentUserId = CurrentUserHolder.get();
@@ -582,6 +660,10 @@ public class PlayerService {
 
     @Transactional(rollbackFor={Exception.class})
     public Player create(Player entity) {
+        // Issue #873：虚拟球员只能通过快速记录专用通道创建，普通新增一律为正式球员
+        entity.setPlayerScope(Player.SCOPE_OFFICIAL);
+        entity.setQuickOwnerTeamId(null);
+        entity.setQuickTeamId(null);
         if (entity.getName() != null) {
             String n = entity.getName().trim();
             entity.setName(n.isEmpty() ? null : n);
@@ -620,7 +702,8 @@ public class PlayerService {
     @Transactional(rollbackFor={Exception.class})
     public Player update(Long id, Player entity) {
         Player existing = this.playerRepository.findById(id).orElse(null);
-        if (existing == null || existing.getDeletedAt() != null) {
+        if (existing == null || existing.getDeletedAt() != null
+                || Player.SCOPE_QUICK.equals(existing.getPlayerScope())) {
             return null;
         }
         long tid = this.tenantQueryPolicyService.requiredTenantId();
@@ -637,6 +720,10 @@ public class PlayerService {
         entity.setTenantId(existing.getTenantId());
         entity.setCreatedBy(existing.getCreatedBy());
         entity.setCurrentJoinRecordId(existing.getCurrentJoinRecordId());
+        // Issue #873：虚拟作用域字段由服务端维护，编辑整体保存时继承原值
+        entity.setPlayerScope(existing.getPlayerScope());
+        entity.setQuickOwnerTeamId(existing.getQuickOwnerTeamId());
+        entity.setQuickTeamId(existing.getQuickTeamId());
         // 个人展示守位由本人 SELF 通道维护，管理台整体保存时须继承原值
         entity.setProfilePositions(existing.getProfilePositions());
         // 联系方式展示开关由本人 SELF 通道维护（Issue #463），管理台整体保存时须继承原值：
@@ -734,6 +821,9 @@ public class PlayerService {
         draft.setTenantId(tid);
         draft.setUserId(userId);
         draft.setStatus("active");
+        draft.setPlayerScope(Player.SCOPE_OFFICIAL);
+        draft.setQuickOwnerTeamId(null);
+        draft.setQuickTeamId(null);
         // 对齐 admin create() 做法：裁剪客户端可注入字段——
         // 置空 id 以防注入走 update 语义；显式置空 ROSTER 语义字段（自助建档未入队，
         // 编号/镜像/经历由 T3.7/T3.10 入队流产生）。自助/认领建档收 gender，normalize 钳制兜底。
@@ -1412,6 +1502,9 @@ public class PlayerService {
             if (!Objects.equals(team.getTenantId(), tid)) {
                 throw new BusinessException(400, "\u7403\u961f\u4e0e\u5f53\u524d\u79df\u6237\u4e0d\u4e00\u81f4");
             }
+            if (!Team.SCOPE_OFFICIAL.equals(team.getTeamScope())) {
+                throw new BusinessException(400, "\u5feb\u901f\u7403\u961f\u4e0d\u80fd\u6dfb\u52a0\u6b63\u5f0f\u7403\u5458");
+            }
             entity.setTenantId(team.getTenantId());
         } else {
             entity.setTenantId(Long.valueOf(tid));
@@ -1451,6 +1544,9 @@ public class PlayerService {
                 continue;
             }
             this.applyTenantFromTeam(p);
+            p.setPlayerScope(Player.SCOPE_OFFICIAL);
+            p.setQuickOwnerTeamId(null);
+            p.setQuickTeamId(null);
             // 批次 3b（spec §6.9）：逐行代建守卫——受限身份仅可为本队 / 本联盟域内球队代建（越权整体 403 并事务回滚）。
             this.resourceGuard.assertCanCreateUnclaimedPlayer(p.getTeamId());
             // 命中源①/②统一：键为空（name 或 birthDate 任一为空）不参与去重，照常建档。

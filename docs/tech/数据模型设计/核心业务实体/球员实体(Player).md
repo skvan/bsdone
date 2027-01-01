@@ -103,6 +103,8 @@ API-->>Client : "Result<Map>"
   - 简介 intro（长度限制）
   - 排序 sort
 - 生命周期与状态
+  - playerScope（Issue #873，迁移 `V20270101100000__quick_team_and_virtual_player.sql` 增加 `bs_player.player_scope`，默认 `official`）：`official` 正式球员 / `quick` 快速记录虚拟球员（不建 bs_player_team 正式经历、不进入公开/管理球员档案、名册、邀请/认领/导入、排行榜与个人主场评分；仅归属球队快速记录/私人比赛记分表上下文可见）
+  - quickOwnerTeamId / quickTeamId（同上迁移）：虚拟球员归属球队 ID（仅归属球队负责人/管理员可读）；所属快速球队 ID（`bs_team.team_scope='quick'`，本队/正式对手临时球员可为空）
   - 状态 status：默认 active
   - 继承自 BaseEntity 的生命周期字段（如创建时间、更新时间、删除标记等）由基类提供
   - 当前加入记录 currentJoinRecordId：指向最近一次 join/transfer 演进记录（由球队经历流转统一回写）

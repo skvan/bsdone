@@ -110,7 +110,8 @@ public class PlayerClaimService {
     @Transactional
     public PlayerClaim submitClaim(Long userId, Long playerId, String remark, Long inviteId) {
         Player player = this.playerRepository.findById(playerId).orElse(null);
-        if (player == null || player.getDeletedAt() != null) {
+        if (player == null || player.getDeletedAt() != null
+                || !Player.SCOPE_OFFICIAL.equals(player.getPlayerScope())) {
             throw new BusinessException(404, "\u7403\u5458\u4e0d\u5b58\u5728");
         }
         if (player.getUserId() != null && this.isUserActive(player.getUserId())) {
@@ -371,7 +372,7 @@ public class PlayerClaimService {
         Team team = this.requireTeamInCurrentTenant(teamId);
         if (playerId != null) {
             Player p = (Player)this.playerRepository.findById(playerId).orElseThrow(() -> new BusinessException(404, "球员不存在"));
-            if (p.getDeletedAt() != null) {
+            if (p.getDeletedAt() != null || !Player.SCOPE_OFFICIAL.equals(p.getPlayerScope())) {
                 throw new BusinessException(404, "球员不存在");
             }
             // 保留租户一致性：删除 isCurrentlyInTeam 硬校验后，仍需保证受邀球员与球队同租户。
@@ -441,6 +442,8 @@ public class PlayerClaimService {
         return (root, query, cb) -> {
             ArrayList<Predicate> preds = new ArrayList<Predicate>();
             preds.add(cb.isNull(root.get("deletedAt")));
+            // Issue #873：虚拟快速球员不进入邀请候选
+            preds.add(cb.equal(root.get("playerScope"), (Object)Player.SCOPE_OFFICIAL));
             if (tid != null) {
                 preds.add(cb.equal(root.get("tenantId"), tid));
             }
@@ -555,6 +558,9 @@ public class PlayerClaimService {
      */
     private Team requireTeamInCurrentTenant(Long teamId) {
         Team team = this.teamRepository.findById(teamId).orElseThrow(() -> new BusinessException(404, "球队不存在"));
+        if (!Team.SCOPE_OFFICIAL.equals(team.getTeamScope())) {
+            throw new BusinessException(404, "球队不存在");
+        }
         Long uid = CurrentUserHolder.get();
         Long reqTid = CurrentUserHolder.getTenantId();
         if (uid != null && !this.apiPermissionService.isSuperAdmin(uid) && reqTid != null

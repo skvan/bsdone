@@ -243,6 +243,19 @@ public class GameService {
             return null;
         }
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        // Issue #873：私人赛事/比赛仅归属球队（owner_team_id）可见（管理员保留管理可见）；
+        // 非管理上下文按不存在处理，关闭按 id 直达宽读。
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            if (!ScopeContextHolder.isManage()) {
+                return null;
+            }
+            Long ownerTeamId = ev.getOwnerTeamId() != null ? ev.getOwnerTeamId() : g.getHomeTeamId();
+            if (scope != null && !scope.isUnrestrictedInTenant()
+                    && (ownerTeamId == null || !scope.canManageTeam(ownerTeamId.longValue()))) {
+                throw new BusinessException(403, "无权查看该比赛");
+            }
+            return g;
+        }
         // 任务 #36：改以「可见赛事」判定（联盟派生 ∪ 自有球队参赛派生），使球队负责人可读自己球队的比赛；
         // 非管理上下文（宽读）与不受限身份仍回 null，行为不变。
         List<Long> visibleEventIds = this.scopeQuerySupport.visibleEventIds(scope, tid);
@@ -635,12 +648,12 @@ public class GameService {
         PrivateGameCreateDTO req = body != null ? body : new PrivateGameCreateDTO();
         Long homeTeamId = req.getHomeTeamId();
         Long awayTeamId = req.getAwayTeamId();
-        this.eventRegistrationService.assertPrivateGameTeams(tid, homeTeamId, awayTeamId);
         // 归属队（创建方/可写方）：显式 ownerTeamId 优先，缺省沿用 homeTeamId（兼容旧客户端）；须为主/客之一
         Long ownerTeamId = req.getOwnerTeamId() != null ? req.getOwnerTeamId() : homeTeamId;
-        if (!ownerTeamId.equals(homeTeamId) && !ownerTeamId.equals(awayTeamId)) {
+        if (ownerTeamId == null || (!ownerTeamId.equals(homeTeamId) && !ownerTeamId.equals(awayTeamId))) {
             throw new BusinessException(400, "归属球队必须是主队或客队之一");
         }
+        this.eventRegistrationService.assertPrivateGameTeams(tid, ownerTeamId, homeTeamId, awayTeamId);
         this.resourceGuard.assertCanCreatePrivateGame(ownerTeamId);
         Event ev = this.eventRegistrationService.getOrCreateTeamPrivateEvent(tid, ownerTeamId);
         Game g = new Game();
@@ -666,8 +679,7 @@ public class GameService {
         g.setGameMode(ev.getGameMode());
         this.normalizeTournamentFields(g, ev);
         Game saved = (Game)this.gameRepository.save(g);
-        this.eventRegistrationService.ensureConfirmedRegistration(tid, ev.getId(), homeTeamId);
-        this.eventRegistrationService.ensureConfirmedRegistration(tid, ev.getId(), awayTeamId);
+        // Issue #873：不再为主客队写 bs_event_team 登记（私人赛事仅归属球队按 owner_team_id 可见）
         return saved;
     }
 

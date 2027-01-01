@@ -113,20 +113,30 @@ public class EventRegistrationService {
     }
     
     /**
-     * 任务 #70（数据边界二期）：私人比赛主/客队校验——本租户、未软删、互异；
-     * 客队可为任意本租户他队（不要求操作者对客队的管理权）。
+     * 任务 #70（数据边界二期）+ Issue #873：私人比赛主/客队校验——本租户、未软删、互异；
+     * 归属队须为正式球队；主/客队可为正式球队，或归属队自己的快速球队（其他球队的快速球队拒绝）。
      */
-    public void assertPrivateGameTeams(long tenantId, Long homeTeamId, Long awayTeamId) {
+    public void assertPrivateGameTeams(long tenantId, Long ownerTeamId, Long homeTeamId, Long awayTeamId) {
         if (homeTeamId == null || awayTeamId == null) {
             throw new BusinessException(400, "主队与对手球队均必选");
         }
         if (homeTeamId.equals(awayTeamId)) {
             throw new BusinessException(400, "对手球队不能与本队相同");
         }
+        Team owner = ownerTeamId == null ? null : this.teamRepository.findById(ownerTeamId).orElse(null);
+        if (owner == null || owner.getDeletedAt() != null
+                || !Objects.equals(owner.getTenantId(), Long.valueOf(tenantId))
+                || !Team.SCOPE_OFFICIAL.equals(owner.getTeamScope())) {
+            throw new BusinessException(400, "球队不存在或无权使用");
+        }
         for (Long teamId : new Long[]{homeTeamId, awayTeamId}) {
             Team t = this.teamRepository.findById(teamId).orElse(null);
             if (t == null || t.getDeletedAt() != null || !Objects.equals(t.getTenantId(), Long.valueOf(tenantId))) {
                 throw new BusinessException(400, "球队不存在或无权使用");
+            }
+            if (!Team.SCOPE_OFFICIAL.equals(t.getTeamScope())
+                    && !Objects.equals(t.getQuickOwnerTeamId(), ownerTeamId)) {
+                throw new BusinessException(400, "快速球队只能由创建球队使用");
             }
         }
     }
@@ -248,6 +258,15 @@ public class EventRegistrationService {
             return;
         }
         Event ev = this.eventRepository.findById(eventId).orElse(null);
+        // Issue #873：正式赛事禁止使用快速（虚拟）球队
+        if (ev != null && !Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            for (Long tid : new Long[]{homeTeamId, awayTeamId}) {
+                Team t = tid == null ? null : this.teamRepository.findById(tid).orElse(null);
+                if (t != null && Team.SCOPE_QUICK.equals(t.getTeamScope())) {
+                    throw new BusinessException(400, "\u5feb\u901f\u7403\u961f\u4e0d\u80fd\u7528\u4e8e\u6b63\u5f0f\u6bd4\u8d5b");
+                }
+            }
+        }
         if (ev == null || !Boolean.TRUE.equals(ev.getRequireRoster())) {
             return;
         }
@@ -464,7 +483,7 @@ public class EventRegistrationService {
         if (!this.eventTeamRepository.existsByEventIdAndDeletedAtIsNull(eventId)) {
             return false;
         }
-        // 任务 #73（B1）：私人赛事的 bs_event_team 行为快录建赛自动补登（方案 A），不构成报名制
+        // 任务 #73（B1）+ Issue #873：私人赛事历史遗留的 bs_event_team 行（新建已不再补登）不构成报名制
         // 阵容门槛——否则 restricted=true 会锁死私人比赛快录链路（选人池空/阵容 400/统计首记 400）。
         // 查询顺序：先 exists（无登记行零附加开销），仅已判 restricted 的赛事情景再多一次主键查。
         Event ev = this.eventRepository.findById(eventId).orElse(null);
@@ -477,10 +496,33 @@ public class EventRegistrationService {
      */
     public RosterPlayersDto rosterPlayers(Long eventId, Long teamId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
-        this.requireEvent(eventId, tid);
+        Event ev = this.requireEvent(eventId, tid);
+        // Issue #873：私人赛事仅归属球队负责人/管理员可读；快速球队返回归属球队虚拟球员，正式球队返回公开名册
+        if (Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            EffectiveScope scope = this.accountScopeService.resolveCurrent();
+            Long ownerTeamId = ev.getOwnerTeamId();
+            boolean allowed = scope != null && (scope.isUnrestrictedInTenant()
+                    || (ownerTeamId != null && scope.canManageTeam(ownerTeamId.longValue())));
+            if (!allowed) {
+                throw new BusinessException(403, "无权查看该赛事的球员");
+            }
+            Team team = teamId == null ? null : this.teamRepository.findById(teamId).orElse(null);
+            if (team == null || team.getDeletedAt() != null
+                    || !Objects.equals(team.getTenantId(), Long.valueOf(tid))) {
+                throw new BusinessException(400, "球队不存在或不属于当前租户");
+            }
+            if (Team.SCOPE_QUICK.equals(team.getTeamScope())) {
+                if (!Objects.equals(team.getQuickOwnerTeamId(), ownerTeamId)) {
+                    throw new BusinessException(403, "无权查看该球队的球员");
+                }
+                return new RosterPlayersDto(Boolean.FALSE,
+                        this.playerService.listQuickTeamPlayerOptions(teamId, ownerTeamId));
+            }
+            return new RosterPlayersDto(Boolean.FALSE, this.playerService.listTeamPlayerOptionsForPool(teamId));
+        }
         if (!this.eventRestricted(eventId)) {
             // 未受限：复用球队球员选项目径（current 在役，单一口径来源）
-            return new RosterPlayersDto(Boolean.FALSE, this.playerService.listTeamPlayerOptions(teamId));
+            return new RosterPlayersDto(Boolean.FALSE, this.playerService.listTeamPlayerOptionsForPool(teamId));
         }
         List<EventRosterPlayer> rows = this.eventRosterPlayerRepository
                 .findByEventIdAndTeamIdAndDeletedAtIsNullOrderBySortAscIdAsc(eventId, teamId);
@@ -502,16 +544,26 @@ public class EventRegistrationService {
 
     /**
      * 门①（阵容保存）：赛事受限时校验快照中两队列/替补/DH 池/守备投手均 ∈ 对应球队名单；
-     * 非法 JSON 或未受限赛事不拦截（兼容旧数据）。
+     * 正式赛事拒绝快速球队/虚拟球员；非法 JSON 或未受限赛事跳过名单校验（兼容旧数据）。
      */
     public void assertLineupSnapshotInRoster(Long eventId, Long homeTeamId, Long awayTeamId, String snapshotJson) {
-        if (snapshotJson == null || snapshotJson.isBlank() || !this.eventRestricted(eventId)) {
+        if (snapshotJson == null || snapshotJson.isBlank()) {
             return;
         }
         JsonNode root;
         try {
             root = MAPPER.readTree(snapshotJson);
         } catch (Exception e) {
+            return;
+        }
+        // Issue #873：正式赛事拒绝快速球队/虚拟球员（私人赛事允许归属队虚拟球员）
+        this.rejectQuickRefsForOfficialEvent(eventId,
+                this.collectLineupPlayerIds(root,
+                        List.of("homeLineup", "awayLineup", "homeBench", "awayBench"),
+                        List.of("homeFieldingPitcherId", "awayFieldingPitcherId",
+                                "homeLastDhAddedFromPoolId", "awayLastDhAddedFromPoolId")),
+                homeTeamId, awayTeamId);
+        if (!this.eventRestricted(eventId)) {
             return;
         }
         this.assertSideLineupInRoster(eventId, homeTeamId, root, "home");
@@ -532,12 +584,40 @@ public class EventRegistrationService {
      * 赛事未受限、阵容为空或缺席时不拦截。
      */
     public void assertTeamLineupInRoster(Long eventId, Long teamId, JsonNode root) {
-        if (teamId == null || root == null || !this.eventRestricted(eventId)) {
+        if (teamId == null || root == null) {
             return;
         }
-        this.assertIdsInRoster(eventId, teamId, this.collectLineupPlayerIds(root,
+        Set<Long> ids = this.collectLineupPlayerIds(root,
                 List.of("lineup", "bench"),
-                List.of("fieldingPitcherId", "lastDhAddedFromPoolId")));
+                List.of("fieldingPitcherId", "lastDhAddedFromPoolId"));
+        this.rejectQuickRefsForOfficialEvent(eventId, ids, teamId);
+        if (!this.eventRestricted(eventId)) {
+            return;
+        }
+        this.assertIdsInRoster(eventId, teamId, ids);
+    }
+
+    /** Issue #873：正式赛事禁止快速球队/虚拟球员参与（私人赛事不拦截）。 */
+    private void rejectQuickRefsForOfficialEvent(Long eventId, Collection<Long> playerIds, Long... teamIds) {
+        Event ev = eventId == null ? null : this.eventRepository.findById(eventId).orElse(null);
+        if (ev == null || Event.SCOPE_TEAM_PRIVATE.equals(ev.getEventScope())) {
+            return;
+        }
+        if (teamIds != null) {
+            for (Long teamId : teamIds) {
+                Team t = teamId == null ? null : this.teamRepository.findById(teamId).orElse(null);
+                if (t != null && Team.SCOPE_QUICK.equals(t.getTeamScope())) {
+                    throw new BusinessException(400, "快速球队不能用于正式比赛");
+                }
+            }
+        }
+        if (playerIds != null && !playerIds.isEmpty()) {
+            for (Player p : this.playerRepository.findAllById(playerIds)) {
+                if (p != null && Player.SCOPE_QUICK.equals(p.getPlayerScope())) {
+                    throw new BusinessException(400, "快速球员不能用于正式比赛");
+                }
+            }
+        }
     }
 
     /** 收集阵容 JSON 内球员 ID：数组字段取行对象 id，单值字段直接取 id；缺失/非法值忽略。 */
@@ -598,10 +678,22 @@ public class EventRegistrationService {
     /**
      * 门②（统计写入门）：仅拦截"为本场首次引入名单外球员"——
      * 已存在 (gameId, teamId, playerId) 有效统计行的更新不受限（保护进行中比赛与历史修正）；
-     * 无赛事/未受限赛事跳过。
+     * 正式赛事拒绝快速球队/虚拟球员；无赛事/未受限赛事跳过名单校验。
      */
     public void assertStatsPartsInRoster(Long eventId, Long gameId, Collection<StatsRef> parts) {
-        if (gameId == null || !this.eventRestricted(eventId) || parts == null || parts.isEmpty()) {
+        if (gameId == null || parts == null || parts.isEmpty()) {
+            return;
+        }
+        // Issue #873：正式赛事拒绝快速球队/虚拟球员统计数据写入；私人赛事归属队虚拟球员放行
+        Set<Long> statPlayerIds = new LinkedHashSet<Long>();
+        Set<Long> statTeamIds = new LinkedHashSet<Long>();
+        for (StatsRef part : parts) {
+            if (part == null) continue;
+            if (part.playerId() != null) statPlayerIds.add(part.playerId());
+            if (part.teamId() != null) statTeamIds.add(part.teamId());
+        }
+        this.rejectQuickRefsForOfficialEvent(eventId, statPlayerIds, statTeamIds.toArray(new Long[0]));
+        if (!this.eventRestricted(eventId)) {
             return;
         }
         Set<StatsRef> rosterKeys = this.eventRosterPlayerRepository.findByEventIdAndDeletedAtIsNull(eventId).stream()
@@ -774,7 +866,8 @@ public class EventRegistrationService {
 
     private Team requireTeam(Long teamId, long tid) {
         Team team = teamId == null ? null : this.teamRepository.findById(teamId).orElse(null);
-        if (team == null || team.getDeletedAt() != null || !Objects.equals(team.getTenantId(), Long.valueOf(tid))) {
+        if (team == null || team.getDeletedAt() != null || !Objects.equals(team.getTenantId(), Long.valueOf(tid))
+                || !Team.SCOPE_OFFICIAL.equals(team.getTeamScope())) {
             throw new BusinessException(400, "球队不存在或不属于当前租户");
         }
         return team;

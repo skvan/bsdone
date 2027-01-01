@@ -59,6 +59,7 @@
           AND e.deleted_at IS NULL
           AND COALESCE(g.include_stats_in_ranking, true) = true
           AND COALESCE(e.event_scope, 'official') = 'official'
+          AND p.player_scope = 'official'
         <if test="playerId != null">
           AND s.player_id = #{playerId}
         </if>
@@ -92,6 +93,7 @@
               WHERE g.event_id = e.id
                 AND g.deleted_at IS NULL
                 AND COALESCE(g.include_stats_in_ranking, true) = true
+                AND p.player_scope = 'official'
           )
         ORDER BY league_id
     </select>

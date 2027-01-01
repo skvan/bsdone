@@ -96,6 +96,13 @@ extends BaseEntity {
     @Column(nullable=false)
     @Comment(value="平台资产归还标记：TRUE=已归还系统租户/平台回收（历史数据处置权，仅超管可最终销毁）")
     private Boolean platformOwned = Boolean.FALSE;
+    public static final String SCOPE_OFFICIAL = "official";
+    public static final String SCOPE_QUICK = "quick";
+    @Column(nullable=false)
+    @Comment(value="球队作用域：official=正式球队（默认），quick=MY TEAM 快速记录虚拟球队")
+    private String teamScope = SCOPE_OFFICIAL;
+    @Comment(value="快速球队归属的真实球队ID（team_scope=quick 时有效）")
+    private Long quickOwnerTeamId;
 
     @Generated
     public Team() {
@@ -299,6 +306,26 @@ extends BaseEntity {
     @Generated
     public void setPlatformOwned(Boolean platformOwned) {
         this.platformOwned = platformOwned;
+    }
+
+    @Generated
+    public String getTeamScope() {
+        return this.teamScope;
+    }
+
+    @Generated
+    public void setTeamScope(String teamScope) {
+        this.teamScope = teamScope;
+    }
+
+    @Generated
+    public Long getQuickOwnerTeamId() {
+        return this.quickOwnerTeamId;
+    }
+
+    @Generated
+    public void setQuickOwnerTeamId(Long quickOwnerTeamId) {
+        this.quickOwnerTeamId = quickOwnerTeamId;
     }
 
     @Generated
