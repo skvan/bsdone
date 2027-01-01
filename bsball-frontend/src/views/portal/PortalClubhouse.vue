@@ -13,7 +13,7 @@
             <el-button @click="goPortal">{{ translate('clubhouse.header.backToPortal') }}</el-button>
           </template>
           <template v-else>
-            <el-button v-if="canEditLayout && freeBoard && !layoutEditing && renderableModules.length" ref="layoutEditEntryEl" class="layout-edit-entry" :disabled="layoutSaving" @click="enterLayoutEditing">{{ translate('clubhouse.header.editLayout') }}</el-button>
+            <el-button v-if="canEditLayout && !layoutEditing" ref="layoutEditEntryEl" class="layout-edit-entry" :disabled="layoutSaving" @click="openLayoutSettings">{{ translate('clubhouse.header.editLayout') }}</el-button>
             <el-button v-if="!managingOtherPlayer" link type="primary" class="my-page-entry" :disabled="layoutEditing || layoutSaving" @click="goMyPage">{{ translate('clubhouse.header.myPage') }}</el-button>
             <el-button link type="primary" class="clubhouse-share-entry" :disabled="layoutEditing || layoutSaving" @click="openSharePanel">{{ translate('clubhouse.share.entry') }}</el-button>
             <el-button link type="primary" class="profile-edit-entry" :disabled="layoutEditing || layoutSaving" @click="openProfileEditor">{{ translate('clubhouse.profileEdit.entry') }}</el-button>
@@ -134,19 +134,6 @@
             </div>
           </div>
         </section>
-        <section v-if="honorsItems.length || honorsLoading || honorsError" class="panel dashboard-module public-honors-panel" data-module-key="honors">
-          <ClubhouseHonors :payload="honorsPayload" :loading="honorsLoading" :error="honorsError" @reload="reloadHonors" />
-        </section>
-        <section class="panel dashboard-module public-stats-panel" data-module-key="playerStats">
-          <ClubhousePlayerStats
-            :player-id="player.id"
-            :public-player-id="publicPlayerId"
-            :target-player-id="managedPlayerId"
-            :readonly-view="readonly"
-            :scope-params="playerStatsScope"
-            :scope-label="scopeLabel"
-          />
-        </section>
       </template>
 
       <div v-if="layoutEditing" class="layout-edit-banner">
@@ -168,14 +155,14 @@
       </div>
 
       <div
-        v-if="!readonly && renderableModules.length"
+        v-if="renderableModules.length"
         class="dashboard-board"
-        :class="{ 'is-free': freeBoard, 'layout-editing': layoutEditing }"
-        :style="freeBoard ? { height: `${boardHeight}px` } : undefined"
+        :class="{ 'is-free': freeBoardActive, 'layout-editing': layoutEditing, 'is-public': readonly }"
+        :style="freeBoardActive ? { height: `${boardHeight}px` } : undefined"
         @click.self="clearModuleSelection()"
       >
       <section
-        v-if="freeBoard && layoutEditing && isModuleActive('ranks') && !isModuleVisible('ranks')"
+        v-if="freeBoardActive && layoutEditing && isModuleActive('ranks') && !isModuleVisible('ranks')"
         class="rank-band dashboard-module rank-placeholder"
         data-module-key="ranks"
         tabindex="0"
@@ -206,7 +193,7 @@
             <span class="kicker">TEAM RANKING</span>
             <h2>{{ translate('clubhouse.modules.ranks.label') }} <small>{{ rankScopeLabel }}</small></h2>
           </div>
-          <span class="rank-scope">{{ data.scope.teamName || '-' }} · {{ data.scope.eventName || translate('player.dimensionCareer') }}<template v-if="rankPopulation"> · {{ translate('clubhouse.modules.ranks.playerCount', { n: rankPopulation }) }}</template> <a href="#" @click.prevent="openSettings">{{ translate('clubhouse.modules.ranks.switchScope') }}</a></span>
+          <span class="rank-scope">{{ data.scope.teamName || '-' }} · {{ data.scope.eventName || translate('player.dimensionCareer') }}<template v-if="rankPopulation"> · {{ translate('clubhouse.modules.ranks.playerCount', { n: rankPopulation }) }}</template> <a v-if="!readonly" href="#" @click.prevent="openSettings">{{ translate('clubhouse.modules.ranks.switchScope') }}</a></span>
         </div>
         <p class="rank-note"><b>{{ translate('clubhouse.modules.ranks.noteLabel') }}</b><span>{{ rankNote }}</span></p>
         <div class="rank-band-grid">
@@ -320,8 +307,9 @@
       </section>
 
       <section
-        v-if="isModuleVisible('honors')"
+        v-if="isModuleVisible('honors') && (!readonly || honorsItems.length || honorsLoading || honorsError)"
         class="panel honors-panel dashboard-module"
+        :class="{ 'public-honors-panel': readonly }"
         data-module-key="honors"
         :tabindex="layoutEditing ? 0 : undefined"
         :style="moduleLayoutStyle('honors')"
@@ -577,7 +565,7 @@
                 <div class="chart-summary">
                   <div><b>{{ performanceSummary }}</b><span>{{ performanceLabel }}</span></div>
                 </div>
-                <el-button link :icon="Setting" :aria-label="translate('clubhouse.settings.title')" @click="openSettings" />
+                <el-button v-if="!readonly" link :icon="Setting" :aria-label="translate('clubhouse.settings.title')" @click="openSettings" />
               </div>
             </div>
 
@@ -632,6 +620,7 @@
           <section
             v-if="isModuleVisible('playerStats')"
             class="panel dashboard-module"
+            :class="{ 'public-stats-panel': readonly }"
             data-module-key="playerStats"
             :tabindex="layoutEditing ? 0 : undefined"
             :style="moduleLayoutStyle('playerStats')"
@@ -734,7 +723,7 @@
             @keydown="onModuleKeydown('teams', $event)"
           >
             <div class="panel-head"><div><span class="kicker">REPRESENTED TEAMS</span><h3>{{ translate('clubhouse.modules.teams.label') }}</h3></div></div>
-            <div v-for="team in availableTeams" :key="team.id" class="rep-team" :class="{ active: team.id === teamId }" @click="switchTeam(team)">
+            <div v-for="team in availableTeams" :key="team.id" class="rep-team" :class="{ active: team.id === teamId }" @click="!readonly && switchTeam(team)">
               <span class="crest-lg">{{ teamCrest(team) }}</span>
               <div class="rep-name"><b>{{ team.name }}</b><span>{{ teamEventLabel(team) }}</span></div>
               <div class="rep-stat"><b>{{ standingRank(team) }}</b><span>{{ standingRecord(team) }}</span></div>
@@ -796,13 +785,13 @@
         <span class="kicker">EMPTY DASHBOARD</span>
         <h3>{{ translate('clubhouse.empty.allHiddenTitle') }}</h3>
         <p>{{ translate('clubhouse.empty.allHiddenBody') }}</p>
-        <el-button type="primary" @click="openSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
+        <el-button type="primary" @click="openLayoutSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
       </div>
       <div v-else-if="!readonly && !renderableModules.length" class="panel dashboard-empty">
         <span class="kicker">SCOPE EMPTY</span>
         <h3>{{ translate('clubhouse.empty.scopeEmptyTitle') }}</h3>
         <p>{{ translate('clubhouse.empty.scopeEmptyBody') }}</p>
-        <el-button type="primary" @click="openSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
+        <el-button type="primary" @click="openLayoutSettings">{{ translate('clubhouse.empty.goSettings') }}</el-button>
       </div>
     </template>
 
@@ -834,36 +823,7 @@
       :append-to-body="false"
       class="clubhouse-settings"
       destroy-on-close
-      @opened="initModuleSortable"
-      @closed="destroyModuleSortable"
     >
-      <div class="settings-section">
-        <div class="settings-label">{{ translate('clubhouse.settings.modulesTitle') }}</div>
-        <p class="settings-hint">{{ translate('clubhouse.settings.modulesHint') }}</p>
-        <div ref="moduleListEl" class="module-sort-list">
-          <div
-            v-for="(module, index) in draft.modules"
-            :key="module.key"
-            class="module-sort-row"
-            :class="{ 'is-off': !module.enabled }"
-          >
-            <span class="module-drag" aria-hidden="true"></span>
-            <div class="module-sort-name">
-              <b>{{ moduleLabel(module.key, module.label) }}</b>
-              <span>{{ moduleSizeLabel(module) }}<template v-if="module.key === 'ranks'"> · {{ translate('clubhouse.settings.ranksOnlyWithTeam') }}</template></span>
-            </div>
-            <div class="module-sort-actions">
-              <el-button link :icon="ArrowUp" :disabled="index === 0" :aria-label="translate('clubhouse.settings.moveUp')" @click="moveDraftModule(index, -1)" />
-              <el-button link :icon="ArrowDown" :disabled="index === draft.modules.length - 1" :aria-label="translate('clubhouse.settings.moveDown')" @click="moveDraftModule(index, 1)" />
-            </div>
-            <div class="module-switch" @click.self="module.enabled = !module.enabled">
-              <el-switch v-model="module.enabled" size="small" :aria-label="translate('clubhouse.settings.toggleModuleAria', { name: moduleLabel(module.key, module.label) })" />
-            </div>
-          </div>
-        </div>
-        <div class="module-sort-count">{{ translate('clubhouse.settings.enabledCount', { enabled: enabledDraftCount, total: draft.modules.length }) }}</div>
-      </div>
-
       <div class="settings-section">
         <div class="settings-label">{{ translate('clubhouse.settings.milestonesTitle', { max: 6 }) }}</div>
         <p class="settings-hint">{{ translate('clubhouse.settings.milestonesHint') }}</p>
@@ -937,6 +897,66 @@
         <el-button @click="resetSettings">{{ translate('clubhouse.settings.resetDefaults') }}</el-button>
         <el-button @click="settingsOpen = false">{{ translate('common.cancel') }}</el-button>
         <el-button type="primary" :loading="saving" @click="saveSettings">{{ translate('clubhouse.settings.save') }}</el-button>
+      </template>
+    </el-drawer>
+
+    <el-drawer
+      v-if="!readonly"
+      v-model="layoutSettingsOpen"
+      :title="translate('clubhouse.header.editLayout')"
+      size="min(460px, 92vw)"
+      :append-to-body="false"
+      class="clubhouse-settings layout-settings-drawer"
+      destroy-on-close
+      @opened="initModuleSortable"
+      @closed="destroyModuleSortable"
+    >
+      <div class="settings-section">
+        <div class="settings-label">{{ translate('clubhouse.settings.modulesTitle') }}</div>
+        <p class="settings-hint">{{ translate('clubhouse.settings.modulesHint') }}</p>
+        <div ref="moduleListEl" class="module-sort-list" :class="{ 'is-static': !canDragModuleList }">
+          <div
+            v-for="(module, index) in draft.modules"
+            :key="module.key"
+            class="module-sort-row"
+            :class="{ 'is-off': module.visibility === 'hidden' }"
+          >
+            <span v-if="canDragModuleList" class="module-drag" aria-hidden="true"></span>
+            <div class="module-sort-name">
+              <b>{{ moduleLabel(module.key, module.label) }}</b>
+              <span>{{ moduleSizeLabel(module) }}<template v-if="module.key === 'ranks'"> · {{ translate('clubhouse.settings.ranksOnlyWithTeam') }}</template></span>
+            </div>
+            <div class="module-sort-actions">
+              <el-button link :icon="ArrowUp" :disabled="index === 0" :aria-label="translate('clubhouse.settings.moveUp')" @click="moveDraftModule(index, -1)" />
+              <el-button link :icon="ArrowDown" :disabled="index === draft.modules.length - 1" :aria-label="translate('clubhouse.settings.moveDown')" @click="moveDraftModule(index, 1)" />
+            </div>
+            <div class="module-visibility">
+              <el-radio-group
+                v-model="module.visibility"
+                size="small"
+                :aria-label="translate('clubhouse.settings.toggleModuleAria', { name: moduleLabel(module.key, module.label) })"
+              >
+                <el-radio-button value="hidden">{{ translate('clubhouse.settings.visibilityHidden') }}</el-radio-button>
+                <el-radio-button value="private">{{ translate('clubhouse.settings.visibilityPrivate') }}</el-radio-button>
+                <el-radio-button value="public" :disabled="module.key === 'quickLinks'">{{ translate('clubhouse.settings.visibilityPublic') }}</el-radio-button>
+              </el-radio-group>
+            </div>
+          </div>
+        </div>
+        <div class="module-sort-count">{{ translate('clubhouse.settings.enabledCount', { enabled: enabledDraftCount, total: draft.modules.length }) }}</div>
+      </div>
+
+      <template #footer>
+        <div class="layout-settings-footer">
+          <el-button
+            v-if="freeBoard && enabledDraftCount"
+            class="layout-canvas-entry"
+            :loading="layoutSettingsSaving"
+            @click="saveLayoutSettings({ enterCanvas: true })"
+          >{{ translate('clubhouse.layoutEdit.openCanvas') }}</el-button>
+          <el-button @click="layoutSettingsOpen = false">{{ translate('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="layoutSettingsSaving" @click="saveLayoutSettings()">{{ translate('clubhouse.settings.save') }}</el-button>
+        </div>
       </template>
     </el-drawer>
 
@@ -1124,6 +1144,7 @@ function statMatrixLabel(key) {
 const SCOPE_ALL = 0;
 const DEFAULT_RANK_KEYS = ['batting.avg', 'batting.h', 'batting.obp', 'batting.rbi'];
 const DEFAULT_MODULE_KEYS = ['ranks', 'evaluation', 'honors', 'spray', 'milestones', 'performance', 'playerStats', 'teams', 'schedule', 'recentGames', 'quickLinks'];
+const DEFAULT_PUBLIC_MODULE_KEYS = ['honors', 'playerStats'];
 const CONFIG_VERSION = 4;
 const CONFIG_LAYOUT = 'v4-board';
 const MILESTONE_TRACK_INSET = 4;
@@ -1159,6 +1180,14 @@ const MODULE_LABEL_KEYS = {
 function moduleLabel(key, fallback) {
   const labelKey = MODULE_LABEL_KEYS[key];
   return labelKey ? translate(labelKey) : fallback;
+}
+function defaultModuleVisibility(key) {
+  return DEFAULT_PUBLIC_MODULE_KEYS.includes(key) ? 'public' : 'private';
+}
+function normalizeModuleVisibility(raw, enabled, key) {
+  if (raw === 'hidden' || raw === 'private' || raw === 'public') return raw;
+  if (enabled === false) return 'hidden';
+  return defaultModuleVisibility(key);
 }
 const freeBoardQuery = window.matchMedia('(min-width: 1340px)');
 // 构建可通过 VITE_CLUBHOUSE_LAYOUT_EDITING=false 关闭布局编辑（当前生产/测试均开启）
@@ -1205,6 +1234,8 @@ const settingsOpen = ref(false);
 const saving = ref(false);
 const pageEl = ref(null);
 const layoutEditEntryEl = ref(null);
+const layoutSettingsOpen = ref(false);
+const layoutSettingsSaving = ref(false);
 const layoutEditing = ref(false);
 const layoutResizing = ref(false);
 const layoutDragging = ref(false);
@@ -1214,6 +1245,8 @@ const layoutStatus = ref('');
 const contentLimitHeight = ref(0);
 const freeBoard = ref(freeBoardQuery.matches);
 const compactBoard = ref(compactBoardQuery.matches);
+const freeBoardActive = computed(() => freeBoard.value && !readonly.value);
+const canDragModuleList = computed(() => freeBoard.value && !readonly.value);
 const selectedModuleKey = ref('');
 const selectionRect = ref(null);
 const swapTargetKey = ref('');
@@ -1834,7 +1867,7 @@ const nextMilestoneText = computed(() => {
   const label = locale.value.startsWith('zh') ? next.label : next.shortLabel;
   return label ? `${next.nextTarget} ${label}` : String(next.nextTarget);
 });
-const enabledDraftCount = computed(() => draft.modules.filter((module) => module.enabled).length);
+const enabledDraftCount = computed(() => draft.modules.filter((module) => module.visibility !== 'hidden').length);
 const moduleCatalog = computed(() => data.value?.moduleCatalog || []);
 const moduleMeta = computed(() => Object.fromEntries(
   moduleCatalog.value.map((item) => [item.key, item])
@@ -1844,6 +1877,7 @@ function finiteNumber(value, fallback) {
   return Number.isFinite(numeric) ? numeric : fallback;
 }
 function resolveModule(module) {
+  const visibility = normalizeModuleVisibility(module.visibility, module.enabled, module.key);
   const meta = moduleMeta.value[module.key] || {};
   const minWidth = finiteNumber(meta.minWidth, 240);
   const minHeight = finiteNumber(meta.minHeight, 160);
@@ -1855,7 +1889,8 @@ function resolveModule(module) {
   const y = clamp(Math.round(finiteNumber(module.y, 0)), 0, MAX_MODULE_Y);
   return {
     ...module,
-    enabled: module.enabled !== false,
+    visibility,
+    enabled: visibility !== 'hidden',
     label: moduleLabel(module.key, meta.label || module.label || module.key),
     x,
     y,
@@ -1873,16 +1908,34 @@ function defaultModules() {
     return resolveModule({
       key,
       enabled: true,
+      visibility: defaultModuleVisibility(key),
       width: meta.defaultWidth,
       height: meta.defaultHeight
     });
   }));
 }
+const publicModuleKeys = computed(() => {
+  if (!readonly.value) return [];
+  const raw = data.value?.publicModules;
+  const list = Array.isArray(raw) ? raw : DEFAULT_PUBLIC_MODULE_KEYS;
+  return list
+    .map((item) => (typeof item === 'string' ? item : item?.key))
+    .filter((key) => key && key !== 'quickLinks');
+});
 const activeModules = computed(() => configuredModulesWithCatalog()
-  .filter((module) => module.enabled !== false)
-  .map(resolveModule));
-/** 已保存布局缺少模块目录里的新模块时，追加到画布底部，保证升级后新模块可见。 */
+  .map(resolveModule)
+  .filter((module) => module.visibility !== 'hidden'));
+/** 公开只读页使用 publicModules 的公开模块；其余页面使用保存的配置并补齐新模块。 */
 function configuredModulesWithCatalog() {
+  if (readonly.value) {
+    return publicModuleKeys.value.map((key) => ({
+      key,
+      enabled: true,
+      visibility: 'public',
+      width: 1216,
+      height: 400
+    }));
+  }
   const configured = data.value?.config?.modules;
   if (!Array.isArray(configured) || !configured.length) return defaultModules();
   const known = new Set(configured.map((row) => row.key));
@@ -1896,6 +1949,7 @@ function configuredModulesWithCatalog() {
     const row = {
       key: meta.key,
       enabled: true,
+      visibility: defaultModuleVisibility(meta.key),
       x: 0,
       y: nextY,
       width: meta.defaultWidth,
@@ -1941,6 +1995,7 @@ function moduleLayoutStyle(key) {
   const module = source.find((item) => item.key === key);
   if (!module) return {};
   const order = moduleIndex.value.get(key) ?? 0;
+  if (readonly.value) return { order };
   if (freeBoard.value) {
     return {
       order,
@@ -2444,6 +2499,7 @@ function autoScrollLayoutPointer() {
 function enterLayoutEditing() {
   if (readonly.value || !layoutEditingEnabled || !data.value || layoutSaving.value || !renderableModules.value.length || !freeBoard.value) return;
   settingsOpen.value = false;
+  layoutSettingsOpen.value = false;
   layoutEditing.value = true;
   clearModuleSelection();
   setLayoutStatus('');
@@ -2502,6 +2558,7 @@ function moduleLayoutChanged(before, after) {
     const next = after[index];
     return !next
       || item.key !== next.key
+      || item.visibility !== next.visibility
       || item.x !== next.x
       || item.y !== next.y
       || item.width !== next.width
@@ -2510,14 +2567,18 @@ function moduleLayoutChanged(before, after) {
 }
 
 function toConfigRows(modules) {
-  return modules.map(({ key, enabled, x, y, width, height }) => ({
-    key,
-    enabled: enabled !== false,
-    x,
-    y,
-    width,
-    height
-  }));
+  return modules.map(({ key, visibility, enabled, x, y, width, height }) => {
+    const resolved = normalizeModuleVisibility(visibility, enabled, key);
+    return {
+      key,
+      enabled: resolved !== 'hidden',
+      visibility: resolved,
+      x,
+      y,
+      width,
+      height
+    };
+  });
 }
 
 function buildConfigPayload(modules, extras = {}) {
@@ -3159,6 +3220,12 @@ function openSettings() {
   settingsOpen.value = true;
 }
 
+function openLayoutSettings() {
+  if (readonly.value || !data.value || layoutSaving.value || layoutEditing.value) return;
+  resetDraft();
+  layoutSettingsOpen.value = true;
+}
+
 function resetDraft() {
   const config = data.value?.config || {};
   draft.performance.metricKey = config.performance?.metricKey || 'batting.avg';
@@ -3188,7 +3255,7 @@ function moduleSizeLabel(module) {
 
 function initModuleSortable() {
   destroyModuleSortable();
-  if (!moduleListEl.value) return;
+  if (!canDragModuleList.value || !moduleListEl.value) return;
   moduleSortable = Sortable.create(moduleListEl.value, {
     handle: '.module-drag',
     animation: 150,
@@ -3243,6 +3310,26 @@ async function saveSettings() {
     ElMessage.error(error?.message || translate('clubhouse.toast.saveFailed'));
   } finally {
     saving.value = false;
+  }
+}
+
+async function saveLayoutSettings({ enterCanvas = false } = {}) {
+  if (layoutSettingsSaving.value) return;
+  layoutSettingsSaving.value = true;
+  try {
+    await clubhouseApi.saveConfig(buildConfigPayload(draft.modules), managedPlayerId.value);
+    layoutSettingsOpen.value = false;
+    ElMessage.success(translate('clubhouse.toast.layoutSaved'));
+    trackAction('clubhouse.layout_save');
+    await load();
+    if (enterCanvas) {
+      await nextTick();
+      enterLayoutEditing();
+    }
+  } catch (error) {
+    ElMessage.error(error?.message || translate('clubhouse.toast.saveFailed'));
+  } finally {
+    layoutSettingsSaving.value = false;
   }
 }
 
@@ -3418,11 +3505,9 @@ async function load() {
       }
     }
     void loadHonors(seq);
-    if (!readonly.value) {
-      resetDraft();
-      void loadMilestones(seq);
-      void loadSprays(seq);
-    }
+    if (!readonly.value) resetDraft();
+    void loadMilestones(seq);
+    void loadSprays(seq);
   } catch (error) {
     if (seq !== requestSeq) return;
     if (readonly.value) {
@@ -3454,7 +3539,7 @@ async function load() {
 }
 
 async function loadHonors(seq) {
-  const need = readonly.value || renderableModules.value.some((module) => module.key === 'honors');
+  const need = renderableModules.value.some((module) => module.key === 'honors');
   if (!need) {
     honorsPayload.value = null;
     honorsLoading.value = false;
@@ -3784,7 +3869,7 @@ onBeforeUnmount(() => {
 
 .evaluation-panel { margin-top: 20px; padding: 19px 21px 16px; }
 .public-claim-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--bs-accent) 45%, var(--bs-hairline)); border-radius: 10px; background: var(--bs-accent-soft); font-size: 12px; color: var(--bs-ink); }
-.public-profile-panel, .public-honors-panel, .public-stats-panel { margin-top: 20px; padding: 19px 21px 16px; }
+.public-profile-panel { margin-top: 20px; padding: 19px 21px 16px; }
 .public-profile-list { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 0; font-size: 13px; }
 .public-profile-list dt { color: var(--bs-text-muted); }
 .public-profile-list dd { margin: 0; color: var(--bs-ink); }
@@ -3934,6 +4019,7 @@ button.public-affil-link { cursor: pointer; text-decoration: underline; text-und
 }
 
 .dashboard-board { position: relative; margin-top: 20px; width: 100%; min-width: 0; }
+.dashboard-board.is-public { display: grid; grid-template-columns: 1fr; gap: 20px; }
 .dashboard-board .dashboard-module { min-width: 0; margin: 0; container-type: inline-size; }
 .dashboard-board.is-free .dashboard-module {
   position: absolute;
@@ -4113,7 +4199,7 @@ html[data-portal-theme="dark"] .sch-event.teal { color: #7fd1c8; background: rgb
 .settings-hint { margin: 5px 0 12px; font-size: 11px; line-height: 1.6; color: var(--bs-text-muted); }
 .settings-control { width: 100%; }
 .module-sort-list { border-top: 1px solid var(--bs-hairline-soft); }
-.module-sort-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--bs-hairline-soft); }
+.module-sort-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 8px 0; border-bottom: 1px solid var(--bs-hairline-soft); }
 .module-drag { position: relative; width: 24px; height: 24px; cursor: grab; opacity: .45; }
 .module-drag::before { content: ""; position: absolute; top: 50%; left: 50%; width: 12px; height: 18px; transform: translate(-50%, -50%); background-image: radial-gradient(circle, currentColor 1px, transparent 1.2px); background-size: 5px 6px; background-position: center; }
 .module-drag:active { cursor: grabbing; }
@@ -4122,16 +4208,21 @@ html[data-portal-theme="dark"] .sch-event.teal { color: #7fd1c8; background: rgb
 .module-sort-name span { display: block; margin-top: 2px; font-size: 11px; color: var(--bs-text-muted); }
 .module-sort-actions { display: flex; gap: 1px; }
 .module-sort-actions :deep(.el-button) { width: 24px; height: 24px; margin-left: 0; padding: 0; }
-.module-switch { display: grid; place-items: center; width: 34px; height: 34px; cursor: pointer; }
-.module-sort-row :deep(.el-switch) { --el-switch-on-color: var(--bs-accent); --el-switch-off-color: var(--bs-hairline); }
+.module-visibility { grid-column: 2 / -1; padding-bottom: 2px; }
+.module-visibility :deep(.el-radio-group) { display: flex; flex-wrap: wrap; }
+.module-visibility :deep(.el-radio-button__inner) { padding: 5px 8px; font-size: 11px; }
 .module-sort-row.is-off .module-drag { opacity: .25; }
-.module-sort-row.is-off .module-sort-name span { color: var(--bs-text-muted); }
+.module-sort-row.is-off .module-sort-name { opacity: .55; }
+.module-sort-list.is-static .module-sort-row { grid-template-columns: minmax(0, 1fr) auto; }
+.module-sort-list.is-static .module-visibility { grid-column: 1 / -1; }
+.layout-settings-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.layout-settings-footer .layout-canvas-entry { margin-right: auto; }
 .module-sort-count { margin-top: 8px; text-align: right; font-size: 11px; color: var(--bs-text-muted); }
 .settings-count { margin-top: 7px; text-align: right; font-size: 11px; color: var(--bs-text-muted); }
 
 /* 紧凑桌面/平板：双列流式，保存顺序生效，禁用自由布局编辑。 */
 @media (max-width: 1339px) {
-  .layout-edit-entry, .layout-edit-banner, .layout-selection-frame, .layout-swap-frame { display: none !important; }
+  .layout-edit-banner, .layout-selection-frame, .layout-swap-frame { display: none !important; }
   .dashboard-board {
     display: grid;
     grid-template-columns: 1fr;
@@ -4175,10 +4266,9 @@ html[data-portal-theme="dark"] .sch-event.teal { color: #7fd1c8; background: rgb
   .radar-card { padding: 16px 15px 13px; }
   .dashboard-board { grid-template-columns: 1fr; }
   .dashboard-board .dashboard-module { grid-column: 1 / -1; min-height: 0; }
-  .module-sort-row { grid-template-columns: 44px minmax(0, 1fr) auto auto; min-height: 52px; }
-  .module-drag { width: 44px; height: 44px; }
+  .module-sort-row { min-height: 52px; }
   .module-sort-actions :deep(.el-button) { width: 44px; height: 44px; }
-  .module-switch { width: 44px; height: 44px; }
+  .module-visibility :deep(.el-radio-button__inner) { padding: 8px 10px; font-size: 12px; }
   .recent-cards { grid-template-columns: 1fr; }
   .chart-summary { display: none; }
   .scope-bar { flex-wrap: wrap; }

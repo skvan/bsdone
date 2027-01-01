@@ -54,6 +54,10 @@ class UserClubhouseConfigServiceTest {
         assertEquals(4, ((List<?>) config.get("ranks")).size());
         assertEquals(11, ((List<?>) config.get("modules")).size());
         Map<String, Object> ranks = moduleRow(config, "ranks");
+        assertEquals("private", ranks.get("visibility"));
+        assertEquals("public", moduleRow(config, "honors").get("visibility"));
+        assertEquals("public", moduleRow(config, "playerStats").get("visibility"));
+        assertEquals("private", moduleRow(config, "quickLinks").get("visibility"));
         assertEquals(0, ranks.get("x"));
         assertEquals(0, ranks.get("y"));
         assertEquals(1216, ranks.get("width"));
@@ -702,6 +706,69 @@ class UserClubhouseConfigServiceTest {
         body.put("share", Map.of("enabled", "yes"));
 
         assertThrows(BusinessException.class, () -> service.save(7L, 1L, body));
+    }
+
+    @Test
+    @DisplayName("模块三态可见范围：显式 visibility 落库并同步 enabled，隐藏项不参与重叠检测")
+    void savesExplicitModuleVisibilityAndSyncsEnabled() {
+        Map<String, Object> hidden = module("ranks", true, 0, 0, 1216, 220);
+        hidden.put("visibility", "hidden");
+        Map<String, Object> pub = module("performance", false, 0, 300, 800, 500);
+        pub.put("visibility", "public");
+        Map<String, Object> priv = module("evaluation", true, 0, 900, 1216, 700);
+        priv.put("visibility", "private");
+        Map<String, Object> body = boardBody(List.of(hidden, pub, priv));
+
+        Map<String, Object> saved = service.save(7L, 1L, body);
+
+        Map<String, Object> ranks = moduleRow(saved, "ranks");
+        assertEquals(false, ranks.get("enabled"));
+        assertEquals("hidden", ranks.get("visibility"));
+        Map<String, Object> performance = moduleRow(saved, "performance");
+        assertEquals(true, performance.get("enabled"));
+        assertEquals("public", performance.get("visibility"));
+        Map<String, Object> evaluation = moduleRow(saved, "evaluation");
+        assertEquals(true, evaluation.get("enabled"));
+        assertEquals("private", evaluation.get("visibility"));
+        assertEquals("public", moduleRow(saved, "honors").get("visibility"));
+        assertEquals("private", moduleRow(saved, "quickLinks").get("visibility"));
+    }
+
+    @Test
+    @DisplayName("旧配置无 visibility 时：enabled=false 归为隐藏，enabled=true 按模块默认可见性迁移")
+    void legacyEnabledMapsToDefaultVisibility() {
+        Map<String, Object> ranksOff = module("ranks", false, 0, 0, 1216, 220);
+        Map<String, Object> honorsOn = module("honors", true, 0, 236, 1216, 420);
+        Map<String, Object> perfOn = module("performance", true, 0, 672, 800, 500);
+
+        Map<String, Object> saved = service.save(7L, 1L,
+                boardBody(List.of(ranksOff, honorsOn, perfOn)));
+
+        Map<String, Object> ranks = moduleRow(saved, "ranks");
+        assertEquals(false, ranks.get("enabled"));
+        assertEquals("hidden", ranks.get("visibility"));
+        assertEquals("public", moduleRow(saved, "honors").get("visibility"));
+        Map<String, Object> performance = moduleRow(saved, "performance");
+        assertEquals(true, performance.get("enabled"));
+        assertEquals("private", performance.get("visibility"));
+        assertEquals("public", moduleRow(saved, "playerStats").get("visibility"));
+    }
+
+    @Test
+    @DisplayName("模块 visibility 仅接受 hidden/private/public，快捷入口不允许公开")
+    void rejectsInvalidVisibilityAndPublicQuickLinks() {
+        Map<String, Object> invalid = module("ranks", true, 0, 0, 1216, 220);
+        invalid.put("visibility", "friends");
+        BusinessException invalidError = assertThrows(BusinessException.class,
+                () -> service.save(7L, 1L, boardBody(List.of(invalid))));
+        assertEquals(400, invalidError.getCode());
+
+        Map<String, Object> quickPublic = module("quickLinks", true, 0, 0, 400, 220);
+        quickPublic.put("visibility", "public");
+        BusinessException quickError = assertThrows(BusinessException.class,
+                () -> service.save(7L, 1L, boardBody(List.of(quickPublic))));
+        assertEquals(400, quickError.getCode());
+        assertTrue(quickError.getMessage().contains("快捷入口"));
     }
 
     private Map<String, Object> boardBody(List<Map<String, Object>> modules) {

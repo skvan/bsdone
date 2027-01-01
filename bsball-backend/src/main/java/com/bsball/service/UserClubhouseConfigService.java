@@ -252,6 +252,7 @@ public class UserClubhouseConfigService {
             return ClubhouseModuleCatalog.defaultModules();
         }
         List<ClubhouseBoardLayout.ModulePlacement> placements = new ArrayList<>();
+        Map<String, String> visibilityByKey = new LinkedHashMap<>();
         Set<String> seen = new HashSet<>();
         for (Object item : list) {
             Map<String, Object> row = asMap(item);
@@ -266,7 +267,10 @@ public class UserClubhouseConfigService {
             if (!seen.add(def.key())) {
                 throw new BusinessException(400, "驾驶舱模块不能重复");
             }
-            boolean enabled = enabled(row.get("enabled"));
+            Boolean legacyEnabled = row.get("enabled") == null ? null : enabled(row.get("enabled"));
+            String visibility = moduleVisibility(def, row.get("visibility"), legacyEnabled);
+            visibilityByKey.put(def.key(), visibility);
+            boolean enabled = !ClubhouseModuleCatalog.VISIBILITY_HIDDEN.equals(visibility);
             placements.add(boardMode
                     ? boardPlacement(def, row, enabled)
                     : legacyPlacement(def, row, enabled));
@@ -274,7 +278,11 @@ public class UserClubhouseConfigService {
         List<ClubhouseBoardLayout.ModulePlacement> all = new ArrayList<>(placements);
         for (ClubhouseModuleCatalog.ModuleDef def : ClubhouseModuleCatalog.all()) {
             if (!seen.contains(def.key())) {
-                all.add(ClubhouseBoardLayout.placeBelow(defaultPlacement(def, def.enabledByDefault()), all));
+                boolean enabled = def.enabledByDefault();
+                visibilityByKey.put(def.key(), enabled
+                        ? ClubhouseModuleCatalog.defaultVisibility(def.key())
+                        : ClubhouseModuleCatalog.VISIBILITY_HIDDEN);
+                all.add(ClubhouseBoardLayout.placeBelow(defaultPlacement(def, enabled), all));
             }
         }
         List<ClubhouseBoardLayout.ModulePlacement> resolved = boardMode
@@ -285,7 +293,29 @@ public class UserClubhouseConfigService {
                 throw new BusinessException(400, "模块坐标超出范围");
             }
         }
-        return toRows(resolved);
+        return toRows(resolved, visibilityByKey);
+    }
+
+    /** 解析三态可见范围；旧请求无 visibility 时由 enabled 与模块默认值迁移。 */
+    private static String moduleVisibility(ClubhouseModuleCatalog.ModuleDef def, Object raw, Boolean legacyEnabled) {
+        if (raw == null) {
+            if (Boolean.FALSE.equals(legacyEnabled)) {
+                return ClubhouseModuleCatalog.VISIBILITY_HIDDEN;
+            }
+            return ClubhouseModuleCatalog.defaultVisibility(def.key());
+        }
+        if (!(raw instanceof String text)) {
+            throw new BusinessException(400, "模块 visibility 必须为 hidden、private 或 public");
+        }
+        String visibility = text.trim();
+        if (!ClubhouseModuleCatalog.isValidVisibility(visibility)) {
+            throw new BusinessException(400, "模块 visibility 必须为 hidden、private 或 public");
+        }
+        if (ClubhouseModuleCatalog.VISIBILITY_PUBLIC.equals(visibility)
+                && !ClubhouseModuleCatalog.allowsPublic(def.key())) {
+            throw new BusinessException(400, "快捷入口不支持公开可见");
+        }
+        return visibility;
     }
 
     /** 解析 v4 模块行；字段缺失时回退默认几何，部分缺失视为非法。 */
@@ -349,12 +379,15 @@ public class UserClubhouseConfigService {
                 def.key(), enabled, 0, 0, def.defaultWidth(), def.defaultHeight());
     }
 
-    private static List<Map<String, Object>> toRows(List<ClubhouseBoardLayout.ModulePlacement> placements) {
+    private static List<Map<String, Object>> toRows(List<ClubhouseBoardLayout.ModulePlacement> placements,
+            Map<String, String> visibilityByKey) {
         List<Map<String, Object>> rows = new ArrayList<>(placements.size());
         for (ClubhouseBoardLayout.ModulePlacement placement : placements) {
             LinkedHashMap<String, Object> row = new LinkedHashMap<>();
+            String visibility = visibilityByKey.get(placement.key());
             row.put("key", placement.key());
-            row.put("enabled", placement.enabled());
+            row.put("enabled", !ClubhouseModuleCatalog.VISIBILITY_HIDDEN.equals(visibility));
+            row.put("visibility", visibility);
             row.put("x", placement.x());
             row.put("y", placement.y());
             row.put("width", placement.width());

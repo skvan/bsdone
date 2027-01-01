@@ -32,6 +32,24 @@ class ClubhouseModuleCatalogTest {
         assertGeometry(modules, 9, "recentGames", 0, 4268, 800, 320);
         assertGeometry(modules, 10, "quickLinks", 816, 4268, 400, 220);
         modules.forEach(row -> assertEquals(true, row.get("enabled")));
+        modules.forEach(row -> assertEquals(
+                List.of("honors", "playerStats").contains(row.get("key")) ? "public" : "private",
+                row.get("visibility")));
+    }
+
+    @Test
+    @DisplayName("模块默认可见性：honors/playerStats 公开，其余仅自己；快捷入口不可公开")
+    void defaultVisibilityAndPublicPolicy() {
+        assertEquals("public", ClubhouseModuleCatalog.defaultVisibility("honors"));
+        assertEquals("public", ClubhouseModuleCatalog.defaultVisibility("playerStats"));
+        assertEquals("private", ClubhouseModuleCatalog.defaultVisibility("evaluation"));
+        assertEquals("private", ClubhouseModuleCatalog.defaultVisibility("quickLinks"));
+        assertEquals(false, ClubhouseModuleCatalog.allowsPublic("quickLinks"));
+        assertEquals(true, ClubhouseModuleCatalog.allowsPublic("milestones"));
+        assertEquals(true, ClubhouseModuleCatalog.isValidVisibility("hidden"));
+        assertEquals(true, ClubhouseModuleCatalog.isValidVisibility("private"));
+        assertEquals(true, ClubhouseModuleCatalog.isValidVisibility("public"));
+        assertEquals(false, ClubhouseModuleCatalog.isValidVisibility("onlyMe"));
     }
 
     @Test
