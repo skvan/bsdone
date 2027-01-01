@@ -99,6 +99,8 @@ class PlayerServiceTeamSyncTest {
         Player entity = new Player();
         entity.setName("张三");
         entity.setTeamId(5L);
+        // Issue #873：普通新增必须清掉客户端可能传入的临时球员标记
+        entity.setQuickRecordTemp(Boolean.TRUE);
         entity.setTeamEntries(List.of(new PlayerTeamEntryDto(null, 5L, null, "7", List.of("P"), true, null)));
         PlayerTeam entry = new PlayerTeam();
         entry.setTeamId(5L);
@@ -122,6 +124,7 @@ class PlayerServiceTeamSyncTest {
 
         assertEquals(1L, result.getId().longValue());
         assertEquals(100L, result.getCurrentJoinRecordId().longValue());
+        assertEquals(Boolean.FALSE, result.getQuickRecordTemp(), "普通新增不得保留临时球员标记");
         verify(playerTeamService).applyMirror(entity, plan);
         verify(playerTeamService).persistPlan(1L, plan);
         verify(personnelHistoryRecorder).recordPlayerTeamTransitions(entity, Set.of(), Set.of(5L));
@@ -139,6 +142,7 @@ class PlayerServiceTeamSyncTest {
         existing.setUserId(7L);
         existing.setCurrentJoinRecordId(9L);
         existing.setProfilePositionsList(List.of("P"));
+        existing.setQuickRecordTemp(Boolean.TRUE);
         Player body = new Player();
         body.setName("张三");
         body.setTeamId(5L);
@@ -161,6 +165,8 @@ class PlayerServiceTeamSyncTest {
         assertEquals(9L, body.getCurrentJoinRecordId());
         // 个人展示守位由本人 SELF 通道维护，管理台整体保存时须继承
         assertEquals(List.of("P"), body.getProfilePositionsList());
+        // Issue #873：临时球员标记由服务端维护，编辑整体保存时继承原值
+        assertEquals(Boolean.TRUE, body.getQuickRecordTemp());
         verify(playerTeamService).applyMirror(body, plan);
         verify(playerTeamService).persistPlan(1L, plan);
         verify(personnelHistoryRecorder).afterPlayerUpdate(any(Player.class), any(Player.class));
@@ -281,6 +287,45 @@ class PlayerServiceTeamSyncTest {
         assertEquals("R", dto.batHand());
         assertEquals("L", dto.throwHand());
         assertEquals("active", dto.status());
+    }
+
+    @Test
+    @DisplayName("选人池（Issue #873）：公开名册口径不按可见球队过滤，受限用户可读对手球队名册")
+    void listTeamPlayerOptionsForPool_invisibleTeam_returnsPublicRoster() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        Object[] row = new Object[]{2L, "李四", "9", "[\"C\"]", "R", "L", "active"};
+        when(playerTeamRepository.findTeamPlayerOptionFields(TENANT, 5L)).thenReturn(List.<Object[]>of(row));
+
+        List<TeamPlayerOptionDto> out = service.listTeamPlayerOptionsForPool(5L);
+
+        assertEquals(1, out.size());
+        assertEquals("李四", out.get(0).name());
+        verify(playerTeamRepository).findTeamPlayerOptionFields(TENANT, 5L);
+    }
+
+    @Test
+    @DisplayName("选人池（Issue #873）：可见性判定不再参与，租赁隔离仍按当前租户查询")
+    void listTeamPlayerOptionsForPool_usesCurrentTenantOnly() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        when(playerTeamRepository.findTeamPlayerOptionFields(TENANT, 5L)).thenReturn(List.of());
+
+        List<TeamPlayerOptionDto> out = service.listTeamPlayerOptionsForPool(5L);
+
+        assertEquals(0, out.size());
+        verify(accountScopeService, never()).resolveCurrent();
+    }
+
+    @Test
+    @DisplayName("球队球员选项（/player/team-options）：不可见球队仍保持 403 语义")
+    void listTeamPlayerOptions_invisibleTeam_stillThrows403() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        when(scopeQuerySupport.visibleTeamIds(any(), eq(TENANT))).thenReturn(List.of(9L));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.listTeamPlayerOptions(5L));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("无权查看该球队的球员", ex.getMessage());
+        verify(playerTeamRepository, never()).findTeamPlayerOptionFields(TENANT, 5L);
     }
 
     private static Player player(Long id, long tenantId) {

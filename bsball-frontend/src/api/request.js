@@ -190,7 +190,7 @@ function uiLocaleHeaders() {
   }
 }
 
-function buildHeaders(fullUrl, custom) {
+function buildHeaders(fullUrl, custom, publicRead = false) {
   const needAuth = !isPublicPath(fullUrl);
   return {
     'Content-Type': 'application/json',
@@ -200,7 +200,8 @@ function buildHeaders(fullUrl, custom) {
     // 管理上下文头仅随「已认证的管理区请求」附加（isManageContext() && needAuth）：
     // needAuth 由 isPublicPath 独立判定，二者正交——管理区内的公开路径（如 /{t}/admin/login 页的登录/验证码）不再携带；
     // 管理区业务请求（needAuth=true）仍照常携带。
-    ...(isManageContext() && needAuth ? { 'X-Scope-Context': 'manage' } : {}),
+    // Issue #873：publicRead=true 的门户公开数据读取（球队信息/球员名单）不携带 manage 头，按门户口径宽读。
+    ...(isManageContext() && needAuth && !publicRead ? { 'X-Scope-Context': 'manage' } : {}),
     ...custom
   };
 }
@@ -374,7 +375,7 @@ export async function request(url, options = {}, retried = false) {
   const fullUrl = rewriteUrl(url);
   let res;
   try {
-    res = await fetch(fullUrl, { ...options, headers: buildHeaders(fullUrl, options.headers) });
+    res = await fetch(fullUrl, { ...options, headers: buildHeaders(fullUrl, options.headers, options.publicRead === true) });
   } catch (e) {
     const message = e?.message;
     if (message === 'Failed to fetch' || message?.includes('NetworkError') || message?.includes('Load failed')) {

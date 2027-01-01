@@ -327,6 +327,7 @@ class PlayerServiceSelfProfileTest {
         draft.setSort(9);
         draft.setDeletedAt(LocalDateTime.now());
         draft.setDeletedBy(1L);
+        draft.setQuickRecordTemp(Boolean.TRUE);
         draft.setBgImages(List.of("a", "a", "b", "c", "d", "e", "f"));
         when(playerRepository.findByNameAndBirthDateAndTenantIdAndDeletedAtIsNull("张三", "2000-01-01", TENANT))
                 .thenReturn(List.of());
@@ -351,6 +352,8 @@ class PlayerServiceSelfProfileTest {
         // 组图去重并截断至 5 张（normalizePlayerBackgroundFields）
         assertEquals(List.of("a", "b", "c", "d", "e"), result.getBgImages());
         assertEquals("a", result.getBgImage());
+        // Issue #873：自助建档忽略客户端注入的临时球员标记
+        assertEquals(Boolean.FALSE, result.getQuickRecordTemp());
         assertEquals(Long.valueOf(TENANT), result.getTenantId());
         assertEquals(Long.valueOf(USER), result.getUserId());
         assertEquals("active", result.getStatus());

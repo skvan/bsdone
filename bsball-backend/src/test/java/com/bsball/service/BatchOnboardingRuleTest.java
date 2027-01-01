@@ -220,6 +220,8 @@ class BatchOnboardingRuleTest {
         Player existing = playerRow("张三", null, "1990-01-01", null);
         existing.setId(900L);
         existing.setProfilePositionsList(List.of("P"));
+        // Issue #873：既有临时球员被导入覆盖时不得洗成正式名册球员
+        existing.setQuickRecordTemp(Boolean.TRUE);
         when(playerRepository.findByDeletedAtIsNullAndTenantId(TENANT_ID)).thenReturn(List.of(existing));
         when(playerRepository.save(any(Player.class))).thenAnswer(inv -> inv.getArgument(0));
 
@@ -229,6 +231,7 @@ class BatchOnboardingRuleTest {
         assertEquals(Integer.valueOf(0), result.get("created"));
         assertEquals(Integer.valueOf(1), result.get("updated"));
         assertEquals(List.of("P"), row.getProfilePositionsList());
+        assertEquals(Boolean.TRUE, row.getQuickRecordTemp());
         verify(playerTeamService).syncLegacyEntry(row);
     }
 
@@ -264,10 +267,15 @@ class BatchOnboardingRuleTest {
 
         Player row1 = playerRow("王五", 100L, null, null);
         Player row2 = playerRow("王五", 100L, "  ", null);
+        // Issue #873：导入新增行即使客户端带临时标记也强制归 false（正式名册球员）
+        row1.setQuickRecordTemp(Boolean.TRUE);
+        row2.setQuickRecordTemp(Boolean.TRUE);
         Map<String, Object> result = playerService.batchImport(List.of(row1, row2), "skip");
 
         assertEquals(Integer.valueOf(2), result.get("created"));
         assertEquals(Integer.valueOf(0), result.get("skipped"));
+        assertEquals(Boolean.FALSE, row1.getQuickRecordTemp());
+        assertEquals(Boolean.FALSE, row2.getQuickRecordTemp());
         verify(playerRepository, times(2)).save(any(Player.class));
     }
 

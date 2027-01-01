@@ -80,7 +80,7 @@
 <script setup>
 // #770 快速记录·设置流「输入建档」（两侧共用：客队号码模式 / 主队输入模式，Issue #770 A/B）：
 // textarea 每行「背号 姓名」（姓名可空、支持整批粘贴/全角数字归一）＋ 预填 1-9 ＋ 按背号去重；
-// 逐条 player/create（name 非空才携带；进度可见、单个失败可重试、403 守卫上抛引导）。
+// 逐条临时球员建档（Issue #873 走 quick-temp-player；name 非空才携带；进度可见、单个失败可重试、403 守卫上抛引导）。
 // 解析/建档规则在 utils/quickRecord/setup.js（node 可冒烟）；本组件只做编排与展示。
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -89,7 +89,7 @@ import { parseNumberLines, PREFILL_NUMBERS, createPlayersByNumbers } from '../..
 const props = defineProps({
   /** 建档球队 teamId（create payload {teamId, number[, name]}） */
   teamId: { type: Number, default: null },
-  /** 注入的建档函数：(data) => Promise<Result>；父层传 playerApi.create */
+  /** 注入的建档函数：(data) => Promise<Result>；父层传快速记录临时球员建档 */
   createPlayer: { type: Function, required: true },
   /** 打序行数上限（BASEBALL 12 / SOFTBALL 11） */
   max: { type: Number, default: 12 }

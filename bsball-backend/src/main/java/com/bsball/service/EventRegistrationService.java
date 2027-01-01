@@ -472,15 +472,17 @@ public class EventRegistrationService {
     }
 
     /**
-     * 阵容选人池：受限=该队有效报名名单球员；未受限=本队 current 全量在役
+     * 阵容选人池：受限=该队有效报名名单球员；未受限=该队 current 全量在役
      * （与 {@code /player/list?teamId=} 同口径，前端单路径接入）。
+     * Issue #873：未受限分支按公开名册口径返回（不随管理上下文可见球队过滤、不抛 403），
+     * 保证 MY TEAM 私人快速记录创建/续录读取对手名册不触发全局权限提示。
      */
     public RosterPlayersDto rosterPlayers(Long eventId, Long teamId) {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         this.requireEvent(eventId, tid);
         if (!this.eventRestricted(eventId)) {
-            // 未受限：复用球队球员选项目径（current 在役，单一口径来源）
-            return new RosterPlayersDto(Boolean.FALSE, this.playerService.listTeamPlayerOptions(teamId));
+            // 未受限：复用球队球员选项目径（current 在役，单一口径来源；临时球员已排除）
+            return new RosterPlayersDto(Boolean.FALSE, this.playerService.listTeamPlayerOptionsForPool(teamId));
         }
         List<EventRosterPlayer> rows = this.eventRosterPlayerRepository
                 .findByEventIdAndTeamIdAndDeletedAtIsNullOrderBySortAscIdAsc(eventId, teamId);

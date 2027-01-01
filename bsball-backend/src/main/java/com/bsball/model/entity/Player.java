@@ -114,6 +114,9 @@ extends BaseEntity {
     @Column(nullable=false)
     @Comment(value="平台资产归还标记：TRUE=已归还系统租户/平台回收（历史数据处置权，仅超管可最终销毁）")
     private Boolean platformOwned = Boolean.FALSE;
+    @Column(nullable=false)
+    @Comment(value="快速记录临时球员：TRUE=仅用于快速记录比赛（不进入球队名册/名册数据列表），Issue #873")
+    private Boolean quickRecordTemp = Boolean.FALSE;
     // 非持久化：球队经历（简历式多段），仅用于接口输出，由 PlayerTeamService 填充
     @Transient
     private List<PlayerTeamEntryDto> teamEntries;
@@ -470,6 +473,16 @@ extends BaseEntity {
     @Generated
     public void setPlatformOwned(Boolean platformOwned) {
         this.platformOwned = platformOwned;
+    }
+
+    @Generated
+    public Boolean getQuickRecordTemp() {
+        return this.quickRecordTemp;
+    }
+
+    @Generated
+    public void setQuickRecordTemp(Boolean quickRecordTemp) {
+        this.quickRecordTemp = quickRecordTemp;
     }
 
     public List<PlayerTeamEntryDto> getTeamEntries() {

@@ -351,7 +351,8 @@ async function bootstrap() {
       phase.value = 'prepMissing';
       return;
     }
-    const names = await teamApi.selectOptions().catch(() => []);
+    // Issue #873：球队名属门户公开数据，按公开口径读取（含对手球队）
+    const names = await teamApi.selectOptionsPublic().catch(() => []);
     const nameOf = (id) => names.find((o) => Number(o?.id) === Number(id))?.name ?? '';
     const awayTeamId = Number(snapshot.setupForm?.awayTeamId) || Number(game.awayTeamId) || null;
     const homeTeamId = Number(snapshot.setupForm?.homeTeamId) || Number(game.homeTeamId) || null;
@@ -832,11 +833,12 @@ function onSubPick({ team, slot, outPlayerId, inPlayerId }) {
   run('substitute', { team, slot, outPlayerId, inPlayerId });
 }
 
-// ── #770 C 临时加人：建档（playerApi.create）→ 引擎 syncBenchPool 注入板凳池。
+// ── #770 C 临时加人：建档（Issue #873 起走 quick-temp-player，临时球员不入球队名册）→
+// 引擎 syncBenchPool 注入板凳池。
 // syncBenchPool 是环境动作（不推快照、不动 undo/日志）：建档不可撤销属明确语义；
 // 注入后 afterAction() 触发 debounce 自动保存，临时球员随快照 quickRecordBench/awayBench
 // 双形状落库，续录 restoreFromSnapshot（benchAware 恒还原）不丢人。
-const createTempPlayer = (data) => playerApi.create(data);
+const createTempPlayer = (data) => playerApi.createQuickTemp(gameId.value, data);
 
 function onSubPlayerCreated({ side, playerId, number, name }) {
   engine.value?.syncBenchPool(side, [{ playerId, name, number, position: '' }]);

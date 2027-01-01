@@ -203,6 +203,9 @@ test('UI 门禁：QrSetupFlow 主队双模式 tab + 输入建档走建档链 + �
     '受限单提交路径主/客同构（ensureRosterSubmitted，side 参数化）');
   // 客队模式兼容：awayMode 仍默认 numbers，建档链共用
   assert.ok(flow.includes("const awayMode = ref('numbers')"));
+  // Issue #873：快速记录输入建档走临时球员接口（不入球队名册），不再走正式 player/create
+  assert.ok(flow.includes('playerApi.createQuickTemp(props.gameId, data)'), '输入建档走快速记录临时球员接口');
+  assert.ok(!flow.includes('playerApi.create(data)'), '输入建档不得再直接调用正式 player/create');
 });
 
 test('UI 门禁：主队 tab 复用 tabRoster/tabNumbers 五语键（无新增主队专属键）', () => {
@@ -231,12 +234,36 @@ test('UI 门禁：换人浮层临时加人通道 + 页面私人赛判定 + 注�
   assert.ok(page.includes(':allow-create-player="canAddTempPlayer"'), '浮层入口由页面门控');
   assert.ok(page.includes("=== 'team_private'"), '私人赛判定 eventScope（GameResponseDTO 不带，读 Event）');
   assert.ok(page.includes('syncBenchPool(side, [{ playerId, name, number, position:'), '建档后注入板凳池（不依赖名册）');
+  // Issue #873：录制中临时加人同样走快速记录临时球员接口（不入球队名册）
+  assert.ok(page.includes('playerApi.createQuickTemp(gameId.value, data)'), '临时加人走快速记录临时球员接口');
 });
 
 test('engine 门禁：restoreFromSnapshot 板凳还原与 subAware 解耦（benchAware 判定）', () => {
   const eng = read('utils/quickRecord/engine.js');
   assert.ok(eng.includes('const benchAware ='), '板凳还原应有独立 benchAware 判定');
   assert.ok(eng.includes('if (benchAware)'), 'benchRows 重建走 benchAware（临时加人未换人场景不丢板凳）');
+});
+
+// ── Issue #873：MY TEAM 私有快录/回顾读取对手球队公开数据（不走管理域窄读）──
+
+test('Issue #873 门禁：公开数据读取不带 manage 头 + 快速记录/比赛详情用公开口径取对手球队与球员名单', () => {
+  const req = read('api/request.js');
+  assert.ok(req.includes('publicRead === true'), 'request 支持 publicRead 选项');
+  assert.ok(req.includes('&& !publicRead ?'), 'publicRead 为真时不附加 X-Scope-Context: manage');
+  const api = read('api/business.js');
+  assert.ok(api.includes('const PUBLIC_READ_OPTIONS = { method: \'GET\', publicRead: true };'), '统一公开读取选项');
+  assert.ok(api.includes('getPublic: (id) => fetchPublicData(`/api/team/${id}`)'), '球队信息公开口径读取');
+  assert.ok(api.includes('selectOptionsPublic:'), '球队选项公开口径读取');
+  assert.ok(api.includes("fetchPublicListResult('/api/player/list'"), '球员名单按公开口径分页读取');
+  assert.ok(api.includes('PUBLIC_READ_OPTIONS)).data ?? null'), 'roster-players 走公开口径');
+  const flow = read('components/admin/quick/QrSetupFlow.vue');
+  assert.ok(flow.includes('teamApi.selectOptionsPublic()'), '赛前设置流球队名走公开口径（对手名可显示）');
+  const page = read('views/admin/LiveGameQuickRecord.vue');
+  assert.ok(page.includes('teamApi.selectOptionsPublic()'), '快录页对阵名走公开口径');
+  const box = read('components/admin/quick/QrBoxScore.vue');
+  assert.ok(box.includes('teamApi.getPublic('), '记分表两队信息走公开口径');
+  const detail = read('views/admin/GameDetail.js');
+  assert.ok(detail.includes('ae.getPublic(Z)') && detail.includes('ae.getPublic(s)'), '比赛详情两队信息走公开口径');
 });
 
 // ── 五语 locale 同构 ───────────────────────────────────────

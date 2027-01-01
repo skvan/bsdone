@@ -75,7 +75,7 @@ var mt={
       }
       const[b,k,U,fp]=await Promise.all([ze.listByGame(O.value),u.homeTeamId?fetchPlayersByTeam(u.homeTeamId):Promise.resolve([]),u.awayTeamId?fetchPlayersByTeam(u.awayTeamId):Promise.resolve([]),Ue.listFieldingPositions(O.value).catch(()=>[])]);
       R.value=attachFieldingPositions(b.list??[],fp??[]);
-      const Z=u.homeTeamId,s=u.awayTeamId,[e,d]=await Promise.all([Z?ae.get(Z):Promise.resolve(null),s?ae.get(s):Promise.resolve(null)]);
+      const Z=u.homeTeamId,s=u.awayTeamId,[e,d]=await Promise.all([Z?ae.getPublic(Z):Promise.resolve(null),s?ae.getPublic(s):Promise.resolve(null)]);
       W.value=[e,d].filter(Boolean);
       // H33：playersMap 复合键（teamId:playerId）+ 单键兼容；补集按注册段生成按队副本
       const c=buildTeamPlayersMap(k??[],Z,U??[],s);

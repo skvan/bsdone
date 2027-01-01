@@ -5,9 +5,11 @@
 // 组件（QrSetupFlow.vue 及子组件）只做编排与展示，规则全部落在本文件。
 //
 // ═══ 后端契约（已按代码核对，2026-12）═══
-// 1) POST /api/player/create 传 {teamId, number[, name]}（姓名空白 → PlayerService.create 置 null；
+// 1) POST /api/game/{gameId}/quick-temp-player 传 {teamId, number[, name]}（Issue #873：快速记录临时球员，
+//    标记 quick_record_temp=true 不进入球队名册，保留该场比赛数据；姓名空白 → name 置 null；
 //    展示回落「#号码」）→ Result.ok(Map.of("id", …))，前端 post() 解包后 id 在 res.data.id。
-//    受限身份由 ResourceGuard.assertCanCreateUnclaimedPlayer 守卫：业务码 403。
+//    守卫：ResourceGuard.assertCanRecordGame（私人比赛=归属队负责人/管理员）＋球队须为本场主客队；
+//    正式赛事另保留 assertCanCreateUnclaimedPlayer（受限身份仅可为本队建档）；业务码 403。
 // 2) PUT /api/event/{eventId}/teams/{teamId}/roster（eventRegistrationApi.submitRoster）：
 //    EventRegistrationService.submitRoster 全量替换名单 → 必须先并上既有名单再提交，
 //    否则会清掉球队已报球员；守卫 assertCanManageTeam（403）＋登记需已确认（400）。

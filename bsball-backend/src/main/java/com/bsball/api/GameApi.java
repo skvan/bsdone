@@ -49,6 +49,7 @@ import com.bsball.model.dto.PitcherRunOverrideRequest;
 import com.bsball.model.dto.PitcherRunTotalsDTO;
 import com.bsball.model.dto.PitcherTransferRequest;
 import com.bsball.model.dto.PitcherTransferResultDTO;
+import com.bsball.model.dto.QuickTempPlayerRequest;
 import com.bsball.model.dto.SaveGameResultDTO;
 import com.bsball.model.dto.GameStatAdjustmentDTO;
 import com.bsball.model.dto.StatBaseCompareDTO;
@@ -58,8 +59,10 @@ import com.bsball.model.entity.GamePlayerStat;
 import com.bsball.model.entity.GameSubstitutionEvent;
 import com.bsball.model.entity.GameFieldingPosStat;
 import com.bsball.model.entity.EarnedRunDecisionEntity;
+import com.bsball.model.entity.Player;
 import com.bsball.service.GamePlayerStatService;
 import com.bsball.service.GameService;
+import com.bsball.service.QuickTempPlayerService;
 import com.bsball.stats.earnedrun.EarnedRunReconstructionResult;
 import jakarta.validation.Valid;
 import java.util.Arrays;
@@ -82,6 +85,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class GameApi {
     private final GameService gameService;
     private final GamePlayerStatService gamePlayerStatService;
+    private final QuickTempPlayerService quickTempPlayerService;
 
     @GetMapping(value={"/list"})
     public Result<PageResult<GameResponseDTO>> list(@RequestParam(required=false) Integer page, @RequestParam(required=false) Integer pageSize, @RequestParam(required=false) String sortProp, @RequestParam(required=false) String sortOrder, @RequestParam(required=false) Long eventId, @RequestParam(required=false) String eventIds, @RequestParam(required=false) String years, @RequestParam(required=false) Long teamId, @RequestParam(required=false) String region, @RequestParam(required=false) String provinceAdcode) {
@@ -160,6 +164,20 @@ public class GameApi {
     public Result<Map<String, Object>> createPrivate(@RequestBody PrivateGameCreateDTO body) {
         Game created = this.gameService.createPrivateGame(body);
         return Result.ok(Map.of("id", created.getId(), "eventId", created.getEventId()));
+    }
+
+    /**
+     * 快速记录临时球员建档（Issue #873）：快速记录赛前「输入建档」与录制中「临时加人」走本端点。
+     * <p>请求体 {@code {teamId, number, name?}}，返回 {@code {id}}（同 POST /player/create）。
+     * 建档球员标记 {@code quick_record_temp=true}，保留在该场比赛记分表/统计中，但不进入球队名册/选人池/名册数据。
+     * 未登记 sys_api（同 POST /game/private），服务层 QuickTempPlayerService 守卫为唯一权限闸门：
+     * 录制守卫 + 比赛同租户/未删 + 球队须为本场主/客队；正式赛事保留代建守卫，私人赛事放行主客两队临时建档。</p>
+     */
+    @PostMapping(value={"/{gameId}/quick-temp-player"})
+    public Result<Map<String, Object>> createQuickTempPlayer(@PathVariable Long gameId,
+            @RequestBody(required=false) QuickTempPlayerRequest body) {
+        Player created = this.quickTempPlayerService.create(gameId, body);
+        return Result.ok(Map.of("id", created.getId()));
     }
 
     /**
@@ -383,9 +401,11 @@ public class GameApi {
     }
 
     @Generated
-    public GameApi(GameService gameService, GamePlayerStatService gamePlayerStatService) {
+    public GameApi(GameService gameService, GamePlayerStatService gamePlayerStatService,
+            QuickTempPlayerService quickTempPlayerService) {
         this.gameService = gameService;
         this.gamePlayerStatService = gamePlayerStatService;
+        this.quickTempPlayerService = quickTempPlayerService;
     }
 }
 
