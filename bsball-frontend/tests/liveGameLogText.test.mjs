@@ -80,7 +80,7 @@ test('P1/§222：安全进垒原因入文（LgAdvance）', () => {
   assert.match(src, /m\(LgAdvance\(\{reasonCn:s,runner:e,from:t,to:/, '安全进垒带原因前缀');
 });
 test('P1/§228：牵制链（PICKOFF_OUT 三态）+ CS/触杀封杀归一', () => {
-  assert.match(src, /type:"PICKOFF_OUT"/, '牵制出局流');
+  assert.match(src, /if\(a\?\.type==="PICKOFF_OUT"\)\{/, '牵制出局流（#869 起不再由安全菜单创建，保留旧快照/流程兼容处理）');
   assert.match(src, /if\(e\.id==="out_pk"\)\{[\s\S]{0,300}?type:"RUNNER_OUT_TAG"[\s\S]{0,80}?outType:"pickoff"/, '拖拽「牵制出局」走触杀传球链（pickoff 记账）');
   assert.match(src, /LgPickoff\(\{\s*\n\s*pitcher:Se\.value,runner:P1,from:P2,fielderCode:e,fielder:P0,chain:\["P",e\]/, '三行组生成（投手→守备→跑者）');
   assert.match(src, /LgCs\(\{fielderPos:/, '盗垒死归一（自X盗Y+累计）');
