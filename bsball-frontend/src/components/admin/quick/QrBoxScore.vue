@@ -41,7 +41,7 @@
 // #770 T4 赛后记分表：完赛并 final 保存后，页内渲染完整版记分表（GameDetailContent）。
 // 组件与 legacy CSS 动态 import（不进主 chunk）；数据接线对齐完整版 GameDetail.js：
 //   gameApi.get → gameStatsApi 数据端点（GET /api/game/{id}/stats）→ fetchPlayersByTeam→playersMap
-//   → teamApi.get×2 → 缺员补集（playerApi.listByIds）→ listFieldingPositions 挂守位。
+//   → 两队信息（门户公开口径 getPublic，快速球队仅归属球队可见；Issue #873）→ 缺员补集（playerApi.listByIds）→ listFieldingPositions 挂守位。
 // 欄位設定 readFieldSettings/DEFAULT_*（与完整版同源同键，共用用户已保存的列配置）。
 // 失败口径：模块 chunk 或任一必经请求失败 → 提示 + 重试；不做第二套表格。
 import { shallowRef, ref, onMounted, onBeforeUnmount } from 'vue';
@@ -118,8 +118,8 @@ async function fetchDetail() {
     game.awayTeamId ? fetchPlayersByTeam(game.awayTeamId) : Promise.resolve([])
   ]);
   const [homeTeam, awayTeam] = await Promise.all([
-    game.homeTeamId ? teamApi.get(game.homeTeamId) : Promise.resolve(null),
-    game.awayTeamId ? teamApi.get(game.awayTeamId) : Promise.resolve(null)
+    game.homeTeamId ? teamApi.getPublic(game.homeTeamId) : Promise.resolve(null),
+    game.awayTeamId ? teamApi.getPublic(game.awayTeamId) : Promise.resolve(null)
   ]);
 
   // H33：playersMap 复合键（teamId:playerId）+ 单键兼容；补集按注册段生成按队副本

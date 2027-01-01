@@ -47,6 +47,10 @@ extends JpaRepository<Event, Long> {
     @Query(value="select e from Event e where e.deletedAt is null and e.tenantId = :tenantId and e.id in :eventIds")
     public Page<Event> findByIdInAndTenantIdAndDeletedAtIsNull(@Param(value="eventIds") Collection<Long> eventIds, @Param(value="tenantId") Long tenantId, Pageable pageable);
 
+    /** Issue #873：可见赛事集合中私人赛事改为按归属球队派生（owner_team_id ∈ 自有球队集合；其他球队不可见）。 */
+    @Query(value="select e.id from Event e where e.deletedAt is null and e.tenantId = :tenantId and e.eventScope = 'team_private' and e.ownerTeamId in :teamIds")
+    public List<Long> findPrivateEventIdsByOwnerTeamIdInAndTenantId(@Param(value="teamIds") Collection<Long> teamIds, @Param(value="tenantId") Long tenantId);
+
     /* 任务 #67（数据边界一期）：赛事类型 event_scope 列表查询（门户强制 official / 管理可选过滤）。 */
 
     /** 全局查询模式：按赛事类型可选过滤。 */

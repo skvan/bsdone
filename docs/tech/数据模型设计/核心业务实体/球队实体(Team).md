@@ -110,6 +110,7 @@ Note over Stats,Svc : "统计数据由StatsService基于赛事结果计算<br/>�
   - 联系人 contactPerson、电话 contactPhone、邮箱 contactEmail：可选。
 - 展示与认证
   - 门户展示 showInPortal：默认开启，控制是否在门户中显示。
+  - teamScope / quickOwnerTeamId（Issue #873，迁移 `V20270101100000__quick_team_and_virtual_player.sql`）：`teamScope` 默认 `official`，`quick` 表示 MY TEAM 快速记录虚拟球队；`quickOwnerTeamId` 为快速球队归属的真实球队 ID。快速球队不进常规球队列表/选择器/门户/赛事报名/正式比赛与统计，仅归属球队负责人/管理员在快速记录对手选择与私人比赛上下文可见可用。
   - 平台认证 verified：标记已认证球队。
   - 排序 sort：用于列表排序。
 - 生命周期字段（来自 BaseEntity）

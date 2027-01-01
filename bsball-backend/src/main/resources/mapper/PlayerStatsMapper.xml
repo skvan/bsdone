@@ -648,6 +648,7 @@
           AND g.deleted_at IS NULL
           AND e.deleted_at IS NULL
           AND e.event_scope = 'team_private'
+          AND e.owner_team_id = #{teamId}
           AND s.team_id = #{teamId}
         <include refid="gameModeFilter"/>
         ORDER BY g.gameday DESC NULLS LAST, g.id DESC

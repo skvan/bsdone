@@ -191,6 +191,7 @@ export async function installQuickMocks(page, {
   const snapshots = [];
   const reconstructs = [];
   const playerCreates = [];
+  const playerCreatePaths = [];
   const privateCreates = [];
   const privateDeletes = [];
   const lineupSnapshots = [];
@@ -289,6 +290,13 @@ export async function installQuickMocks(page, {
     }
     if (path === '/player/create' && method === 'POST') {
       playerCreates.push(req.postDataJSON());
+      playerCreatePaths.push(path);
+      return json({ id: nextPlayerId++ });
+    }
+    // Issue #873：私人快速记录虚拟球员建档（team_private 走此路径，不建正式名册/档案）
+    if (path === '/game/10/quick-temp-player' && method === 'POST') {
+      playerCreates.push(req.postDataJSON());
+      playerCreatePaths.push(path);
       return json({ id: nextPlayerId++ });
     }
     // #770 C：eventScope 覆写（'team_private' → 换人浮层临时加人入口；不传 = 无键 = 受限语义入口隐藏）
@@ -325,6 +333,9 @@ export async function installQuickMocks(page, {
         { id: 15, name: '客队E2E', tenantId: 1 },
       ]);
     }
+    // Issue #873：记分表/比赛详情球队信息公开口径读取（teamApi.getPublic）
+    if (path === '/team/12' && method === 'GET') return json({ id: 12, name: '主队E2E', tenantId: 1 });
+    if (path === '/team/15' && method === 'GET') return json({ id: 15, name: '客队E2E', tenantId: 1 });
     if (/^\/event\/1\/teams\/12\/roster-players$/.test(path)) {
       return json({ restricted: false, players: HOME_ROSTER });
     }
@@ -412,7 +423,7 @@ export async function installQuickMocks(page, {
     return json({});
   });
 
-  return { state, savedLive, snapshots, reconstructs, playerCreates, privateCreates, privateDeletes, lineupSnapshots, featureReplaces, requestLog };
+  return { state, savedLive, snapshots, reconstructs, playerCreates, playerCreatePaths, privateCreates, privateDeletes, lineupSnapshots, featureReplaces, requestLog };
 }
 
 // ── #40 MY TEAM fixture 构造器（后端 API 契约形状）────────────────────

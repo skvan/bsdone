@@ -28,6 +28,7 @@ package com.bsball.service;
 import com.bsball.common.PageResult;
 import com.bsball.common.PaginationSupport;
 import com.bsball.core.CurrentUserHolder;
+import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.dto.ManagedTeamDto;
@@ -156,13 +157,28 @@ public class TeamService {
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
         List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid);
+        List<TeamOptionDto> out;
         if (visibleTeamIds == null) {
-            return this.teamRepository.findForSelectByTenantId(Long.valueOf(tid));
+            out = new ArrayList<>(this.teamRepository.findForSelectByTenantId(Long.valueOf(tid)));
+        } else if (visibleTeamIds.isEmpty()) {
+            out = new ArrayList<>();
+        } else {
+            out = new ArrayList<>(this.teamRepository.findForSelectByTenantIdAndIdIn(Long.valueOf(tid), visibleTeamIds));
         }
-        if (visibleTeamIds.isEmpty()) {
-            return List.of();
+        // Issue #873：非管理上下文（快速记录/公开读取）补充当前账号可用的快速球队；管理上下文保持仅正式球队
+        if (!ScopeContextHolder.isManage() && scope != null) {
+            List<TeamOptionDto> quick;
+            if (scope.isUnrestrictedInTenant()) {
+                quick = this.teamRepository.findQuickTeamOptionsByTenant(Long.valueOf(tid));
+            } else {
+                quick = new ArrayList<>();
+                for (Long ownerTeamId : scope.getTeamIds()) {
+                    quick.addAll(this.teamRepository.findQuickTeamOptionsByOwner(Long.valueOf(tid), ownerTeamId));
+                }
+            }
+            out.addAll(quick);
         }
-        return this.teamRepository.findForSelectByTenantIdAndIdIn(Long.valueOf(tid), visibleTeamIds);
+        return out;
     }
 
     public Team get(Long id) {
@@ -175,6 +191,14 @@ public class TeamService {
             return null;
         }
         EffectiveScope scope = this.accountScopeService.resolveCurrent();
+        // Issue #873：快速球队仅归属球队负责人/管理员可见；其他账号隐藏（回 null，不弹权限提示）
+        if (Team.SCOPE_QUICK.equals(t.getTeamScope())) {
+            if (t.getQuickOwnerTeamId() == null || scope == null
+                    || !scope.canManageTeam(t.getQuickOwnerTeamId().longValue())) {
+                return null;
+            }
+            return t;
+        }
         List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid);
         if (visibleTeamIds != null && !visibleTeamIds.contains(id)) {
             throw new BusinessException(403, "\u65e0\u6743\u67e5\u770b\u8be5\u7403\u961f");
@@ -209,7 +233,7 @@ public class TeamService {
         List<ManagedTeamDto> out = new ArrayList<>();
         for (Long id : teamIds) {
             Team t = byId.get(id);
-            if (t == null) continue;
+            if (t == null || Team.SCOPE_QUICK.equals(t.getTeamScope())) continue;
             out.add(new ManagedTeamDto(t.getId(), t.getName(), t.getShortName(), t.getLogo(), t.getLeagueId()));
         }
         return out;
@@ -228,6 +252,9 @@ public class TeamService {
         entity.setId(null);
         entity.setTenantId(Long.valueOf(tid));
         entity.setLeagueId(null);
+        // Issue #873：常规建队入口一律正式作用域，快速球队走专用接口
+        entity.setTeamScope(Team.SCOPE_OFFICIAL);
+        entity.setQuickOwnerTeamId(null);
         Team saved = (Team)this.teamRepository.save(entity);
         Long uid = CurrentUserHolder.get();
         if (uid != null && !this.apiPermissionService.isSuperAdmin(uid) && !this.apiPermissionService.isTenantAdmin(uid)) {
@@ -255,6 +282,8 @@ public class TeamService {
             entity.setId(null);
             entity.setTenantId(Long.valueOf(tid));
             entity.setLeagueId(null);
+            entity.setTeamScope(Team.SCOPE_OFFICIAL);
+            entity.setQuickOwnerTeamId(null);
             Team row = (Team)this.teamRepository.save(entity);
             if (!admin && uid != null) {
                 this.grantCreatorAsManager(row, uid);
@@ -282,7 +311,8 @@ public class TeamService {
 
     public Team update(Long id, Team entity) {
         Team existing = this.teamRepository.findById(id).orElse(null);
-        if (existing == null || existing.getDeletedAt() != null) {
+        if (existing == null || existing.getDeletedAt() != null
+                || Team.SCOPE_QUICK.equals(existing.getTeamScope())) {
             return null;
         }
         long tid = this.tenantQueryPolicyService.requiredTenantId();
@@ -293,6 +323,8 @@ public class TeamService {
         entity.setId(id);
         entity.setCreatedAt(existing.getCreatedAt());
         entity.setTenantId(Long.valueOf(tid));
+        entity.setTeamScope(existing.getTeamScope());
+        entity.setQuickOwnerTeamId(existing.getQuickOwnerTeamId());
         TeamService.normalizeBlankStringsToNull((Team)entity);
         // 去联盟归属（Issue #318）：忽略入参 leagueId（球队不再有联盟归属）
         entity.setLeagueId(null);
@@ -314,6 +346,9 @@ public class TeamService {
         Team existing = this.teamRepository.findById(id).orElse(null);
         if (existing == null || existing.getDeletedAt() != null) {
             return;
+        }
+        if (Team.SCOPE_QUICK.equals(existing.getTeamScope())) {
+            throw new BusinessException(400, "\u5feb\u901f\u7403\u961f\u4e0d\u652f\u6301\u89e3\u6563\u64cd\u4f5c");
         }
         long tid = this.tenantQueryPolicyService.requiredTenantId();
         if (!Objects.equals(existing.getTenantId(), tid)) {

@@ -443,7 +443,9 @@ public class ClubhouseService {
 
     private Player resolvePublicPlayer(Long playerId) {
         Player player = playerId == null ? null : playerRepository.findById(playerId).orElse(null);
-        if (player == null || player.getDeletedAt() != null) {
+        // Issue #873：虚拟快速球员不进入公开个人主页（按不存在处理，避免泄露）
+        if (player == null || player.getDeletedAt() != null
+                || !Player.SCOPE_OFFICIAL.equals(player.getPlayerScope())) {
             throw publicNotFound();
         }
         Long requestTenantId = CurrentUserHolder.getTenantId();

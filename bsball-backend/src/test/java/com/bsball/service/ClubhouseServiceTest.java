@@ -106,6 +106,22 @@ class ClubhouseServiceTest {
     }
 
     @Test
+    @DisplayName("Issue #873：公开个人主页拒绝虚拟快速球员（404）")
+    void publicDashboard_quickPlayer_notFound() {
+        Player quick = new Player();
+        quick.setId(20L);
+        quick.setTenantId(1L);
+        quick.setPlayerScope(Player.SCOPE_QUICK);
+        when(playerRepository.findById(20L)).thenReturn(Optional.of(quick));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.getPublicDashboard(20L, null, null, null, null));
+
+        assertEquals(404, ex.getCode());
+        verifyNoInteractions(evaluationService, milestoneService);
+    }
+
+    @Test
     @DisplayName("公开档案性别门控：仅 gender=1/2 下发 gender 键，null/0/越界不下发（Issue #532）")
     @SuppressWarnings("unchecked")
     void playerViewGenderGate() throws Exception {

@@ -271,8 +271,8 @@
 // 三步设置：①主队名单（名册点选 / 输入建档）→ ②客队名单（仅号码快速建档 / 名册选择）
 // → ③确认开赛（组装门① payload → POST lineup-snapshot → 页面重新 bootstrap 进录制）。
 // 规则与 I/O 契约在 utils/quickRecord/setup.js；本组件负责编排、进度与引导。
-// 后端契约（已核对）：player/create {teamId,number}→data.id；submitRoster 全量替换须并上既有名单；
-// 门① 校验 {side}Lineup/Bench 行 id + FieldingPitcherId ∈ 报名名单（受限赛事），违规 400。
+// 后端契约（已核对）：私人赛事输入建档走 quick-temp-player（虚拟球员，不入正式名册/档案）；
+// 正式赛事沿用 player/create + 秩序册名单；门① 校验 {side}Lineup/Bench 行 id + FieldingPitcherId ∈ 报名名单（受限赛事），违规 400。
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -292,7 +292,9 @@ const props = defineProps({
   /** GameResponseDTO.gameMode（'BASEBALL'|'SOFTBALL'），异常值按 BASEBALL 归一 */
   gameMode: { type: String, default: 'BASEBALL' },
   /** {home, away} teamId（GameResponseDTO） */
-  teamIds: { type: Object, default: () => ({ home: null, away: null }) }
+  teamIds: { type: Object, default: () => ({ home: null, away: null }) },
+  /** Issue #873：赛事作用域（team_private 时输入建档创建虚拟球员，不进正式名册/档案） */
+  eventScope: { type: String, default: '' }
 });
 
 const emit = defineEmits(['completed']);
@@ -391,7 +393,8 @@ onMounted(() => {
 
 async function loadNames() {
   try {
-    const options = await teamApi.selectOptions();
+    // Issue #873：球队名走门户公开口径（正式球队 + 当前账号可用快速球队）
+    const options = await teamApi.selectOptionsPublic();
     const nameOf = (id) => options.find((o) => Number(o?.id) === Number(id))?.name ?? '';
     names.home = nameOf(props.teamIds?.home) || t('admin.quickRecord.teamHome');
     names.away = nameOf(props.teamIds?.away) || t('admin.quickRecord.teamAway');
@@ -427,7 +430,10 @@ async function loadPool(side) {
 }
 
 // ── 输入建档回调（主队输入模式 / 客队号码模式共用 createPlayer）─────────
-const createPlayer = (data) => playerApi.create(data);
+// Issue #873：私人赛事创建虚拟球员（不进正式名册/档案）；正式赛事沿用正式球员建档 + 秩序册流程
+const createPlayer = (data) => (props.eventScope === 'team_private'
+  ? playerApi.createQuickTemp(props.gameId, data)
+  : playerApi.create(data));
 
 /** 建档全部成功公共路径（主/客同构，仅 side 与 goStep 目标不同）：打序=输入顺序；
  *  先发投手默认 1 号（可改）；受限赛事并单提交名单（ensureRosterSubmitted 单提交）；

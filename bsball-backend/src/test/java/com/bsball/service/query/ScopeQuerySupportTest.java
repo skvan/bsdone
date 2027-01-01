@@ -182,15 +182,17 @@ class ScopeQuerySupportTest {
     }
 
     @Test
-    @DisplayName("可见赛事：manage + 仅自有球队 → 由参赛登记派生同租户赛事（任务 #36）")
+    @DisplayName("可见赛事：manage + 仅自有球队 → 参赛登记派生正式赛事 ∪ owner 派生本队私人赛事（Issue #873）")
     void visibleEventIds_manageRestricted_teamOnly_derivedFromEventTeams() {
         ScopeContextHolder.setManage(true);
         when(eventTeamRepository.findEventIdsByTeamIdInAndTenantId(Set.of(100L), TENANT_ID))
                 .thenReturn(List.of(7L, 8L));
+        when(eventRepository.findPrivateEventIdsByOwnerTeamIdInAndTenantId(Set.of(100L), TENANT_ID))
+                .thenReturn(List.of(9L));
 
-        assertEquals(List.of(7L, 8L), support.visibleEventIds(
+        assertEquals(List.of(7L, 8L, 9L), support.visibleEventIds(
                 EffectiveScope.restricted(false, Set.of(), Set.of(100L)), TENANT_ID));
-        verifyNoInteractions(eventRepository);
+        verify(eventRepository).findPrivateEventIdsByOwnerTeamIdInAndTenantId(Set.of(100L), TENANT_ID);
     }
 
     @Test

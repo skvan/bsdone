@@ -37,6 +37,7 @@ import com.bsball.core.ScopeContextHolder;
 import com.bsball.exception.BusinessException;
 import com.bsball.model.entity.Event;
 import com.bsball.model.entity.Game;
+import com.bsball.model.dto.EffectiveScope;
 import com.bsball.model.dto.PrivateGameCreateDTO;
 import com.bsball.repository.EventRepository;
 import com.bsball.repository.GameFieldingPosStatRepository;
@@ -149,9 +150,8 @@ class GameServicePrivateGameTest {
         assertEquals("2026-12-20", saved.getGameday());
         assertEquals("BASEBALL", saved.getGameMode());
         assertEquals("市体育场", saved.getVenue());
-        // 方案 A：主客两队幂等补登 bs_event_team（confirmed）→ visibleEventIds 球队派生天然覆盖
-        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, HOME_ID);
-        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, AWAY_ID);
+        // Issue #873：不再为主客队写 bs_event_team 登记（私人赛事仅归属球队按 owner_team_id 可见）
+        verify(eventRegistrationService, never()).ensureConfirmedRegistration(anyLong(), any(), any());
         // 旁路报名门槛：不走 assertGameTeamsEligible（私人赛事无报名流程）
         verify(eventRegistrationService, never()).assertGameTeamsEligible(anyLong(), any(), any());
     }
@@ -193,8 +193,7 @@ class GameServicePrivateGameTest {
         verify(resourceGuard).assertCanCreatePrivateGame(AWAY_ID);
         verify(eventRegistrationService, never()).getOrCreateTeamPrivateEvent(TENANT_ID, HOME_ID);
         verify(eventRegistrationService).getOrCreateTeamPrivateEvent(TENANT_ID, AWAY_ID);
-        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, HOME_ID);
-        verify(eventRegistrationService).ensureConfirmedRegistration(TENANT_ID, EVENT_ID, AWAY_ID);
+        verify(eventRegistrationService, never()).ensureConfirmedRegistration(anyLong(), any(), any());
     }
 
     @Test
@@ -223,7 +222,7 @@ class GameServicePrivateGameTest {
     void createPrivateGame_teamValidationRejected_noSave() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         doThrow(new BusinessException(400, "对手球队不能与本队相同"))
-                .when(eventRegistrationService).assertPrivateGameTeams(TENANT_ID, HOME_ID, HOME_ID);
+                .when(eventRegistrationService).assertPrivateGameTeams(TENANT_ID, HOME_ID, HOME_ID, HOME_ID);
 
         PrivateGameCreateDTO body = new PrivateGameCreateDTO();
         body.setHomeTeamId(HOME_ID);
@@ -470,6 +469,61 @@ class GameServicePrivateGameTest {
     }
 
     // ===== 辅助 =====
+
+    // ===== Issue #873：私人比赛读取仅归属球队可见（管理员保留管理可见） =====
+
+    @Test
+    @DisplayName("私人比赛读取（manage）：归属球队负责人可见")
+    void get_privateGame_ownerManager_visible() {
+        ScopeContextHolder.setManage(true);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(privateEvent()));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, java.util.Set.of(), java.util.Set.of(HOME_ID)));
+
+        assertEquals(Long.valueOf(7L), service.get(7L).getId());
+        verifyNoInteractions(scopeQuerySupport);
+    }
+
+    @Test
+    @DisplayName("私人比赛读取（manage）：被选对手球队负责人不可见（403），不再依赖bs_event_team登记")
+    void get_privateGame_opponentManager_forbidden() {
+        ScopeContextHolder.setManage(true);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(privateEvent()));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent())
+                .thenReturn(EffectiveScope.restricted(false, java.util.Set.of(), java.util.Set.of(AWAY_ID)));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.get(7L));
+
+        assertEquals(403, ex.getCode());
+        verifyNoInteractions(scopeQuerySupport);
+    }
+
+    @Test
+    @DisplayName("私人比赛读取（非 manage 门户）：一律按不存在处理（关闭按 id 直达宽读）")
+    void get_privateGame_portal_returnsNull() {
+        ScopeContextHolder.clear();
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(privateEvent()));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+
+        assertEquals(null, service.get(7L));
+    }
+
+    @Test
+    @DisplayName("私人比赛读取（manage）：管理员不受限可见")
+    void get_privateGame_adminUnrestricted_visible() {
+        ScopeContextHolder.setManage(true);
+        when(gameRepository.findById(7L)).thenReturn(Optional.of(privateGameRow(7L)));
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(privateEvent()));
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        when(accountScopeService.resolveCurrent()).thenReturn(EffectiveScope.unrestricted());
+
+        assertEquals(Long.valueOf(7L), service.get(7L).getId());
+    }
 
     private static Event privateEvent() {
         Event ev = new Event();

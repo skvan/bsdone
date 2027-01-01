@@ -1,6 +1,34 @@
 // 业务域 API —— 行为与端点移植自编译产物 business chunk（B0 契约）
-import { get, getData, post, put, del, fetchList, fetchListResult, fetchResult, fetchAllPages, request, isAuthSessionError } from './request';
+import { get, getData, post, put, del, fetchList, fetchListResult, fetchResult, fetchAllPages, request, isAuthSessionError, isApiBizError } from './request';
 import { ElMessage } from 'element-plus';
+
+// Issue #873：门户公开数据读取（正式球队基本信息 / 正式球员名单等门户已公开的数据）。
+// 管理区路径默认携带 X-Scope-Context: manage 触发管理域窄读（受限账号读对手正式球队会 403/空集）；
+// 这些数据在门户本就公开可读，显式按公开口径读取，避免 MY TEAM 私人快速记录/回顾触发权限提示。
+const PUBLIC_READ_OPTIONS = { method: 'GET', publicRead: true };
+
+async function fetchPublicData(url) {
+  try {
+    const res = await request(url, PUBLIC_READ_OPTIONS);
+    return res?.data ?? null;
+  } catch (e) {
+    if (!isAuthSessionError(e) && !(isApiBizError(e) && e.apiCode === 404)) {
+      ElMessage.error(e?.message ?? '加载失败');
+    }
+    return null;
+  }
+}
+
+async function fetchPublicListResult(url, params) {
+  try {
+    const data = (await request(myTeamQueryUrl(url, params), PUBLIC_READ_OPTIONS)).data;
+    return { list: data?.list ?? [], total: data?.total ?? 0, error: null };
+  } catch (e) {
+    if (isAuthSessionError(e)) return { list: [], total: 0, error: null };
+    ElMessage.error(e?.message ?? '加载失败');
+    return { list: [], total: 0, error: e?.message ?? '加载失败' };
+  }
+}
 
 export const leagueApi = {
   list: (params) => fetchList('/api/league/list', params),
@@ -59,7 +87,10 @@ export const stadiumApi = {
 export const teamApi = {
   list: (params) => fetchList('/api/team/list', params),
   selectOptions: () => get('/api/team/select-options').then((r) => r?.data ?? []),
+  // Issue #873：门户公开口径（正式球队 + 当前账号可用的快速球队；用于快速记录/回顾显示球队名）
+  selectOptionsPublic: () => request('/api/team/select-options', PUBLIC_READ_OPTIONS).then((r) => r?.data ?? []),
   get: (id) => getData(`/api/team/${id}`),
+  getPublic: (id) => fetchPublicData(`/api/team/${id}`),
   create: (data) => post('/api/team/create', data),
   update: (id, data) => put(`/api/team/update/${id}`, data),
   delete: (id) => del(`/api/team/delete/${id}`)
@@ -105,6 +136,18 @@ export async function myManagedTeams() {
   }
 }
 
+/** MY TEAM 快速球队（Issue #873）：仅归属球队可用可见的虚拟对阵球队；创建/清单均走 manage 域。 */
+export const quickTeamApi = {
+  list: async (ownerTeamId) => {
+    const data = (await request(`/api/team/${ownerTeamId}/quick-teams`, { method: 'GET', headers: MY_TEAM_MANAGE_HEADERS })).data;
+    return Array.isArray(data) ? data : [];
+  },
+  create: async (ownerTeamId, name) => {
+    const res = await post(`/api/team/${ownerTeamId}/quick-teams`, { name }, MY_TEAM_MANAGE_HEADERS);
+    return res?.data ?? null;
+  }
+};
+
 /** 球队球员数据页（LEFT JOIN 名册：total 恒为当前名册数，含无纪录者；率值为字符串）。
  * 任务 #806：statsScope 口径显式切换（'private'=仅私人赛事 / 'official'=仅正式赛事）随 params 透传。 */
 export function teamPlayerStats(teamId, params = {}) {
@@ -147,13 +190,11 @@ export const highlightMomentApi = {
   delete: (id) => del(`/api/highlight-moment/delete/${id}`)
 };
 
-/** 阵容选人池（Issue #310）：restricted=true 时 players=报名名单球员；false 时=本队 current 全量在役。 */
+/** 阵容选人池（Issue #310）：restricted=true 时 players=报名名单球员；false 时=该队 current 全量在役。
+ * Issue #873：按门户公开口径读取（正式球队公开名册 / 归属球队快速球队虚拟球员），不触发管理域 403。 */
 export async function fetchRosterPlayers(eventId, teamId) {
-  const d = await getData(`/api/event/${eventId}/teams/${teamId}/roster-players`);
-  if (d == null) {
-    // 请求失败（getData 已按统一口径处理提示）——显性化 failed，避免被误判为「未受限」
-    return { restricted: null, players: [], failed: true };
-  }
+  const d = await fetchPublicData(`/api/event/${eventId}/teams/${teamId}/roster-players`);
+  if (d == null) return { restricted: null, players: [], failed: true };
   return { restricted: d.restricted === true, players: d.players ?? [] };
 }
 
@@ -195,8 +236,11 @@ export const playerApi = {
     }
     return fetchList('/api/player/list', query);
   },
+  // Issue #873：按门户公开口径按 ids 补全球员信息（正式球员公开；虚拟球员仅归属球队上下文可见）
   listByIds: (ids) =>
-    ids.length ? fetchList('/api/player/list', { ids: ids.join(',') }) : Promise.resolve({ list: [], total: 0 }),
+    ids.length
+      ? fetchPublicListResult('/api/player/list', { ids: ids.join(',') }).then(({ list, total }) => ({ list, total }))
+      : Promise.resolve({ list: [], total: 0 }),
   checkFullNameDuplicate: async (name, excludeId) => {
     const trimmed = name.trim();
     if (!trimmed) return { duplicate: false };
@@ -218,6 +262,8 @@ export const playerApi = {
   drillDownPitching: (id, params) => fetchList(`/api/player/${id}/stats/drill-down/pitching`, params),
   drillDownFielding: (id, params) => fetchList(`/api/player/${id}/stats/drill-down/fielding`, params),
   create: (data) => post('/api/player/create', data),
+  // Issue #873：私人快速记录虚拟球员建档（player_scope=quick，不进正式名册/档案，仅该场私人比赛可见）
+  createQuickTemp: (gameId, data) => post(`/api/game/${gameId}/quick-temp-player`, data),
   update: (id, data) => put(`/api/player/update/${id}`, data),
   delete: (id) => del(`/api/player/delete/${id}`),
   removeFromTeam: (id, teamId) => post(`/api/player/remove-from-team/${id}`, { teamId }),
@@ -241,19 +287,25 @@ export async function fetchPlayersByTeam(teamId) {
     inflight = (async () => {
       const list = [];
       let page = 1;
+      let failed = false;
       while (page <= 200) {
-        const { list: pageList, total } = await playerApi.list({ teamId, page, pageSize: 100 });
+        // Issue #873：正式球队名册公开读取；快速球队返回归属球队虚拟球员（后端按当前账号鉴权）
+        const { list: pageList, total, error } = await fetchPublicListResult('/api/player/list', { teamId, page, pageSize: 100 });
+        if (error) {
+          failed = true;
+          break;
+        }
         const rows = pageList ?? [];
         list.push(...rows);
         if (list.length >= (total ?? 0) || rows.length < 100) break;
         page += 1;
       }
-      // H32：背号严格归属球队注册段（按 teamId+current 从 teamEntries 映射；无全局值回退）
+      // H32：背号严格归属球队注册段；快速球队虚拟球员无 teamEntries，回退档案自身背号
       for (const item of list) {
         const entry = (item.teamEntries ?? []).find((e) => Number(e.teamId) === Number(teamId) && e.current);
-        item.number = entry ? entry.number ?? null : null;
+        item.number = entry ? entry.number ?? null : (item.number ?? null);
       }
-      playersByTeamCache.set(teamId, { data: list, ts: Date.now() });
+      if (!failed) playersByTeamCache.set(teamId, { data: list, ts: Date.now() });
       return list;
     })();
     inflight.finally(() => {

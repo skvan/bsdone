@@ -850,12 +850,12 @@ class EventRegistrationServiceTest {
     }
 
     @Test
-    @DisplayName("阵容池：未受限赛事回落本队全量在役（复用球队球员选项目径）")
+    @DisplayName("阵容池：未受限赛事按公开名册口径返回（Issue #873 不抛 403）")
     void rosterPlayers_notRestricted_fallsBackToFullTeam() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EVENT_ID)));
         when(eventTeamRepository.existsByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(false);
-        when(playerService.listTeamPlayerOptions(TEAM_ID)).thenReturn(List.of(
+        when(playerService.listTeamPlayerOptionsForPool(TEAM_ID)).thenReturn(List.of(
                 new TeamPlayerOptionDto(5L, "张三", "7", List.of("P"), "R", "R", "active")));
 
         RosterPlayersDto out = service.rosterPlayers(EVENT_ID, TEAM_ID);
@@ -1134,13 +1134,143 @@ class EventRegistrationServiceTest {
         verifyNoInteractions(eventRepository, eventTeamRepository);
     }
 
+    // ===== Issue #873：虚拟快速球队/球员与私人可见性 =====
+
+    @Test
+    @DisplayName("Issue #873 私人比赛校验：对手为本队快速球队 → 放行")
+    void assertPrivateGameTeams_ownerQuickTeam_passes() {
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
+        Team quick = team(300L, TENANT_ID);
+        quick.setTeamScope(Team.SCOPE_QUICK);
+        quick.setQuickOwnerTeamId(TEAM_ID);
+        when(teamRepository.findById(300L)).thenReturn(Optional.of(quick));
+
+        assertDoesNotThrow(() -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, TEAM_ID, 300L));
+    }
+
+    @Test
+    @DisplayName("Issue #873 私人比赛校验：他队快速球队 → 400「快速球队只能由创建球队使用」")
+    void assertPrivateGameTeams_otherTeamsQuickTeam_rejected() {
+        when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
+        Team quick = team(301L, TENANT_ID);
+        quick.setTeamScope(Team.SCOPE_QUICK);
+        quick.setQuickOwnerTeamId(999L);
+        when(teamRepository.findById(301L)).thenReturn(Optional.of(quick));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, TEAM_ID, 301L));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("快速球队只能由创建球队使用", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("Issue #873 阵容池：私人赛事归属球队负责人可读快速球队虚拟球员")
+    void rosterPlayers_privateEvent_ownerReadsQuickTeamPlayers() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        ev.setOwnerTeamId(TEAM_ID);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        Team quick = team(300L, TENANT_ID);
+        quick.setTeamScope(Team.SCOPE_QUICK);
+        quick.setQuickOwnerTeamId(TEAM_ID);
+        when(teamRepository.findById(300L)).thenReturn(Optional.of(quick));
+        EffectiveScope scope = org.mockito.Mockito.mock(EffectiveScope.class);
+        when(accountScopeService.resolveCurrent()).thenReturn(scope);
+        when(scope.isUnrestrictedInTenant()).thenReturn(false);
+        when(scope.canManageTeam(TEAM_ID)).thenReturn(true);
+        when(playerService.listQuickTeamPlayerOptions(300L, TEAM_ID)).thenReturn(List.of(
+                new TeamPlayerOptionDto(5L, "临时兵", "66", List.of(), "R", "R", "active")));
+
+        RosterPlayersDto out = service.rosterPlayers(EVENT_ID, 300L);
+
+        assertEquals(Boolean.FALSE, out.restricted());
+        assertEquals(1, out.players().size());
+        assertEquals("临时兵", out.players().get(0).name());
+    }
+
+    @Test
+    @DisplayName("Issue #873 阵容池：私人赛事非归属球队账号 → 403")
+    void rosterPlayers_privateEvent_nonOwner_forbidden() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
+        Event ev = event(EVENT_ID);
+        ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
+        ev.setOwnerTeamId(TEAM_ID);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        EffectiveScope scope = org.mockito.Mockito.mock(EffectiveScope.class);
+        when(accountScopeService.resolveCurrent()).thenReturn(scope);
+        when(scope.isUnrestrictedInTenant()).thenReturn(false);
+        when(scope.canManageTeam(TEAM_ID)).thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.rosterPlayers(EVENT_ID, 300L));
+
+        assertEquals(403, ex.getCode());
+        assertEquals("无权查看该赛事的球员", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("Issue #873 正式赛事：快速球队不能用于正式比赛")
+    void assertGameTeamsEligible_officialQuickTeam_rejected() {
+        Event ev = event(EVENT_ID);
+        ev.setEventScope("official");
+        ev.setRequireRoster(false);
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        Team quick = team(300L, TENANT_ID);
+        quick.setTeamScope(Team.SCOPE_QUICK);
+        when(teamRepository.findById(300L)).thenReturn(Optional.of(quick));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.assertGameTeamsEligible(EVENT_ID, 300L, null));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("快速球队不能用于正式比赛", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("Issue #873 正式赛事：快速球员不能写入统计数据（即使未受限）")
+    void assertStatsPartsInRoster_officialQuickPlayer_rejected() {
+        Event ev = event(EVENT_ID);
+        ev.setEventScope("official");
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        Player quick = player(9L, "快速兵");
+        quick.setPlayerScope(Player.SCOPE_QUICK);
+        when(playerRepository.findAllById(any())).thenReturn(List.of(quick));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.assertStatsPartsInRoster(EVENT_ID, 10L,
+                        List.of(new EventRegistrationService.StatsRef(TEAM_ID, 9L))));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("快速球员不能用于正式比赛", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("Issue #873 正式赛事：阵容快照含快速球员 → 400")
+    void assertLineupSnapshotInRoster_officialQuickPlayer_rejected() {
+        Event ev = event(EVENT_ID);
+        ev.setEventScope("official");
+        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(ev));
+        Player quick = player(9L, "快速兵");
+        quick.setPlayerScope(Player.SCOPE_QUICK);
+        when(playerRepository.findAllById(any())).thenReturn(List.of(quick));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.assertLineupSnapshotInRoster(EVENT_ID, null, null,
+                        "{\"homeLineup\":[{\"id\":9}]}"));
+
+        assertEquals(400, ex.getCode());
+        assertEquals("快速球员不能用于正式比赛", ex.getMessage());
+    }
+
     // ===== 任务 #70（数据边界二期）：私人比赛通道支撑 =====
 
     @Test
     @DisplayName("私人比赛校验：主/客队缺失 → 400「主队与对手球队均必选」（零查询）")
     void assertPrivateGameTeams_missing_400() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.assertPrivateGameTeams(TENANT_ID, null, 101L));
+                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, null, 101L));
 
         assertEquals(400, ex.getCode());
         assertEquals("主队与对手球队均必选", ex.getMessage());
@@ -1151,7 +1281,7 @@ class EventRegistrationServiceTest {
     @DisplayName("私人比赛校验：主客同队 → 400「对手球队不能与本队相同」（零查询）")
     void assertPrivateGameTeams_sameTeam_400() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, TEAM_ID));
+                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, TEAM_ID, TEAM_ID));
 
         assertEquals(400, ex.getCode());
         assertEquals("对手球队不能与本队相同", ex.getMessage());
@@ -1165,7 +1295,7 @@ class EventRegistrationServiceTest {
         when(teamRepository.findById(101L)).thenReturn(Optional.of(team(101L, 99L)));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, 101L));
+                () -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, TEAM_ID, 101L));
 
         assertEquals(400, ex.getCode());
         assertEquals("球队不存在或无权使用", ex.getMessage());
@@ -1177,7 +1307,7 @@ class EventRegistrationServiceTest {
         when(teamRepository.findById(TEAM_ID)).thenReturn(Optional.of(team(TEAM_ID, TENANT_ID)));
         when(teamRepository.findById(101L)).thenReturn(Optional.of(team(101L, TENANT_ID)));
 
-        assertDoesNotThrow(() -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, 101L));
+        assertDoesNotThrow(() -> service.assertPrivateGameTeams(TENANT_ID, TEAM_ID, TEAM_ID, 101L));
     }
 
     @Test

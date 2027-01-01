@@ -504,10 +504,6 @@ class ResourceGuardTest {
         Event ev = event(5L, null);
         ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
-        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 100L))
-                .thenReturn(Optional.empty());
-        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
-                .thenReturn(true);
 
         assertDoesNotThrow(() -> guard.assertCanRecordGame(7L));
     }
@@ -566,14 +562,12 @@ class ResourceGuardTest {
         Event ev = event(5L, null);
         ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
-        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 100L))
-                .thenReturn(Optional.of(eventTeam(5L, 100L)));
 
         assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
     }
 
     @Test
-    @DisplayName("管理守卫（私人比赛·本队先攻）：归属队 ownerTeamId=客队 → 客队负责人（登记行存在）放行")
+    @DisplayName("管理守卫（私人比赛·本队先攻）：归属队 ownerTeamId=客队 → 客队负责人放行")
     void manageGame_privateGame_ownerIsAwayManager_allowed() {
         when(accountScopeService.resolveCurrent())
                 .thenReturn(EffectiveScope.restricted(false, Set.of(), Set.of(200L)));
@@ -585,8 +579,6 @@ class ResourceGuardTest {
         ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         ev.setOwnerTeamId(200L);
         when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
-        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 200L))
-                .thenReturn(Optional.of(eventTeam(5L, 200L)));
 
         assertDoesNotThrow(() -> guard.assertCanManageGame(7L));
     }
@@ -624,10 +616,6 @@ class ResourceGuardTest {
         ev.setEventScope(Event.SCOPE_TEAM_PRIVATE);
         ev.setOwnerTeamId(200L);
         when(eventRepository.findById(5L)).thenReturn(Optional.of(ev));
-        when(eventTeamRepository.findByEventIdAndTeamIdAndDeletedAtIsNull(5L, 200L))
-                .thenReturn(Optional.empty());
-        when(userFeatureGrantService.hasFeature(7L, 2L, UserFeatureGrantService.FEATURE_QUICK_RECORD))
-                .thenReturn(true);
 
         assertDoesNotThrow(() -> guard.assertCanRecordGame(7L));
     }

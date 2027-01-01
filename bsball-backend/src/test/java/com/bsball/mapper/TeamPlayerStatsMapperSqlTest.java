@@ -146,15 +146,17 @@ class TeamPlayerStatsMapperSqlTest {
     }
 
     @Test
-    @DisplayName("PR #812 Minor 5：internalView=true（管理上下文）看全部——teamRosterGameFilter 渲染为空，不含双谓词")
+    @DisplayName("Issue #873：internalView=true（管理上下文）看正式赛事全部 + 本队归属私人赛事，不渲染 include_stats_in_ranking 谓词")
     void internalViewRendersNoScopePredicates() throws IOException {
         Configuration configuration = parse(null);
         Map<String, Object> params = params();
         params.put("internalView", true);
         String page = sql(configuration, "selectTeamPlayerStatsPage", params);
-        assertFalse(page.contains("e.event_scope"),
-                "管理上下文含私人赛事，不得渲染 event_scope 谓词");
+        assertTrue(page.contains("e.event_scope = 'team_private' AND e.owner_team_id"),
+                "管理上下文仅纳入本队归属私人赛事（Issue #873），他队私人赛事不可见");
+        assertTrue(page.contains("COALESCE(e.event_scope, 'official') = 'official'"),
+                "管理上下文仍纳入正式赛事（含不计排行比赛）");
         assertFalse(page.contains("include_stats_in_ranking"),
-                "管理上下文含不计排行比赛，不得渲染 include_stats_in_ranking 谓词");
+                "管理上下文含不计排行正式比赛，不得渲染 include_stats_in_ranking 谓词");
     }
 }
