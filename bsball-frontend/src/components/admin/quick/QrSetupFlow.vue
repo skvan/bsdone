@@ -391,7 +391,8 @@ onMounted(() => {
 
 async function loadNames() {
   try {
-    const options = await teamApi.selectOptions();
+    // Issue #873：球队名属门户公开数据，按公开口径读取（含对手球队，不受管理域窄读限制）
+    const options = await teamApi.selectOptionsPublic();
     const nameOf = (id) => options.find((o) => Number(o?.id) === Number(id))?.name ?? '';
     names.home = nameOf(props.teamIds?.home) || t('admin.quickRecord.teamHome');
     names.away = nameOf(props.teamIds?.away) || t('admin.quickRecord.teamAway');

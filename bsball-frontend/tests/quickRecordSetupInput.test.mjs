@@ -244,6 +244,28 @@ test('engine 门禁：restoreFromSnapshot 板凳还原与 subAware 解耦（benc
   assert.ok(eng.includes('if (benchAware)'), 'benchRows 重建走 benchAware（临时加人未换人场景不丢板凳）');
 });
 
+// ── Issue #873：MY TEAM 私有快录/回顾读取对手球队公开数据（不走管理域窄读）──
+
+test('Issue #873 门禁：公开数据读取不带 manage 头 + 快速记录/比赛详情用公开口径取对手球队与球员名单', () => {
+  const req = read('api/request.js');
+  assert.ok(req.includes('publicRead === true'), 'request 支持 publicRead 选项');
+  assert.ok(req.includes('&& !publicRead ?'), 'publicRead 为真时不附加 X-Scope-Context: manage');
+  const api = read('api/business.js');
+  assert.ok(api.includes('const PUBLIC_READ_OPTIONS = { method: \'GET\', publicRead: true };'), '统一公开读取选项');
+  assert.ok(api.includes('getPublic: (id) => fetchPublicData(`/api/team/${id}`)'), '球队信息公开口径读取');
+  assert.ok(api.includes('selectOptionsPublic:'), '球队选项公开口径读取');
+  assert.ok(api.includes("fetchPublicListResult('/api/player/list'"), '球员名单按公开口径分页读取');
+  assert.ok(api.includes('PUBLIC_READ_OPTIONS)).data ?? null'), 'roster-players 走公开口径');
+  const flow = read('components/admin/quick/QrSetupFlow.vue');
+  assert.ok(flow.includes('teamApi.selectOptionsPublic()'), '赛前设置流球队名走公开口径（对手名可显示）');
+  const page = read('views/admin/LiveGameQuickRecord.vue');
+  assert.ok(page.includes('teamApi.selectOptionsPublic()'), '快录页对阵名走公开口径');
+  const box = read('components/admin/quick/QrBoxScore.vue');
+  assert.ok(box.includes('teamApi.getPublic('), '记分表两队信息走公开口径');
+  const detail = read('views/admin/GameDetail.js');
+  assert.ok(detail.includes('ae.getPublic(Z)') && detail.includes('ae.getPublic(s)'), '比赛详情两队信息走公开口径');
+});
+
 // ── 五语 locale 同构 ───────────────────────────────────────
 
 test('i18n：五语 admin.quickRecord 键同构；新键在册；zh-CN 临时加人文案无「私有」；en 无汉字', () => {

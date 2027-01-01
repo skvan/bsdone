@@ -351,7 +351,8 @@ async function bootstrap() {
       phase.value = 'prepMissing';
       return;
     }
-    const names = await teamApi.selectOptions().catch(() => []);
+    // Issue #873：球队名属门户公开数据，按公开口径读取（含对手球队）
+    const names = await teamApi.selectOptionsPublic().catch(() => []);
     const nameOf = (id) => names.find((o) => Number(o?.id) === Number(id))?.name ?? '';
     const awayTeamId = Number(snapshot.setupForm?.awayTeamId) || Number(game.awayTeamId) || null;
     const homeTeamId = Number(snapshot.setupForm?.homeTeamId) || Number(game.homeTeamId) || null;

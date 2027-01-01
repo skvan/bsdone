@@ -503,7 +503,7 @@ EventService --> EventRepository
 
 ### 选人池端点
 
-- `GET /event/{eventId}/teams/{teamId}/roster-players`（见《球队球员API》电子秩序册小节）：受限=报名名单；未受限=本队 current 全量在役。
+- `GET /event/{eventId}/teams/{teamId}/roster-players`（见《球队球员API》电子秩序册小节）：受限=报名名单；未受限=该队 current 全量在役（公开名册口径，排除快速记录临时球员；Issue #873）。
 
 ### 排赛报名制门槛（Issue #318 决策 8/11）
 

@@ -147,24 +147,19 @@ public class PlayerService {
     }
 
     /**
-     * 阵容选人池口径的球队球员选项（Issue #873）：球队不在当前可见范围时返回空列表而非 403。
-     * <p>与 {@link #listTeamPlayerOptions(long)} 的区别仅在于不可见球队的处理：本方法供赛事选人池
-     * {@code roster-players} 未受限分支与快速记录/阵容页使用——受限球队负责人拉取对手球队名册时
-     * 回空（不触发全局「权限不足」提示，不泄露对手名册）；{@code /player/team-options} 仍走原方法保持 403。</p>
+     * 阵容选人池口径的球队球员选项（Issue #873）：不按管理上下文的可见球队过滤，直接返回该队名册。
+     * <p>球员名单属门户公开数据（门户球队页同一数据源可见），MY TEAM 私人快速记录创建/续录/回顾时
+     * 需要读取对手球队名册，不应因管理域窄读触发 403；{@code /player/team-options} 仍走
+     * {@link #listTeamPlayerOptions(long)} 保持原 403 语义不变。</p>
      *
      * @param teamId 球队 ID
-     * @return 该队当前在役球员选项（已排除快速记录临时球员）；不可见球队返回空列表
+     * @return 该队当前在役球员选项（已排除快速记录临时球员）
      */
     public List<TeamPlayerOptionDto> listTeamPlayerOptionsForPool(long teamId) {
         if (teamId <= 0L) {
             throw new BusinessException(400, "\u5fc5\u987b\u4f20\u5165\u7403\u961f ID\uff08teamId\uff09");
         }
         long tid = this.tenantQueryPolicyService.requiredTenantId();
-        EffectiveScope scope = this.accountScopeService.resolveCurrent();
-        List<Long> visibleTeamIds = this.scopeQuerySupport.visibleTeamIds(scope, tid);
-        if (visibleTeamIds != null && !visibleTeamIds.contains(teamId)) {
-            return List.of();
-        }
         return this.queryTeamPlayerOptions(tid, teamId);
     }
 

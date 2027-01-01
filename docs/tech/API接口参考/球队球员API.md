@@ -514,7 +514,7 @@ Exec --> End(["返回结果"])
 | POST | /event/{eventId}/teams/{teamId}/lock | 锁定报名名单（留痕 lockedBy/lockedAt） | 办赛方 |
 | POST | /event/{eventId}/teams/{teamId}/unlock | 解锁报名名单 | 办赛方 |
 | GET | /event/{eventId}/teams/{teamId}/roster | 查看报名名单明细（姓名/头像/背号快照/位置/是否仍在队） | 登录+同租户 |
-| GET | /event/{eventId}/teams/{teamId}/roster-players | 阵容选人池（受限=该队报名名单球员；未受限=本队 current 全量在役，排除快速记录临时球员；不可见球队回空列表，不抛 403——Issue #873） | 登录+同租户 |
+| GET | /event/{eventId}/teams/{teamId}/roster-players | 阵容选人池（受限=该队报名名单球员；未受限=该队 current 全量在役，排除快速记录临时球员；未受限分支按门户公开名册口径返回、不随管理上下文可见球队过滤、不抛 403——Issue #873） | 登录+同租户 |
 | GET | /team/{teamId}/player-invite-candidates | 球员候选搜索：本租户未删且**当前不在本队**的球员（排除已在本队者）；keyword 匹配姓名/昵称/简称；附认领状态、现属球队；分页，pageSize 上限 100，按 id 升序 | 可管理该球队 |
 | POST | /team/{teamId}/player-claim-invite | 创建入队（body: `{playerId?, expireHours?, maxUses?, remark?}`；`playerId`=未认领球员→直接追加球队经历并置 `current=true`（保留既有当前球队），返回 `mode=direct_joined/already_joined`；无 `playerId`→通用 token，供已认领球员本人接受（接受时以 `draft` 草稿建档，支持 `gender`（0/1/2，非必填，越界钳 0）） | 可管理该球队 |
 | GET | /team/{teamId}/player-claim-invites | 入队邀请列表（含 token 供复制链接、绑定球员名、状态/使用次数/有效期） | 可管理该球队 |
@@ -537,7 +537,7 @@ Exec --> End(["返回结果"])
 - 启用条件：赛事存在任意有效参赛记录（含仅邀请）即对该赛事全部比赛启用；无参赛记录的赛事不受影响。
 - 门①（阵容保存）：`POST /game/{id}/lineup-snapshot` 校验两队列+替补+守备投手 ⊆ 对应球队名单（详见《比赛管理API》）。
 - 门②（统计写入）：`save-live`/`save-result`/`/game/stats/*` 逐条校验，仅拦截"为本场首次引入名单外球员"。
-- 前端选人池经 `roster-players` 端点接入：受限时只返回报名球员；未报名/未提交名单的球队池为空（UI 提示区分）。未受限分支对当前账号不可见的球队返回空池（不抛 403，Issue #873）；`GET /player/team-options` 对不可见球队仍保持 403。
+- 前端选人池经 `roster-players` 端点接入：受限时只返回报名球员；未报名/未提交名单的球队池为空（UI 提示区分）。未受限分支不按当前账号可见球队过滤，按门户公开名册口径返回（球员名单在门户球队页公开可见；Issue #873，MY TEAM 私人快速记录创建/续录需读对手名册，不抛 403）；`GET /player/team-options` 对不可见球队仍保持 403。前端快速记录/比赛详情读取球队信息与球员名单时显式走门户公开口径（`publicRead`，不带 `X-Scope-Context: manage`）。
 - 快速记录临时球员（Issue #873，`bs_player.quick_record_temp=true`）：保留 `bs_player_team` 当前段用于该场比赛记分表/统计与正式赛事秩序册校验，但排除在球员列表（`/player/list` 非 ids 分支）、`roster-players`/`/player/team-options` 选人池与 `/team/{teamId}/player-stats` 名册数据之外；`/player/list?ids=` 显式补集仍返回。
 
 ### 典型错误码

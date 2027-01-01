@@ -98,7 +98,7 @@ public class EventRegistrationApi {
         return Result.ok(this.eventRegistrationService.roster(eventId, teamId));
     }
 
-    /** 阵容选人池（门①支撑）：受限=该队报名名单球员；未受限=本队 current 全量在役。 */
+    /** 阵容选人池（门①支撑）：受限=该队报名名单球员；未受限=该队 current 全量在役（公开名册口径，排除临时球员）。 */
     @GetMapping(value = {"/event/{eventId}/teams/{teamId}/roster-players"})
     public Result<RosterPlayersDto> rosterPlayers(@PathVariable Long eventId, @PathVariable Long teamId) {
         return Result.ok(this.eventRegistrationService.rosterPlayers(eventId, teamId));

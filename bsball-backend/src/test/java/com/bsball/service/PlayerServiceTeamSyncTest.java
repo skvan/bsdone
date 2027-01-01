@@ -290,30 +290,29 @@ class PlayerServiceTeamSyncTest {
     }
 
     @Test
-    @DisplayName("选人池（Issue #873）：受限用户拉不可见球队 → 回空列表，不抛 403 且不查库")
-    void listTeamPlayerOptionsForPool_invisibleTeam_returnsEmptyWithoutQuery() {
+    @DisplayName("选人池（Issue #873）：公开名册口径不按可见球队过滤，受限用户可读对手球队名册")
+    void listTeamPlayerOptionsForPool_invisibleTeam_returnsPublicRoster() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
-        when(scopeQuerySupport.visibleTeamIds(any(), eq(TENANT))).thenReturn(List.of(9L));
-
-        List<TeamPlayerOptionDto> out = service.listTeamPlayerOptionsForPool(5L);
-
-        assertEquals(0, out.size());
-        verify(playerTeamRepository, never()).findTeamPlayerOptionFields(TENANT, 5L);
-    }
-
-    @Test
-    @DisplayName("选人池（Issue #873）：可见球队沿用原查询与映射")
-    void listTeamPlayerOptionsForPool_visibleTeam_mapsEntryRows() {
-        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
-        when(scopeQuerySupport.visibleTeamIds(any(), eq(TENANT))).thenReturn(List.of(5L));
         Object[] row = new Object[]{2L, "李四", "9", "[\"C\"]", "R", "L", "active"};
         when(playerTeamRepository.findTeamPlayerOptionFields(TENANT, 5L)).thenReturn(List.<Object[]>of(row));
 
         List<TeamPlayerOptionDto> out = service.listTeamPlayerOptionsForPool(5L);
 
         assertEquals(1, out.size());
-        assertEquals(2L, out.get(0).id().longValue());
         assertEquals("李四", out.get(0).name());
+        verify(playerTeamRepository).findTeamPlayerOptionFields(TENANT, 5L);
+    }
+
+    @Test
+    @DisplayName("选人池（Issue #873）：可见性判定不再参与，租赁隔离仍按当前租户查询")
+    void listTeamPlayerOptionsForPool_usesCurrentTenantOnly() {
+        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT);
+        when(playerTeamRepository.findTeamPlayerOptionFields(TENANT, 5L)).thenReturn(List.of());
+
+        List<TeamPlayerOptionDto> out = service.listTeamPlayerOptionsForPool(5L);
+
+        assertEquals(0, out.size());
+        verify(accountScopeService, never()).resolveCurrent();
     }
 
     @Test

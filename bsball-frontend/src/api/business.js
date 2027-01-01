@@ -1,6 +1,36 @@
 // 业务域 API —— 行为与端点移植自编译产物 business chunk（B0 契约）
-import { get, getData, post, put, del, fetchList, fetchListResult, fetchResult, fetchAllPages, request, isAuthSessionError } from './request';
+import { get, getData, post, put, del, fetchList, fetchListResult, fetchResult, fetchAllPages, request, isAuthSessionError, isApiBizError } from './request';
 import { ElMessage } from 'element-plus';
+
+// Issue #873：门户公开数据读取（球队基本信息 / 球员名单等门户已公开的数据）。
+// 管理区路径默认携带 X-Scope-Context: manage 触发管理域窄读（受限账号读对手球队会 403/空集）；
+// 这些数据在门户本就公开可读，显式按公开口径读取，避免 MY TEAM 私人快速记录/回顾触发权限提示。
+const PUBLIC_READ_OPTIONS = { method: 'GET', publicRead: true };
+
+async function fetchPublicData(url) {
+  try {
+    const res = await request(url, PUBLIC_READ_OPTIONS);
+    return res?.data ?? null;
+  } catch (e) {
+    // 与 getData 同口径：鉴权会话错误/404 不重复提示，其余错误 toast 后回 null
+    if (!isAuthSessionError(e) && !(isApiBizError(e) && e.apiCode === 404)) {
+      ElMessage.error(e?.message ?? '加载失败');
+    }
+    return null;
+  }
+}
+
+async function fetchPublicListResult(url, params) {
+  try {
+    const data = (await request(myTeamQueryUrl(url, params), PUBLIC_READ_OPTIONS)).data;
+    return { list: data?.list ?? [], total: data?.total ?? 0, error: null };
+  } catch (e) {
+    if (isAuthSessionError(e)) return { list: [], total: 0, error: null };
+    // 与 fetchList 同口径失败 toast，调用方即使不回传错误也不会静默失败
+    ElMessage.error(e?.message ?? '加载失败');
+    return { list: [], total: 0, error: e?.message ?? '加载失败' };
+  }
+}
 
 export const leagueApi = {
   list: (params) => fetchList('/api/league/list', params),
@@ -59,7 +89,10 @@ export const stadiumApi = {
 export const teamApi = {
   list: (params) => fetchList('/api/team/list', params),
   selectOptions: () => get('/api/team/select-options').then((r) => r?.data ?? []),
+  // Issue #873：门户公开口径（不受管理上下文窄读限制，MY TEAM 快速记录/回顾显示对手球队名）
+  selectOptionsPublic: () => request('/api/team/select-options', PUBLIC_READ_OPTIONS).then((r) => r?.data ?? []),
   get: (id) => getData(`/api/team/${id}`),
+  getPublic: (id) => fetchPublicData(`/api/team/${id}`),
   create: (data) => post('/api/team/create', data),
   update: (id, data) => put(`/api/team/update/${id}`, data),
   delete: (id) => del(`/api/team/delete/${id}`)
@@ -147,14 +180,19 @@ export const highlightMomentApi = {
   delete: (id) => del(`/api/highlight-moment/delete/${id}`)
 };
 
-/** 阵容选人池（Issue #310）：restricted=true 时 players=报名名单球员；false 时=本队 current 全量在役。 */
+/** 阵容选人池（Issue #310）：restricted=true 时 players=报名名单球员；false 时=该队 current 全量在役。
+ * Issue #873：按门户公开口径读取（阵容/名册属公开数据），受限账号读取对手名册不触发管理域 403。 */
 export async function fetchRosterPlayers(eventId, teamId) {
-  const d = await getData(`/api/event/${eventId}/teams/${teamId}/roster-players`);
-  if (d == null) {
-    // 请求失败（getData 已按统一口径处理提示）——显性化 failed，避免被误判为「未受限」
+  try {
+    const d = (await request(`/api/event/${eventId}/teams/${teamId}/roster-players`, PUBLIC_READ_OPTIONS)).data ?? null;
+    if (d == null) return { restricted: null, players: [], failed: true };
+    return { restricted: d.restricted === true, players: d.players ?? [] };
+  } catch (e) {
+    if (!isAuthSessionError(e) && !(isApiBizError(e) && e.apiCode === 404)) {
+      ElMessage.error(e?.message ?? '加载失败');
+    }
     return { restricted: null, players: [], failed: true };
   }
-  return { restricted: d.restricted === true, players: d.players ?? [] };
 }
 
 /** 录入选人入口（受限赛事自动收敛为报名名单；未受限/加载失败回落全量在役行）。 */
@@ -195,8 +233,11 @@ export const playerApi = {
     }
     return fetchList('/api/player/list', query);
   },
+  // Issue #873：按门户公开口径按 ids 补全球员信息（box score 对手/临时球员姓名），不受管理域窄读限制
   listByIds: (ids) =>
-    ids.length ? fetchList('/api/player/list', { ids: ids.join(',') }) : Promise.resolve({ list: [], total: 0 }),
+    ids.length
+      ? fetchPublicListResult('/api/player/list', { ids: ids.join(',') }).then(({ list, total }) => ({ list, total }))
+      : Promise.resolve({ list: [], total: 0 }),
   checkFullNameDuplicate: async (name, excludeId) => {
     const trimmed = name.trim();
     if (!trimmed) return { duplicate: false };
@@ -243,8 +284,15 @@ export async function fetchPlayersByTeam(teamId) {
     inflight = (async () => {
       const list = [];
       let page = 1;
+      let failed = false;
       while (page <= 200) {
-        const { list: pageList, total } = await playerApi.list({ teamId, page, pageSize: 100 });
+        // Issue #873：球队球员名单属门户公开数据，按公开口径读取（不受管理域窄读限制，
+        // 快速记录/比赛详情中的对手球队球员姓名与背号正常显示）
+        const { list: pageList, total, error } = await fetchPublicListResult('/api/player/list', { teamId, page, pageSize: 100 });
+        if (error) {
+          failed = true;
+          break;
+        }
         const rows = pageList ?? [];
         list.push(...rows);
         if (list.length >= (total ?? 0) || rows.length < 100) break;
@@ -255,7 +303,8 @@ export async function fetchPlayersByTeam(teamId) {
         const entry = (item.teamEntries ?? []).find((e) => Number(e.teamId) === Number(teamId) && e.current);
         item.number = entry ? entry.number ?? null : null;
       }
-      playersByTeamCache.set(teamId, { data: list, ts: Date.now() });
+      // 失败/半截结果不写 30s 缓存，下次调用可重试恢复
+      if (!failed) playersByTeamCache.set(teamId, { data: list, ts: Date.now() });
       return list;
     })();
     inflight.finally(() => {

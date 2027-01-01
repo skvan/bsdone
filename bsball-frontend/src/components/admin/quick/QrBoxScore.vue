@@ -41,7 +41,7 @@
 // #770 T4 赛后记分表：完赛并 final 保存后，页内渲染完整版记分表（GameDetailContent）。
 // 组件与 legacy CSS 动态 import（不进主 chunk）；数据接线对齐完整版 GameDetail.js：
 //   gameApi.get → gameStatsApi 数据端点（GET /api/game/{id}/stats）→ fetchPlayersByTeam→playersMap
-//   → 两队信息（selectOptions 仅返回可见球队，不触发 /team/{id} 403；Issue #873）→ 缺员补集（playerApi.listByIds）→ listFieldingPositions 挂守位。
+//   → 两队信息（门户公开口径 getPublic，无管理域 403；Issue #873）→ 缺员补集（playerApi.listByIds 公开口径）→ listFieldingPositions 挂守位。
 // 欄位設定 readFieldSettings/DEFAULT_*（与完整版同源同键，共用用户已保存的列配置）。
 // 失败口径：模块 chunk 或任一必经请求失败 → 提示 + 重试；不做第二套表格。
 import { shallowRef, ref, onMounted, onBeforeUnmount } from 'vue';
@@ -117,12 +117,11 @@ async function fetchDetail() {
     game.homeTeamId ? fetchPlayersByTeam(game.homeTeamId) : Promise.resolve([]),
     game.awayTeamId ? fetchPlayersByTeam(game.awayTeamId) : Promise.resolve([])
   ]);
-  // Issue #873：受限账号可能无权读对手球队（/team/{id} 403 会弹全局权限提示）——
-  // 改用 selectOptions（只返回当前账号可见球队，无 403）；取不到的球队跳过，记分表回落 #id 展示
-  const teamOptions = await teamApi.selectOptions().catch(() => []);
-  const findTeam = (id) => (teamOptions ?? []).find((t) => Number(t?.id) === Number(id)) ?? null;
-  const homeTeam = findTeam(game.homeTeamId);
-  const awayTeam = findTeam(game.awayTeamId);
+  // Issue #873：球队基本信息属门户公开数据，按公开口径读取（无管理域窄读 403），主客两队名称均正常显示
+  const [homeTeam, awayTeam] = await Promise.all([
+    game.homeTeamId ? teamApi.getPublic(game.homeTeamId) : Promise.resolve(null),
+    game.awayTeamId ? teamApi.getPublic(game.awayTeamId) : Promise.resolve(null)
+  ]);
 
   // H33：playersMap 复合键（teamId:playerId）+ 单键兼容；补集按注册段生成按队副本
   const playersMap = buildTeamPlayersMap(homePlayers ?? [], game.homeTeamId, awayPlayers ?? [], game.awayTeamId);

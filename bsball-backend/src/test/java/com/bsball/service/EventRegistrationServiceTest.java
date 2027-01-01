@@ -850,8 +850,8 @@ class EventRegistrationServiceTest {
     }
 
     @Test
-    @DisplayName("阵容池：未受限赛事回落本队全量在役（Issue #873 起走不抛 403 的选人池口径）")
-    void rosterPlayers_notRestricted_fallsBackToFullTeam() {
+    @DisplayName("阵容池（Issue #873）：未受限赛事按公开名册口径返回（含对手球队，不再因可见域抛 403）")
+    void rosterPlayers_notRestricted_returnsPublicRoster() {
         when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
         when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EVENT_ID)));
         when(eventTeamRepository.existsByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(false);
@@ -863,20 +863,6 @@ class EventRegistrationServiceTest {
         assertEquals(Boolean.FALSE, out.restricted());
         assertEquals(1, out.players().size());
         assertEquals(List.of("P"), out.players().get(0).positions());
-    }
-
-    @Test
-    @DisplayName("阵容池（Issue #873）：未受限赛事不可见球队（如对手）回空池而非抛 403")
-    void rosterPlayers_notRestricted_invisibleTeam_returnsEmptyWithout403() {
-        when(tenantQueryPolicyService.requiredTenantId()).thenReturn(TENANT_ID);
-        when(eventRepository.findById(EVENT_ID)).thenReturn(Optional.of(event(EVENT_ID)));
-        when(eventTeamRepository.existsByEventIdAndDeletedAtIsNull(EVENT_ID)).thenReturn(false);
-        when(playerService.listTeamPlayerOptionsForPool(TEAM_ID)).thenReturn(List.of());
-
-        RosterPlayersDto out = service.rosterPlayers(EVENT_ID, TEAM_ID);
-
-        assertEquals(Boolean.FALSE, out.restricted());
-        assertTrue(out.players().isEmpty());
     }
 
     @Test
