@@ -96,7 +96,7 @@
                 v-if="isHit(r)"
                 :cx="displayPoint(r).x"
                 :cy="displayPoint(r).y"
-                :r="r === selected ? 9.5 : 6.5"
+                :r="r === selected ? 15.5 : 12.5"
                 class="ghr-dot ghr-dot--hit"
                 :class="{ 'ghr-dot--on': r === selected }"
                 :style="r === selected ? { fill: battedShapeColor(r.bipCode) } : null"
@@ -123,6 +123,14 @@
             <template v-for="(b, i) in animBalls" :key="'b' + i">
               <circle v-if="b" :cx="b.x" :cy="b.y" r="5" class="ghr-ball" />
             </template>
+            <template v-for="(r, i) in visibleRecords" :key="'hl' + i">
+              <text
+                v-if="isHit(r)"
+                :x="displayPoint(r).x"
+                :y="displayPoint(r).y"
+                class="ghr-dot-label"
+              >{{ sprayHitLabel(r.resultCode) }}</text>
+            </template>
             <g v-if="viewMode === 'heat'" aria-hidden="true">
               <g v-for="zone in zoneRows" :key="'zl-' + zone.code">
                 <text :x="zone.labelX" :y="zone.labelY" text-anchor="middle" class="ghr-zone-code">{{ zone.code }}</text>
@@ -135,11 +143,12 @@
             <el-button size="small" type="primary" plain :disabled="!visibleRecords.length" @click="playGroup()">同时重播</el-button>
           </div>
           <div class="ghr-legend">
-            <span class="ghr-legend-item">
+            <span v-for="item in HIT_LEGEND" :key="item.mark" class="ghr-legend-item">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
                 <circle cx="7" cy="7" r="5.5" fill="#ffffff" stroke="#1f2d3d" />
+                <text x="7" y="7" text-anchor="middle" dominant-baseline="central" font-size="7" font-weight="700" fill="#1f2d3d">{{ item.mark }}</text>
               </svg>
-              安打
+              {{ item.label }}
             </span>
             <span class="ghr-legend-item">
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -213,7 +222,7 @@ import {
   projectHomeRunLanding,
   spawnHomeRunSideSparks,
 } from '../../utils/homeRunEffect';
-import { buildSprayTypeRows, buildSprayZoneRows, sprayZoneViews } from '../../utils/sprayZones';
+import { buildSprayTypeRows, buildSprayZoneRows, isSprayHit, sprayHitLabel, sprayZoneViews } from '../../utils/sprayZones';
 import { buildBatterOptions, buildTeamOptions } from '../../utils/gameDetailHitReplayBatters';
 
 const props = defineProps({
@@ -274,7 +283,12 @@ const LEGEND_SHAPES = [
   { color: BAT_SHAPE_COLORS.fly, label: '飞球' },
   { color: BAT_SHAPE_COLORS.pop, label: '内野高飞球' },
 ];
-const HIT_RESULTS = new Set(['H1', 'H2', 'H3', 'HR', 'IPHR']);
+const HIT_LEGEND = [
+  { mark: '1', label: RESULT_LABELS.H1 },
+  { mark: '2', label: RESULT_LABELS.H2 },
+  { mark: '3', label: RESULT_LABELS.H3 },
+  { mark: 'H', label: `${RESULT_LABELS.HR}（含场内）` },
+];
 
 const loading = ref(false);
 const records = ref([]);
@@ -513,7 +527,7 @@ function inningLabel(r) {
 }
 
 function isHit(r) {
-  return HIT_RESULTS.has(r.resultCode);
+  return isSprayHit(r.resultCode);
 }
 
 // 非安打落点用红色 ×（half = 半臂长）
@@ -622,6 +636,15 @@ function zoneText(r) {
 
 .ghr-dot--hit {
   opacity: 0.62;
+}
+
+.ghr-dot-label {
+  font-size: 15px;
+  font-weight: 700;
+  fill: #1f2d3d;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
 }
 
 .ghr-dot--cross {

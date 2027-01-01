@@ -7,6 +7,7 @@ import { sprayHitLabel, isSprayHit } from '../src/utils/sprayZones.js';
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const clubhouse = read('../src/views/portal/PortalClubhouse.vue');
+const hitReplay = read('../src/components/common/GameDetailHitReplay.vue');
 
 test('一垒/二垒/三垒/本垒打分别映射为 1/2/3/H', () => {
   assert.equal(sprayHitLabel('H1'), '1');
@@ -36,4 +37,14 @@ test('热力图与落点动画的安打圆形内都输出标记，图例给出 1
     assert.ok(clubhouse.includes(key), `图例缺少词条 ${key}`);
   }
   assert.ok(!clubhouse.includes('clubhouse.spray.hits\''), '已移除的 clubhouse.spray.hits 词条仍被引用');
+});
+
+test('比赛详情打击落点回放：安打圆形内同样标注 1/2/3/H，出局仍为 ×', () => {
+  assert.ok(hitReplay.includes('sprayHitLabel'), 'GameDetailHitReplay 未接入 sprayHitLabel');
+  assert.ok(hitReplay.includes('class="ghr-dot-label"'), '落点回放安打圆缺少标记字符');
+  assert.ok(hitReplay.includes('ghr-dot--cross') && hitReplay.includes('crossD(r, r === selected ? 9.5 : 7)'), '出局 × 标记不应被移除或改尺寸');
+  assert.ok(hitReplay.includes('HIT_LEGEND'), '缺少安打图例数据');
+  for (const key of ['RESULT_LABELS.H1', 'RESULT_LABELS.H2', 'RESULT_LABELS.H3', 'RESULT_LABELS.HR']) {
+    assert.ok(hitReplay.includes(key), `图例缺少 ${key}`);
+  }
 });
