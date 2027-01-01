@@ -30,7 +30,7 @@
 
 返回 `Result<Map>`，主要字段：
 
-- `player`：档案安全视图（姓名、简称、英文名、昵称、背号、守位、头像、身高/体重、投打、出生日期/出生地、学历、选秀、首秀、简介、`claimed` 是否已认领等；不返回联系方式、userId、tenantId）。
+- `player`：档案安全视图（姓名、简称、英文名、昵称、背号、守位、头像、身高/体重、投打、出生日期/所在地（接口字段为 birthPlace）、学历、选秀、首秀、简介、`claimed` 是否已认领等；不返回联系方式、userId、tenantId）。
 - `teams[]`：当前全部代表球队（不按运动类型过滤，前端按 `events[].gameMode` 过滤）；含 `events[]`、`primaryEventId`、`primaryEventName`、`standing`（积分榜名次/胜负/胜率/近况）。前端展示：`全部球队` 时 hero 球队栏与球员卡球队行列出当前运动类型下的全部代表球队（如 `广州猎豹 / 海珠蓝鸟`，用 `/` 连接，徽标显示中性的「全」）；选中具体球队时两处都只显示该队名称与徽标。
 - `events[]`：赛事下拉数据源，返回当前 `gameMode` 下该球员有计入排行的比赛记录的赛事（不要求球队当前仍为该赛事的已确认注册）。
   - `id`、`name`、`status`、`startDate`、`endDate`、`gameMode`、`leagueId`、`leagueName`。

@@ -441,7 +441,7 @@ test('超管访问公开球员主页：进入完整可编辑我的主场，操�
   await expect(dialog).toBeVisible();
   await expect.poll(() => state.publicRequests.some((request) =>
     request.startsWith('GET /account/player-profile?') && request.includes('playerId=10'))).toBe(true);
-  const birthItem = dialog.locator('.el-form-item').filter({ hasText: '出生地' });
+  const birthItem = dialog.locator('.el-form-item').filter({ hasText: '所在地' });
   await expect(birthItem.locator('input')).toHaveValue('广州');
   await birthItem.locator('input').fill('佛山');
   await dialog.getByRole('button', { name: '保存' }).click();
@@ -455,23 +455,28 @@ test('超管访问公开球员主页：进入完整可编辑我的主场，操�
   await expect(page.locator('.public-badge')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('.super-edit-badge')).toHaveCount(0);
   await expect(page.locator('.public-profile-panel')).toBeVisible();
+  await expect(page.locator('.hero-tags')).toContainText(/年龄：\d+岁/);
+  await expect(page.locator('.hero-tags')).toContainText('所在地 · 广州');
+  await expect(page.locator('.public-profile-list')).not.toContainText('广州');
   await expect(page.locator('.public-stats-panel')).toBeVisible();
   await expect(page.locator('.layout-edit-entry')).toHaveCount(0);
   await expect(page.locator('.my-page-entry')).toHaveCount(0);
   expect(state.publicRequests.some((request) => request.startsWith('GET /player/10/clubhouse'))).toBe(true);
 });
 
-test('/me：编辑资料入口修改出生地并保存（SELF 通道）', async ({ page }) => {
+test('/me：编辑资料入口修改所在地并保存（SELF 通道）', async ({ page }) => {
   await page.setViewportSize(VIEWPORT);
   const state = await mockShareApi(page);
   await loginAs(page, LOCAL_USER);
 
   await page.goto(`/bs-ball/${TENANT}/me`);
-  await expect(page.locator('.identity-band')).toContainText('广州');
+  await expect(page.locator('.hero-tags')).toContainText(/年龄：\d+岁/);
+  await expect(page.locator('.hero-tags')).toContainText('所在地 · 广州');
+  await expect(page.locator('.identity-band')).toHaveCount(0);
   await page.locator('.profile-edit-entry').click();
   const dialog = page.locator('.profile-edit-dialog');
   await expect(dialog).toBeVisible();
-  const birthItem = dialog.locator('.el-form-item').filter({ hasText: '出生地' });
+  const birthItem = dialog.locator('.el-form-item').filter({ hasText: '所在地' });
   await expect(birthItem.locator('input')).toHaveValue('广州');
   await birthItem.locator('input').fill('深圳');
   await dialog.getByRole('button', { name: '保存' }).click();

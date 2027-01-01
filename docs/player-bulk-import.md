@@ -42,7 +42,7 @@
 
 ```
 姓名→name  背号→number  球队ID→teamId  简称→shortName  英文名→nameEn  昵称→nickname
-守备位置→positions  出生日期→birthDate  出生地→birthPlace  身高→height  体重→weight
+守备位置→positions  出生日期→birthDate  所在地→birthPlace（字段名沿用；外部导入模板表头需同步为“所在地”）  身高→height  体重→weight
 投球惯用→throwHand  打击惯用→batHand  选秀→draft  首秀→debut  学历→education
 状态→status  联络电话→contactPhone  联络Email→contactEmail  简介→intro  排序→sort
 ```

@@ -84,7 +84,7 @@ API-->>Client : "Result<Map>"
 - 表名与注解：实体映射至表 bs_player，具备注释与 JSONB 列支持
 - 个人身份信息
   - 姓名 name、简称 shortName、英文名 nameEn、昵称 nickname
-  - 出生日期 birthDate、出生地 birthPlace
+  - 出生日期 birthDate、所在地 birthPlace
   - 身高 height、体重 weight
   - 性别 gender：Integer，非必填；口径 0=未知/未填（默认）、1=男、2=女，NULL 运行态视同未知；实体默认 0，写入路径经钳制将越界值归 0（Issue #532，迁移 `V20261216120000__player_gender.sql` 增加 `bs_player.gender` 列）；个人主页（Clubhouse）仅 1/2 下发 gender 键
 - 职业信息
