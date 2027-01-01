@@ -3126,7 +3126,6 @@
       "chartAria": "打击落点分区",
       "zoneStats": "区域统计",
       "typeStats": "球种统计",
-      "hits": "安打",
       "homeRuns": "本垒打",
       "outs": "出局",
       "hitsCount": "安打 {n}",

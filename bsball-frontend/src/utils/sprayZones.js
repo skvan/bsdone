@@ -17,7 +17,8 @@ export const SPRAY_LANES = Object.freeze([
 export const SPRAY_INFIELD_CODES = Object.freeze(['P', 'C', '1B', '2B', '3B', 'SS', 'IF']);
 
 const INFIELD_SET = new Set(SPRAY_INFIELD_CODES);
-const HIT_CODES = new Set(['H1', 'H2', 'H3', 'HR', 'IPHR']);
+const SPRAY_HIT_LABELS = Object.freeze({ H1: '1', H2: '2', H3: '3', HR: 'H', IPHR: 'H' });
+const HIT_CODES = new Set(Object.keys(SPRAY_HIT_LABELS));
 
 export const SPRAY_TYPE_LABELS = Object.freeze({
   ld: '平飞球',
@@ -30,8 +31,16 @@ export const SPRAY_TYPE_LABELS = Object.freeze({
 });
 export const SPRAY_TYPE_ORDER = Object.freeze(['ld', 'fly', 'g', 'hg', 'b', 'pop', 'other']);
 
+const normalizeHitCode = (resultCode) => String(resultCode ?? '').trim().toUpperCase();
+
 export function isSprayHit(resultCode) {
-  return HIT_CODES.has(String(resultCode ?? '').trim().toUpperCase());
+  return HIT_CODES.has(normalizeHitCode(resultCode));
+}
+
+/** 安打标记字符：1/2/3 为一/二/三垒打，H 为本垒打（含场内本垒打）；非安打返回空串。 */
+export function sprayHitLabel(resultCode) {
+  const code = normalizeHitCode(resultCode);
+  return HIT_CODES.has(code) ? SPRAY_HIT_LABELS[code] : '';
 }
 
 /** 球种取 bip:xxx:yyy 的第二段；未知归 other。 */

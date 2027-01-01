@@ -3126,7 +3126,6 @@
       "chartAria": "打擊落點分區",
       "zoneStats": "區域統計",
       "typeStats": "球種統計",
-      "hits": "安打",
       "homeRuns": "全壘打",
       "outs": "出局",
       "hitsCount": "安打 {n}",
